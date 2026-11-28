@@ -95,16 +95,38 @@ class PersonaAnchorRepo:
         *,
         anchor_type: str,
         content: str,
+        statuses: Optional[Sequence[str]] = None,
     ) -> Optional[PersonaAnchorRow]:
-        """按类型与内容精确查找是否已有同类锚点，避免重复登记。"""
+        """按类型与内容查找同类锚点，默认查活跃/待兑现项，也可显式指定状态集合用于防重。"""
+        target_statuses = tuple(statuses) if statuses else ("active", "open")
+        placeholders = ",".join("?" for _ in target_statuses)
         row = conn.execute(
-            """
+            f"""
             SELECT * FROM persona_anchors
-            WHERE anchor_type = ? AND content = ? AND status IN ('active', 'open')
+            WHERE anchor_type = ? AND content = ? AND status IN ({placeholders})
             ORDER BY id DESC
             LIMIT 1
             """,
-            (anchor_type, content),
+            (anchor_type, content, *target_statuses),
+        ).fetchone()
+        return _row_to_anchor(row) if row is not None else None
+
+    def find_by_source_event(
+        self,
+        conn: sqlite3.Connection,
+        *,
+        source_event_id: int,
+        anchor_type: str,
+    ) -> Optional[PersonaAnchorRow]:
+        """按源事件与锚点类型查找已有锚点，防止同槽重合成重复写入同类记录。"""
+        row = conn.execute(
+            """
+            SELECT * FROM persona_anchors
+            WHERE source_event_id = ? AND anchor_type = ?
+            ORDER BY id DESC
+            LIMIT 1
+            """,
+            (int(source_event_id), anchor_type),
         ).fetchone()
         return _row_to_anchor(row) if row is not None else None
 

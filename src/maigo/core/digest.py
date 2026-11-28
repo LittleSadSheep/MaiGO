@@ -534,14 +534,20 @@ class ChronicleSynthesizer:
             seen_keys.add((cand.anchor_type, clean_content))
 
             resolved_type = cand.anchor_type if cand.anchor_type in ("stance", "promise") else "stance"
-            # 同一源事件已产出过同类锚点（包含已兑现或判误作废）时，同槽重合成不得将其复活为未结项
-            if cand.status in ("open", "active"):
-                prior_for_source = conn.execute(
-                    "SELECT id FROM persona_anchors WHERE source_event_id = ? AND anchor_type = ? LIMIT 1",
-                    (src.id, resolved_type),
-                ).fetchone()
-                if prior_for_source is not None:
-                    continue
+            # 同一源事件已产出过同类锚点（无论 open/active 还是 closed/void）时，同槽重合成不得重复新建或复活
+            prior_for_source = self._anchors.find_by_source_event(
+                conn, source_event_id=src.id, anchor_type=resolved_type
+            )
+            if prior_for_source is not None:
+                if cand.status in ("closed", "void") and prior_for_source.status in ("open", "active"):
+                    self._anchors.update(
+                        conn,
+                        prior_for_source.id,
+                        status=cand.status,
+                        note=cand.note or prior_for_source.note,
+                    )
+                    updated += 1
+                continue
 
             existing = self._anchors.find_by_content(conn, anchor_type=resolved_type, content=clean_content)
             if existing is not None:
@@ -549,6 +555,14 @@ class ChronicleSynthesizer:
                     self._anchors.update(conn, existing.id, status=cand.status, note=cand.note or existing.note)
                     updated += 1
                 continue
+
+            # 已结案或已作废的同类内容若此前已落库，不再因规则回落重合成重复创建
+            if cand.status in ("closed", "void"):
+                settled_dup = self._anchors.find_by_content(
+                    conn, anchor_type=resolved_type, content=clean_content, statuses=(cand.status,)
+                )
+                if settled_dup is not None:
+                    continue
 
             target_pid = cand.target_person_id
             if target_pid is None and len(src.actors) == 1:
@@ -590,6 +604,13 @@ class ChronicleSynthesizer:
         """探测麦麦在群聊或直播发言中提及活跃话头，自动登记消费分支轨迹。"""
         marked = 0
         active_topics = self._topics.list_all(conn, status="active", limit=100)
+        topic_origin_ms: Dict[int, int] = {}
+        for topic in active_topics:
+            if topic.source_event_id is not None:
+                src_ev = self._events.get_by_id(conn, topic.source_event_id)
+                topic_origin_ms[topic.id] = src_ev.occurred_at_ms if src_ev is not None else topic.created_at_ms
+            else:
+                topic_origin_ms[topic.id] = topic.created_at_ms
         for ev in batch:
             if ev.actor_role != "self" or ev.visibility == "private":
                 continue
@@ -602,6 +623,9 @@ class ChronicleSynthesizer:
             for topic in active_topics:
                 if topic.source_event_id == ev.id or ev.branch_id in topic.consumed_branches:
                     continue
+                # 早于话头起源时刻（源事件发生时刻或话头创建时刻）的历史事件不得反向误标话头已消费
+                if ev.occurred_at_ms < topic_origin_ms.get(topic.id, topic.created_at_ms):
+                    continue
                 if self._topic_mentioned(topic, combined_text):
                     self._topics.mark_consumed(conn, topic_id=topic.id, branch_id=ev.branch_id)
                     marked += 1
@@ -609,7 +633,7 @@ class ChronicleSynthesizer:
 
     @staticmethod
     def _topic_mentioned(topic: TopicSeedRow, lower_text: str) -> bool:
-        """判断麦麦发言是否聊及某个活跃话头（按核心标题或高重合 2-gram 判定）。"""
+        """判断麦麦发言是否聊及某个活跃话头（按核心标题或半数以上重合 2-gram 判定）。"""
         title = re.sub(r"[\s，。！？、“”\"'（）()]+", "", topic.title).lower()
         title = re.sub(r"\[[^\]]*\]", "", title)
         compact_text = re.sub(r"\s+", "", lower_text)
@@ -624,7 +648,7 @@ class ChronicleSynthesizer:
             if not tokens:
                 return False
             hits = sum(1 for tok in tokens if tok in compact_text)
-            return hits >= min(4, max(2, len(tokens) // 3))
+            return hits >= min(4, max(2, (len(tokens) + 1) // 2))
         return False
 
     def _seal_slot_row(self, conn: sqlite3.Connection, slot: DailyChronicleRow) -> None:
@@ -719,6 +743,7 @@ class BackgroundSynthesizer:
         self._on_brief_updated = on_brief_updated
         self._events = ExperienceEventRepo(clock_ms=clock_ms)
         self._wakeup = asyncio.Event()
+        self._run_lock = asyncio.Lock()
         self._task: Optional[asyncio.Task[None]] = None
         self._last_run_ms = 0
         self._last_maintenance_ms = 0
@@ -748,9 +773,10 @@ class BackgroundSynthesizer:
             self._wakeup.set()
 
     async def trigger_now(self, *, force_seal: bool = False) -> SynthesisReport:
-        """立即执行一轮合成（供签入完成或看板手动触发调用）。"""
-        report = await self._synthesizer.synthesize_pending(force_seal=force_seal)
-        self._last_run_ms = int(self._clock_ms())
+        """立即执行一轮合成（串行锁防并发重复调用外部整理模型，供签入或看板触发）。"""
+        async with self._run_lock:
+            report = await self._synthesizer.synthesize_pending(force_seal=force_seal)
+            self._last_run_ms = int(self._clock_ms())
         if (
             report.sealed_slots > 0 or report.created_anchors > 0 or report.updated_anchors > 0
         ) and self._on_brief_updated:
@@ -780,7 +806,8 @@ class BackgroundSynthesizer:
                         self._last_maintenance_ms == 0
                         or now_val - self._last_maintenance_ms >= self._config.min_interval_ms
                     ):
-                        await self._synthesizer.run_idle_maintenance()
+                        async with self._run_lock:
+                            await self._synthesizer.run_idle_maintenance()
                         self._last_maintenance_ms = now_val
                     continue
                 elapsed = now_val - self._last_run_ms

@@ -15,7 +15,7 @@ from maigo.core import (
     ViewProjector,
 )
 from maigo.storage import ActorRef, ExperienceEventRow, NewExperienceEvent, MaiGODatabase
-from maigo.storage.repos import ExperienceEventRepo
+from maigo.storage.repos import ExperienceEventRepo, PersonaAnchorRepo, TopicSeedRepo
 
 
 def _ms(year: int, month: int, day: int, hour: int, minute: int = 0) -> int:
@@ -598,4 +598,82 @@ async def test_humanize_hash_arc_title_and_first_person_live_recap(tmp_path) -> 
     assert "我去矿洞挖了铁矿" in live
     assert "观众问我在忙什么并向我道晚安" in live
     assert "主播" not in live.split("刚才直播回顾：", 1)[1]
+    await db.close()
+
+
+async def test_closed_promise_not_duplicated_and_old_event_skips_new_topic() -> None:
+    """回归：已结案承诺同槽重合成不得重复入库，早于话头创建时刻的历史事件不得反向误标话头已消费。"""
+    clock = MutableClock(_ms(2026, 11, 28, 23, 50))
+    db = MaiGODatabase(":memory:", clock_ms=clock)
+    await db.initialize()
+    identity = IdentityService(db, identity_salt="test-salt", clock_ms=clock)
+    synth = ChronicleSynthesizer(
+        db,
+        identity=identity,
+        config=SynthesizerConfig(auto_background=False),
+        clock_ms=clock,
+    )
+    events_repo = ExperienceEventRepo(clock_ms=clock)
+    anchors_repo = PersonaAnchorRepo(clock_ms=clock)
+    topics_repo = TopicSeedRepo(clock_ms=clock)
+
+    # 1. 先写入一条已结案承诺事件并合成一次
+    await db.run(
+        lambda c: events_repo.ingest_batch(
+            c,
+            [
+                NewExperienceEvent(
+                    idempotency_key="closed-prom-1",
+                    branch_id="amaidesu",
+                    occurred_at_ms=_ms(2026, 11, 28, 23, 45),
+                    kind="promise_update",
+                    actor_role="self",
+                    visibility="public",
+                    summary="围完这垄菜地",
+                    verbatim="北面矮墙补上了，这块算收工了。",
+                    metadata={"promise_action": "closed", "promise_content": "围完这垄菜地"},
+                )
+            ],
+        )
+    )
+    await synth.synthesize_pending()
+
+    # 2. 在 23:50 创建一条新话头，同时写入一条发生于 23:40（早于话头创建时刻）且包含关键词的回流事件，再同槽重合成
+    await db.run(
+        lambda c: topics_repo.create(
+            c,
+            title="工坊存水协助",
+            summary="群友请求往仓储网络存一桶水",
+            reaction="答应去放",
+            source_branch="maibot",
+            source_event_id=None,
+            visibility="group",
+            expires_at_ms=clock() + 3600 * 1000,
+        )
+    )
+    await db.run(
+        lambda c: events_repo.ingest_batch(
+            c,
+            [
+                NewExperienceEvent(
+                    idempotency_key="late-arriving-old-1",
+                    branch_id="amaidesu",
+                    occurred_at_ms=_ms(2026, 11, 28, 23, 40),
+                    kind="milestone",
+                    actor_role="self",
+                    visibility="public",
+                    summary="工坊存水协助相关的旧场次整理汇总",
+                    verbatim="前面工坊存水协助那会儿还没弄完。",
+                )
+            ],
+        )
+    )
+    await synth.synthesize_pending()
+
+    closed_rows = await db.run(lambda c: anchors_repo.list_anchors(c, anchor_type="promise", statuses=["closed"]))
+    assert len([r for r in closed_rows if r.content == "围完这垄菜地"]) == 1
+
+    topics = await db.run(lambda c: topics_repo.list_all(c, status="active"))
+    target_topic = next(t for t in topics if t.title == "工坊存水协助")
+    assert "amaidesu" not in target_topic.consumed_branches
     await db.close()

@@ -25,7 +25,20 @@ SLOT_LABELS: Dict[str, str] = {
     "late_night": "今天深夜",
 }
 
-_PROMISE_KEYWORDS = ("答应", "约定", "今晚直播", "明天直播", "下次直播", "一定带", "建新", "补发", "发动态")
+_PROMISE_KEYWORDS = (
+    "答应",
+    "约定",
+    "今晚直播",
+    "明天直播",
+    "下次直播",
+    "直播里去",
+    "一定带",
+    "帮你放",
+    "下次接着",
+    "建新",
+    "补发",
+    "发动态",
+)
 _STANCE_KEYWORDS = ("喜欢", "讨厌", "最爱", "不吃", "超爱", "觉得", "看好", "坚持")
 _MOOD_RULES: Tuple[Tuple[Tuple[str, ...], str], ...] = (
     (("累", "困", "折腾", "翻车", "加班"), "略累但有劲"),
@@ -202,11 +215,12 @@ class OpenAISynthesisClient:
         """调用外部模型将多渠道碎片整理成带情绪与因果线索的第一人称手账，失败回落规则兜底。"""
         if not self._base_url or not self._model:
             return None
+        # 裁剪单条事件的摘要与原话长度，避免大批量长聊天窗口撑爆上下文导致外部整理模型超时
         lines = [
             (
                 f"[id={ev.id}][branch={ev.branch_id}][role={ev.actor_role}][vis={ev.visibility}]"
-                f"[kind={ev.kind}][save={ev.save_id or '-'}] {ev.summary}"
-                f" | verbatim={ev.verbatim} | reaction={ev.reaction}"
+                f"[kind={ev.kind}][save={ev.save_id or '-'}] {ev.summary[:280]}"
+                f" | verbatim={ev.verbatim[:360]} | reaction={ev.reaction[:200]}"
             )
             for ev in events
         ]
@@ -295,7 +309,8 @@ class OpenAISynthesisClient:
                 arcs=arcs,
             )
         except Exception as exc:
-            logger.warning(f"调用外部编年整理模型失败，自动回落规则合成: {exc}")
+            detail = f"{type(exc).__name__}: {exc}".strip(": ")
+            logger.warning(f"调用外部编年整理模型失败，自动回落规则合成: {detail}")
             return None
 
 

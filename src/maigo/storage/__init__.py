@@ -22,6 +22,7 @@ from maigo.core.models import (
     PersonInteractionRow,
     PersonRow,
     SaveStateRow,
+    SessionSignalRow,
     TopicSeedRow,
 )
 from maigo.storage.db import MaiGODatabase
@@ -53,6 +54,7 @@ __all__ = [
     "PersonRow",
     "SCHEMA_VERSION",
     "SaveStateRow",
+    "SessionSignalRow",
     "TopicSeedRow",
     "apply_migrations",
     "build_schema_sql",

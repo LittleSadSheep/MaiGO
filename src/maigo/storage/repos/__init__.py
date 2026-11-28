@@ -8,6 +8,7 @@ from maigo.storage.repos.events import ExperienceEventRepo, IngestResult
 from maigo.storage.repos.knowledge import KnowledgeGraphRepo
 from maigo.storage.repos.persons import PersonRepo
 from maigo.storage.repos.sessions import SessionRepo
+from maigo.storage.repos.signals import SessionSignalRepo
 from maigo.storage.repos.timeline import DailyChronicleRepo
 from maigo.storage.repos.topics import TopicSeedRepo
 
@@ -22,5 +23,6 @@ __all__ = [
     "PersonaAnchorRepo",
     "PersonRepo",
     "SessionRepo",
+    "SessionSignalRepo",
     "TopicSeedRepo",
 ]

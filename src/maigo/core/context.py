@@ -23,7 +23,14 @@ from maigo.core.digest_rules import (
     slot_rank,
 )
 from maigo.core.identity import ActorCardProjection, IdentityService, PersonDirectoryEntry
-from maigo.core.models import CheckoutSessionRow, DailyChronicleRow, EpisodeRow, LifeArcRow, PersonaAnchorRow
+from maigo.core.models import (
+    CheckoutSessionRow,
+    DailyChronicleRow,
+    EpisodeRow,
+    LifeArcRow,
+    PersonaAnchorRow,
+    SessionSignalRow,
+)
 from maigo.core.privacy import (
     allowed_visibilities,
     describe_visibility_scope,
@@ -40,6 +47,7 @@ from maigo.storage.repos import (
     PersonaAnchorRepo,
     PersonRepo,
     SessionRepo,
+    SessionSignalRepo,
     TopicSeedRepo,
 )
 
@@ -96,6 +104,7 @@ class ContextProjection:
     active_sessions: List[CheckoutSessionRow]
     save_brief: str = ""
     person_directory: List[PersonDirectoryEntry] = field(default_factory=list)
+    pending_outbound_signals: List[SessionSignalRow] = field(default_factory=list)
 
 
 _THIRD_PERSON_LEAD_RE = re.compile(r"^(?:这|本)场直播中?[，,、\s]*主播")
@@ -177,6 +186,7 @@ class ViewProjector:
         self._events = ExperienceEventRepo(clock_ms=clock_ms)
         self._persons = PersonRepo(clock_ms=clock_ms)
         self._sessions = SessionRepo(clock_ms=clock_ms)
+        self._signals = SessionSignalRepo(clock_ms=clock_ms)
         self._arcs = LifeArcRepo(clock_ms=clock_ms)
         self._episodes = EpisodeRepo(clock_ms=clock_ms)
 
@@ -253,12 +263,26 @@ class ViewProjector:
                 visibilities=vis_allowed,
                 limit=15,
             )
+            # 拉取活跃场次下可见的实时托付事项（严格按 vis_allowed 隔离 private，避免私聊事项泄露到群聊/公开场合）
+            session_signals_map: dict[str, List[SessionSignalRow]] = {}
+            for sess in active_sessions:
+                sigs = self._signals.list_signals(
+                    conn,
+                    checkout_id=sess.checkout_id,
+                    direction="to_live",
+                    visibilities=vis_allowed,
+                    limit=12,
+                )
+                if sigs:
+                    session_signals_map[sess.checkout_id] = sigs[-8:]
+            pending_outbound = self._signals.list_pending_outbound(conn, branch_id=branch_id, limit=15)
             live_text = self._render_live_context(
                 branch_id=branch_id,
                 active_sessions=active_sessions,
                 just_ended=just_ended,
                 open_rows=open_rows,
                 recent_events=recent_events,
+                session_signals_map=session_signals_map,
                 target_visibility=vis_level,
                 known_external_ids=all_ext_ids,
             )
@@ -329,6 +353,7 @@ class ViewProjector:
                 active_sessions=active_sessions,
                 save_brief=save_brief,
                 person_directory=directory,
+                pending_outbound_signals=pending_outbound,
             )
 
         return await self._db.run(_op)
@@ -433,19 +458,61 @@ class ViewProjector:
         just_ended: Sequence[Tuple[CheckoutSessionRow, Optional[EpisodeRow]]] = (),
         open_rows: Sequence[DailyChronicleRow],
         recent_events: Sequence[object],
+        session_signals_map: Optional[dict[str, List[SessionSignalRow]]] = None,
         target_visibility: str,
         known_external_ids: Sequence[str],
     ) -> str:
-        """渲染面向请求尾部的实时动态（含在播态、4 小时内刚下播态与高信号近期事件）。"""
+        """渲染面向请求尾部的实时动态（含在播态与实时游戏近况、待办回执、刚下播态与高信号近期事件）。"""
         parts: List[str] = []
+        sig_map = session_signals_map or {}
+        status_labels = {
+            "pending": "待处理",
+            "delivered": "已收到待动手",
+            "accepted": "正在去办",
+            "done": "已完成",
+            "deferred": "暂缓",
+            "expired": "已延至下场",
+        }
 
         other_active = [s for s in active_sessions if s.branch_id != branch_id]
+        own_active = [s for s in active_sessions if s.branch_id == branch_id]
         if other_active:
             for sess in other_active:
                 plat = sess.platform or "直播平台"
                 title_part = f"《{sanitize_for_model(sess.title, known_external_ids)}》" if sess.title else ""
                 seg_part = f"，当前环节：{sess.segment_title}" if sess.segment_title else ""
-                parts.append(f"你此刻正在{plat}开直播（你自己是主播）{title_part}{seg_part}。")
+                parts.append(f"你此刻正在{plat}开直播（你自己是主播）{title_part}{seg_part}，正边播边看副屏消息。")
+                live_st = sess.live_status if isinstance(sess.live_status, dict) else {}
+                cur_act = sanitize_for_model(str(live_st.get("current_activity") or "").strip(), known_external_ids)
+                if cur_act:
+                    parts.append(f"手头正在做的事：{cur_act}")
+                raw_hl = live_st.get("recent_highlights")
+                if isinstance(raw_hl, list):
+                    clean_hl = [
+                        sanitize_for_model(str(h).strip(), known_external_ids)
+                        for h in raw_hl[-5:]
+                        if str(h).strip()
+                    ]
+                    if clean_hl:
+                        parts.append("刚才直播实时进展：" + "；".join(clean_hl))
+                sigs = sig_map.get(sess.checkout_id) or []
+                if sigs:
+                    sig_lines = ["【刚才答应要在直播里办的实时事项】"]
+                    for sig in sigs:
+                        st_word = status_labels.get(sig.status, sig.status)
+                        clean_c = sanitize_for_model(sig.content, known_external_ids)
+                        req_part = (
+                            f"（{sanitize_for_model(sig.requester, known_external_ids)}拜托）"
+                            if sig.requester
+                            else ""
+                        )
+                        note_part = (
+                            f" -> {sanitize_for_model(sig.reply_note, known_external_ids)}"
+                            if sig.reply_note
+                            else ""
+                        )
+                        sig_lines.append(f"- [#{sig.id} · {st_word}] {clean_c}{req_part}{note_part}")
+                    parts.append("\n".join(sig_lines))
         elif just_ended:
             for sess, ep in just_ended:
                 plat = sess.platform or "直播平台"
@@ -454,6 +521,24 @@ class ViewProjector:
                 ov_text = _to_first_person_recap(raw_ov)[:240]
                 ov_part = f"刚才直播回顾：{ov_text}" if ov_text else ""
                 parts.append(f"你刚刚结束了{plat}直播{title_part}（你是这场直播的主播）。{ov_part}".strip())
+
+        if own_active:
+            for sess in own_active:
+                open_sigs = [
+                    s for s in (sig_map.get(sess.checkout_id) or []) if s.status in ("pending", "delivered", "accepted")
+                ]
+                if open_sigs:
+                    sig_lines = ["【你刚才在群里答应、还没结案的事】"]
+                    for sig in open_sigs:
+                        st_word = status_labels.get(sig.status, sig.status)
+                        clean_c = sanitize_for_model(sig.content, known_external_ids)
+                        req_part = (
+                            f"（{sanitize_for_model(sig.requester, known_external_ids)}拜托）"
+                            if sig.requester
+                            else ""
+                        )
+                        sig_lines.append(f"- [#{sig.id} · {st_word}] {clean_c}{req_part}")
+                    parts.append("\n".join(sig_lines))
 
         open_lines: List[str] = []
         for row in open_rows:

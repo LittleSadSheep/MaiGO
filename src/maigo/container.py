@@ -30,6 +30,7 @@ from maigo.storage.repos import (
     PersonaAnchorRepo,
     PersonRepo,
     SessionRepo,
+    SessionSignalRepo,
     TopicSeedRepo,
 )
 
@@ -86,6 +87,7 @@ class MaiGOContext:
     topics_repo: TopicSeedRepo = field(init=False)
     persons_repo: PersonRepo = field(init=False)
     sessions_repo: SessionRepo = field(init=False)
+    signals_repo: SessionSignalRepo = field(init=False)
     embeddings_repo: EmbeddingRepo = field(init=False)
     episodes_repo: EpisodeRepo = field(init=False)
     knowledge_repo: KnowledgeGraphRepo = field(init=False)
@@ -98,6 +100,7 @@ class MaiGOContext:
         self.topics_repo = TopicSeedRepo(clock_ms=self.clock_ms)
         self.persons_repo = PersonRepo(clock_ms=self.clock_ms)
         self.sessions_repo = SessionRepo(clock_ms=self.clock_ms)
+        self.signals_repo = SessionSignalRepo(clock_ms=self.clock_ms)
         self.embeddings_repo = EmbeddingRepo(clock_ms=self.clock_ms)
         self.episodes_repo = EpisodeRepo(clock_ms=self.clock_ms)
         self.knowledge_repo = KnowledgeGraphRepo(clock_ms=self.clock_ms)

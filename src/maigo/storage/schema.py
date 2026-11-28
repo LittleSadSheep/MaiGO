@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-SCHEMA_VERSION: int = 3
+SCHEMA_VERSION: int = 4
 
 EXPECTED_TABLES: tuple[str, ...] = (
     "schema_migrations",
@@ -24,6 +24,7 @@ EXPECTED_TABLES: tuple[str, ...] = (
     "identity_candidates",
     "forget_identities",
     "checkout_sessions",
+    "session_signals",
     "branch_presence",
     "save_states",
     "memory_embeddings",
@@ -292,10 +293,38 @@ CREATE TABLE IF NOT EXISTS checkout_sessions (
     active INTEGER NOT NULL DEFAULT 1,
     started_at_ms INTEGER NOT NULL,
     last_heartbeat_ms INTEGER NOT NULL,
-    ended_at_ms INTEGER
+    ended_at_ms INTEGER,
+    live_status_json TEXT NOT NULL DEFAULT '{}'
 );
 
 CREATE INDEX IF NOT EXISTS idx_checkout_active ON checkout_sessions (active, last_heartbeat_ms DESC);
+
+-- 场次级双向实时信令表：承载常驻社交端与进行中直播/游戏场次之间的秒级事项托付、进度回执与主动发声
+CREATE TABLE IF NOT EXISTS session_signals (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    checkout_id TEXT NOT NULL REFERENCES checkout_sessions(checkout_id) ON DELETE CASCADE,
+    direction TEXT NOT NULL CHECK (direction IN ('to_live', 'from_live')),
+    kind TEXT NOT NULL CHECK (kind IN ('action', 'note', 'post')),
+    source_branch TEXT NOT NULL,
+    source_scope TEXT NOT NULL DEFAULT '',
+    target_branch TEXT NOT NULL DEFAULT '',
+    target_scope TEXT NOT NULL DEFAULT '',
+    visibility TEXT NOT NULL DEFAULT 'group' CHECK (visibility IN ('public', 'group', 'private')),
+    requester TEXT NOT NULL DEFAULT '',
+    content TEXT NOT NULL,
+    reply_back INTEGER NOT NULL DEFAULT 1,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (
+        status IN ('pending', 'delivered', 'accepted', 'done', 'deferred', 'expired')
+    ),
+    reply_note TEXT NOT NULL DEFAULT '',
+    idempotency_key TEXT NOT NULL DEFAULT '',
+    notified_at_ms INTEGER,
+    created_at_ms INTEGER NOT NULL,
+    updated_at_ms INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_signals_checkout_dir ON session_signals (checkout_id, direction, id ASC);
+CREATE INDEX IF NOT EXISTS idx_signals_status ON session_signals (status, updated_at_ms DESC);
 
 CREATE TABLE IF NOT EXISTS branch_presence (
     branch_id TEXT PRIMARY KEY,

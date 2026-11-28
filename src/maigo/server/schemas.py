@@ -102,6 +102,91 @@ class ActiveSessionOut(BaseModel):
     save_id: Optional[str] = None
     started_at_ms: int
     last_heartbeat_ms: int
+    live_status: Dict[str, Any] = Field(default_factory=dict)
+
+
+class LiveActivityIn(BaseModel):
+    """直播/游戏场次播中实时动态快照（覆盖写入，不污染日内时间线）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    current_activity: str = Field(default="", max_length=240)
+    recent_highlights: List[str] = Field(default_factory=list, max_length=10)
+    game: str = Field(default="", max_length=64)
+    updated_at_ms: Optional[int] = Field(default=None, ge=0)
+
+
+class SessionSignalIn(BaseModel):
+    """投递一条场次级双向实时信令（常驻端托付事项或直播端主动群发）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    direction: Literal["to_live", "from_live"] = "to_live"
+    kind: Literal["action", "note", "post"] = "action"
+    source_branch: str = Field(..., min_length=1, max_length=64)
+    source_scope: str = Field(default="", max_length=256)
+    target_branch: str = Field(default="", max_length=64)
+    target_scope: str = Field(default="", max_length=256)
+    visibility: Literal["public", "group", "private"] = "group"
+    requester: str = Field(default="", max_length=128)
+    content: str = Field(..., min_length=1, max_length=1000)
+    reply_back: bool = True
+    fallback_to_promise: bool = True
+    idempotency_key: str = Field(default="", max_length=256)
+
+
+class SessionSignalOut(BaseModel):
+    """脱敏后的场次实时信令输出。"""
+
+    id: int
+    checkout_id: str
+    direction: str
+    kind: str
+    source_branch: str
+    source_scope: str = ""
+    target_branch: str = ""
+    target_scope: str = ""
+    visibility: str = "group"
+    requester: str = ""
+    content: str
+    reply_back: bool = True
+    status: str
+    reply_note: str = ""
+    notified_at_ms: Optional[int] = None
+    created_at_ms: int
+    updated_at_ms: int
+
+
+class RelaySignalResponse(BaseModel):
+    """投递实时信令结果（无活跃场次时可自动落为待兑现约定）。"""
+
+    ok: bool = True
+    live: bool = False
+    queued: bool = False
+    reason: str = ""
+    message: str = ""
+    checkout_id: str = ""
+    signal: Optional[SessionSignalOut] = None
+    saved_as_promise: bool = False
+    promise_id: Optional[int] = None
+
+
+class SessionSignalPatchIn(BaseModel):
+    """更新场次实时信令状态、回执内容或外发确认标记。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    status: Optional[Literal["delivered", "accepted", "done", "deferred", "expired"]] = None
+    reply_note: Optional[str] = Field(default=None, max_length=600)
+    mark_notified: bool = False
+
+
+class SessionSignalsListOut(BaseModel):
+    """场次实时信令增量列表响应。"""
+
+    ok: bool = True
+    checkout_id: str
+    signals: List[SessionSignalOut] = Field(default_factory=list)
 
 
 class ContextViewOut(BaseModel):
@@ -116,6 +201,7 @@ class ContextViewOut(BaseModel):
     open_promises: List[AnchorProjectionOut] = Field(default_factory=list)
     active_sessions: List[ActiveSessionOut] = Field(default_factory=list)
     save_brief: str = ""
+    pending_outbound_signals: List[SessionSignalOut] = Field(default_factory=list)
 
 
 class TopicConsumeIn(BaseModel):
@@ -166,7 +252,7 @@ class CheckoutResponse(BaseModel):
 
 
 class HeartbeatRequest(BaseModel):
-    """场中心跳与话头消费回执。"""
+    """场中心跳、实时近况上报与话头消费回执。"""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -174,14 +260,17 @@ class HeartbeatRequest(BaseModel):
     save_id: Optional[str] = Field(default=None, max_length=128)
     title: Optional[str] = Field(default=None, max_length=256)
     consumed_seed_ids: List[int] = Field(default_factory=list)
+    last_signal_id: int = Field(default=0, ge=0)
+    live_activity: Optional[LiveActivityIn] = None
 
 
 class HeartbeatResponse(BaseModel):
-    """心跳响应。"""
+    """心跳响应（含自上次游标以来的未送达跨端实时信令）。"""
 
     ok: bool = True
     checkout_id: str
     consumed_count: int = 0
+    pending_signals: List[SessionSignalOut] = Field(default_factory=list)
 
 
 class CheckinArchiveLineIn(BaseModel):

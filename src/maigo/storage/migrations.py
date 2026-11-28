@@ -164,10 +164,19 @@ def _migrate_v3(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
+def _migrate_v4(conn: sqlite3.Connection) -> None:
+    """升级版本 4：为签出场次补齐实时近况 JSON 列，并启用场次双向实时信令表 session_signals。"""
+    session_cols = _column_names(conn, "checkout_sessions")
+    if "live_status_json" not in session_cols:
+        conn.execute("ALTER TABLE checkout_sessions ADD COLUMN live_status_json TEXT NOT NULL DEFAULT '{}'")
+    conn.commit()
+
+
 MIGRATIONS: List[Tuple[int, MigrationFn]] = [
     (1, _migrate_v1),
     (2, _migrate_v2),
     (3, _migrate_v3),
+    (4, _migrate_v4),
 ]
 
 

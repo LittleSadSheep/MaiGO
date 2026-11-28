@@ -11,7 +11,7 @@ from fastapi.responses import StreamingResponse
 
 from maigo.container import MaiGOContext
 from maigo.core.models import NewEpisodeRecord, NewKnowledgeRelation
-from maigo.core.privacy import normalize_visibility
+from maigo.core.privacy import normalize_visibility, sanitize_for_model
 from maigo.runtime import get_logger
 from maigo.server.auth import CtxDep, require_auth
 from maigo.server.schemas import (
@@ -29,6 +29,7 @@ from maigo.server.schemas import (
     KnowledgeIngestIn,
     KnowledgeIngestOut,
     KnowledgeRelationIn,
+    SessionSignalOut,
     TopicConsumeIn,
     TopicProjectionOut,
 )
@@ -231,10 +232,33 @@ async def get_context_view(
                 save_id=s.save_id,
                 started_at_ms=s.started_at_ms,
                 last_heartbeat_ms=s.last_heartbeat_ms,
+                live_status=s.live_status,
             )
             for s in proj.active_sessions
         ],
         save_brief=proj.save_brief,
+        pending_outbound_signals=[
+            SessionSignalOut(
+                id=sig.id,
+                checkout_id=sig.checkout_id,
+                direction=sig.direction,
+                kind=sig.kind,
+                source_branch=sig.source_branch,
+                source_scope=sig.source_scope,
+                target_branch=sig.target_branch,
+                target_scope=sig.target_scope,
+                visibility=sig.visibility,
+                requester=sanitize_for_model(sig.requester),
+                content=sanitize_for_model(sig.content),
+                reply_back=sig.reply_back,
+                status=sig.status,
+                reply_note=sanitize_for_model(sig.reply_note),
+                notified_at_ms=sig.notified_at_ms,
+                created_at_ms=sig.created_at_ms,
+                updated_at_ms=sig.updated_at_ms,
+            )
+            for sig in proj.pending_outbound_signals
+        ],
     )
 
 

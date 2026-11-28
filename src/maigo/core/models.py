@@ -197,6 +197,31 @@ class CheckoutSessionRow:
     started_at_ms: int
     last_heartbeat_ms: int
     ended_at_ms: Optional[int]
+    live_status: Dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class SessionSignalRow:
+    """场次级双向实时信令记录（常驻端托付事项 / 直播端状态回执与主动群发）。"""
+
+    id: int
+    checkout_id: str
+    direction: str
+    kind: str
+    source_branch: str
+    source_scope: str
+    target_branch: str
+    target_scope: str
+    visibility: str
+    requester: str
+    content: str
+    reply_back: bool
+    status: str
+    reply_note: str
+    idempotency_key: str
+    notified_at_ms: Optional[int]
+    created_at_ms: int
+    updated_at_ms: int
 
 
 @dataclass(frozen=True)

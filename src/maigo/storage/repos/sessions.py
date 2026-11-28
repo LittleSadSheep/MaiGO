@@ -11,6 +11,9 @@ from maigo.runtime import ClockMs, now_ms
 
 
 def _row_to_checkout(row: sqlite3.Row) -> CheckoutSessionRow:
+    raw_status = row["live_status_json"] if "live_status_json" in row.keys() else "{}"
+    parsed = json.loads(raw_status or "{}")
+    live_status: Dict[str, Any] = parsed if isinstance(parsed, dict) else {}
     return CheckoutSessionRow(
         checkout_id=str(row["checkout_id"]),
         branch_id=str(row["branch_id"]),
@@ -26,6 +29,7 @@ def _row_to_checkout(row: sqlite3.Row) -> CheckoutSessionRow:
         started_at_ms=int(row["started_at_ms"]),
         last_heartbeat_ms=int(row["last_heartbeat_ms"]),
         ended_at_ms=int(row["ended_at_ms"]) if row["ended_at_ms"] is not None else None,
+        live_status=live_status,
     )
 
 
@@ -128,16 +132,18 @@ class SessionRepo:
         segment_title: Optional[str] = None,
         save_id: Optional[str] = None,
         title: Optional[str] = None,
+        live_status: Optional[Dict[str, Any]] = None,
     ) -> Optional[CheckoutSessionRow]:
-        """刷新进行中场次的心跳时间与当前环节。"""
+        """刷新进行中场次的心跳时间、当前环节与实时动态快照。"""
         existing = self.get_checkout(conn, checkout_id)
         if existing is None:
             return None
         now = int(self._clock_ms())
+        merged_status = existing.live_status if live_status is None else live_status
         conn.execute(
             """
             UPDATE checkout_sessions
-            SET segment_title = ?, save_id = ?, title = ?, last_heartbeat_ms = ?
+            SET segment_title = ?, save_id = ?, title = ?, last_heartbeat_ms = ?, live_status_json = ?
             WHERE checkout_id = ?
             """,
             (
@@ -145,8 +151,36 @@ class SessionRepo:
                 existing.save_id if save_id is None else save_id,
                 existing.title if title is None else title,
                 now,
+                json.dumps(merged_status or {}, ensure_ascii=False),
                 checkout_id,
             ),
+        )
+        conn.commit()
+        return self.get_checkout(conn, checkout_id)
+
+    def append_live_highlight(
+        self,
+        conn: sqlite3.Connection,
+        *,
+        checkout_id: str,
+        highlight: str,
+        max_highlights: int = 6,
+    ) -> Optional[CheckoutSessionRow]:
+        """向活跃场次的实时近况追加一条高信号进展（保留最近若干条，不膨胀）。"""
+        existing = self.get_checkout(conn, checkout_id)
+        clean = highlight.strip()
+        if existing is None or not clean:
+            return existing
+        status = dict(existing.live_status)
+        raw_list = status.get("recent_highlights")
+        items: List[str] = [str(x).strip() for x in raw_list if str(x).strip()] if isinstance(raw_list, list) else []
+        if clean not in items:
+            items.append(clean)
+        status["recent_highlights"] = items[-max(1, int(max_highlights)) :]
+        status["updated_at_ms"] = int(self._clock_ms())
+        conn.execute(
+            "UPDATE checkout_sessions SET live_status_json = ? WHERE checkout_id = ?",
+            (json.dumps(status, ensure_ascii=False), checkout_id),
         )
         conn.commit()
         return self.get_checkout(conn, checkout_id)

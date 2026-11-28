@@ -151,7 +151,8 @@ async def test_v2_to_v3_migration_preserves_existing_embeddings(tmp_path: Path) 
         return ver, old_cnt, draft_src
 
     ver, old_cnt, draft_src = await db.run(_verify)
-    assert ver == SCHEMA_VERSION == 3
+    assert ver == SCHEMA_VERSION
+    assert ver >= 3
     assert old_cnt == 1
     assert draft_src == "llm"
     await db.close()

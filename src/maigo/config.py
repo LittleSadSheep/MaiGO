@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class SynthesizerConfig(BaseModel):
-    """后台日内编年合成器配置。"""
+    """后台整理引擎配置。"""
 
     model_config = ConfigDict(extra="forbid")
 

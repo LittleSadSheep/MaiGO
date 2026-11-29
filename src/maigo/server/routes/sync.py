@@ -118,7 +118,7 @@ async def get_context_view(
     include_topics: bool = Query(default=True),
     topic_limit: int = Query(default=6, ge=1, le=30),
 ) -> ContextViewOut:
-    """拉取按场合与分支裁剪的快慢分层视图（支持 etag 命中省略慢层）。"""
+    """拉取按场合与分支裁剪的上下文视图（支持 etag 命中时省略稳定背景）。"""
     await ctx.db.run(
         lambda c: ctx.sessions_repo.touch_branch(c, branch_id=branch_id, mode="streaming", status="online")
     )
@@ -218,7 +218,7 @@ async def consume_topic(
     payload: TopicConsumeIn,
     ctx: CtxDep,
 ) -> Dict[str, Any]:
-    """显式记录某分支已聊过某条话头，防止后续在其他分支机械复读。"""
+    """显式记录某分支已聊过某条待聊话题，防止后续在其他分支机械复读。"""
     updated = await ctx.db.run(
         lambda c: ctx.topics_repo.mark_consumed(c, topic_id=topic_id, branch_id=payload.branch_id)
     )

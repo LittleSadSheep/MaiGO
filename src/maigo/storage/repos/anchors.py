@@ -117,7 +117,7 @@ class PersonaAnchorRepo:
         source_event_id: int,
         anchor_type: str,
     ) -> Optional[PersonaAnchorRow]:
-        """按源事件与锚点类型查找已有锚点，防止同槽重合成重复写入同类记录。"""
+        """按源事件与类型查找已有观点或约定，防止同槽重跑整理重复写入同类记录。"""
         row = conn.execute(
             """
             SELECT * FROM persona_anchors
@@ -205,7 +205,7 @@ class PersonaAnchorRepo:
         return self.update(conn, old_id, status="superseded", superseded_by_id=int(new_id))
 
     def mark_stale_promises(self, conn: sqlite3.Connection, *, before_ms: int) -> int:
-        """将超过阈值天数的未兑现约定自动降权为 stale，保留检索而不挤占慢层提示词。"""
+        """将超过阈值天数的未兑现约定自动降权为 stale，保留检索而不挤占稳定背景。"""
         now = int(self._clock_ms())
         cursor = conn.execute(
             """

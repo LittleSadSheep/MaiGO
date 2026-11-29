@@ -100,7 +100,7 @@ async def test_v2_health_status_backup_diary_quick_note_arcs_and_anchors(tmp_pat
                 ver = bconn.execute("SELECT MAX(version) FROM schema_migrations").fetchone()[0]
                 assert int(ver) == SCHEMA_VERSION
 
-            # 3. 随手投喂（公开见闻 + 灵感笔记 + 游戏高光 + 私密记录）与日记导出隐私隔离
+            # 3. 快捷录入（公开见闻 + 灵感笔记 + 游戏高光 + 私密记录）与日记导出隐私隔离
             q1 = await client.post(
                 "/api/v1/dashboard/quick-note",
                 headers=headers,
@@ -193,7 +193,7 @@ async def test_v2_health_status_backup_diary_quick_note_arcs_and_anchors(tmp_pat
             assert (await client.delete(f"/api/v1/dashboard/arcs/{arc_id}", headers=headers)).status_code == 200
             assert (await client.delete(f"/api/v1/dashboard/arcs/{arc_id}", headers=headers)).status_code == 404
 
-            # 5. Markdown 手账导出严格按 visibility 裁剪
+            # 5. Markdown 记录导出严格按 visibility 裁剪
             pub_diary = await client.get(
                 "/api/v1/dashboard/diary/export?days=2&target_visibility=public",
                 headers=headers,
@@ -251,7 +251,7 @@ async def test_v2_hybrid_recall_via_api_with_injected_embedding_client(tmp_path:
             health = (await client.get("/health")).json()
             assert health["retrieval_mode"] == "hybrid"
 
-            # 投喂两件字面零重合的事：询问「熬夜看球赛」应靠向量命中「绿茵场转播」
+            # 录入两件字面零重合的事：询问「熬夜看球赛」应靠向量命中「绿茵场转播」
             ev_resp = await client.post(
                 "/api/v1/events",
                 headers=headers,

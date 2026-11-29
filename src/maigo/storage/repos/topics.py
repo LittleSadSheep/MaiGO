@@ -1,4 +1,4 @@
-"""鲜活话头池仓储（topic_seeds）。"""
+"""话题池仓储（topic_seeds）。"""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ def _row_to_topic(row: sqlite3.Row) -> TopicSeedRow:
 
 
 class TopicSeedRepo:
-    """管理带跨分支消费轨迹的鲜活话头池。"""
+    """管理带跨分支消费轨迹的话题池。"""
 
     def __init__(self, *, clock_ms: ClockMs = now_ms) -> None:
         self._clock_ms = clock_ms
@@ -47,7 +47,7 @@ class TopicSeedRepo:
         consumed_branches: Optional[Sequence[str]] = None,
         expires_at_ms: int,
     ) -> TopicSeedRow:
-        """创建一条新的鲜活话头；相同事件不重复创建。"""
+        """创建一条新的待聊话题；相同事件不重复创建。"""
         if source_event_id is not None:
             existing = conn.execute(
                 "SELECT * FROM topic_seeds WHERE source_event_id = ? LIMIT 1",
@@ -84,7 +84,7 @@ class TopicSeedRepo:
         return row
 
     def get_by_id(self, conn: sqlite3.Connection, topic_id: int) -> Optional[TopicSeedRow]:
-        """按主键查询话头。"""
+        """按主键查询待聊话题。"""
         row = conn.execute("SELECT * FROM topic_seeds WHERE id = ?", (int(topic_id),)).fetchone()
         return _row_to_topic(row) if row is not None else None
 
@@ -97,7 +97,7 @@ class TopicSeedRepo:
         now_override_ms: Optional[int] = None,
         limit: int = 12,
     ) -> List[TopicSeedRow]:
-        """查询当前未过期、且指定分支尚未消费过的话头。"""
+        """查询当前未过期、且指定分支尚未消费过的待聊话题。"""
         vis_list = list(visibilities)
         if not vis_list:
             return []
@@ -131,7 +131,7 @@ class TopicSeedRepo:
         status: Optional[str] = None,
         limit: int = 100,
     ) -> List[TopicSeedRow]:
-        """供看板展示与管理列出全部话头。"""
+        """供看板展示与管理列出全部待聊话题。"""
         clauses: List[str] = []
         params: List[Any] = []
         if status:
@@ -145,7 +145,7 @@ class TopicSeedRepo:
         return [_row_to_topic(row) for row in rows]
 
     def mark_consumed(self, conn: sqlite3.Connection, *, topic_id: int, branch_id: str) -> Optional[TopicSeedRow]:
-        """将某分支登记为已消费该话头（幂等追加）。"""
+        """将某分支登记为已消费该待聊话题（幂等追加）。"""
         existing = self.get_by_id(conn, topic_id)
         if existing is None:
             return None
@@ -172,7 +172,7 @@ class TopicSeedRepo:
         reaction: Optional[str] = None,
         status: Optional[str] = None,
     ) -> Optional[TopicSeedRow]:
-        """更新话头文本或状态。"""
+        """更新待聊话题文本或状态。"""
         existing = self.get_by_id(conn, topic_id)
         if existing is None:
             return None
@@ -195,6 +195,6 @@ class TopicSeedRepo:
         return self.get_by_id(conn, topic_id)
 
     def delete(self, conn: sqlite3.Connection, topic_id: int) -> bool:
-        """删除话头。"""
+        """删除待聊话题。"""
         cursor = conn.execute("DELETE FROM topic_seeds WHERE id = ?", (int(topic_id),))
         return int(cursor.rowcount) > 0

@@ -59,7 +59,7 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class TopicProjection:
-    """投影给接入端的鲜活话头条目（含消费轨迹附注）。"""
+    """投影给接入端的待聊话题条目（含消费轨迹附注）。"""
 
     id: int
     title: str
@@ -118,7 +118,7 @@ def _to_first_person_recap(text: str) -> str:
 
 
 def _topic_transition_hint(consumed_branches: Sequence[str], target_branch: str) -> str:
-    """当话头已在其他分支聊过时，生成供大模型自然过渡的消费注记。"""
+    """当某条待聊话题已在其他分支聊过时，生成供大模型自然过渡的消费注记。"""
     others = [branch_label(b) for b in consumed_branches if b and b != target_branch]
     if not others:
         return ""
@@ -181,7 +181,7 @@ class ViewProjector:
         include_directory: bool = False,
         topic_limit: int = 6,
     ) -> ContextProjection:
-        """为流式分支或场次签出分支渲染慢快分层视图。"""
+        """为流式分支或场次签出分支渲染稳定背景与实时动态。"""
         vis_level = normalize_visibility(target_visibility, default="public")
         vis_allowed = allowed_visibilities(vis_level)
         now = int(self._clock_ms())

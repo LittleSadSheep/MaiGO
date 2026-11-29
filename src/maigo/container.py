@@ -148,7 +148,7 @@ def build_context(
     llm_client: Optional[SynthesisLLMClient] = None,
     embedding_client: Optional[EmbeddingClient] = None,
 ) -> MaiGOContext:
-    """组装核心依赖容器、混合召回、运维工具与后台编年调度器。"""
+    """组装核心依赖容器、混合召回、运维工具与后台整理调度器。"""
     db = MaiGODatabase(config.db_path, clock_ms=clock_ms)
     identity = IdentityService(db, identity_salt=config.identity_salt, clock_ms=clock_ms)
     retrieval = HybridRecallService(

@@ -165,9 +165,9 @@ class SessionUseCases:
     # ---- 会话心跳 ----
 
     async def heartbeat(self, checkout_id: str, payload: HeartbeatInput) -> HeartbeatResult:
-        """刷新进行中会话的状态心跳、实时近况与话头消费，并带回未送达实时信令。
+        """刷新进行中会话的状态心跳、实时近况与待聊话题消费，并带回未送达实时信令。
 
-        执行顺序：实时近况先脱敏再覆盖写入 -> 更新心跳与话头消费 -> 刷新分支状态
+        执行顺序：实时近况先脱敏再覆盖写入 -> 更新心跳与待聊话题消费 -> 刷新分支状态
         -> 按游标拉取待处理/已投递的 ``to_live`` 信令作为 SSE 断连兜底。
         """
         known_ext_ids = await self._db.run(
@@ -469,7 +469,7 @@ class SessionUseCases:
 
         执行顺序：读取签出场次 -> 彩排场或显式丢弃仅结束会话不污染时间线
         -> 否则映射 L1 纪要事件、L0 原件记录与 L2 实体社交事实后单事务写入
-        （含约定增改、话头消费、存档摘要与未结案托付自动转正），最后结束场次。
+        （含约定增改、待聊话题消费、存档摘要与未结案托付自动转正），最后结束场次。
         """
         session = await self._db.run(lambda conn: self._sessions_repo.get_checkout(conn, payload.checkout_id))
         if session is None:

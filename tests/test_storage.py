@@ -193,7 +193,7 @@ async def test_cascade_delete_and_other_repos(tmp_path: Path) -> None:
         assert person_repo.delete_person(conn, p.id) is True
         assert person_repo.get_identity(conn, platform="qq", external_id="10001") is None
 
-        # 编年、锚点、话头与场次仓储冒烟
+        # 日内时间线、观点与约定、待聊话题与场次仓储冒烟
         slot = chronicle_repo.upsert_slot(
             conn,
             day_key="2026-11-24",
@@ -359,7 +359,7 @@ async def test_v1_to_v2_migration_arcs_embeddings_and_trigram(tmp_path: Path) ->
         stale_row = anchor_repo.get_by_id(conn, 2)
         assert stale_row is not None and stale_row.status == "stale"
 
-        # 3. 温层主线 upsert 与向量仓储读写
+        # 3. 持续主线 upsert 与向量仓储读写
         arc1 = arc_repo.upsert_or_create(
             conn,
             title="海洋存档灯塔建设",

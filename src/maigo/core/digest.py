@@ -1,4 +1,4 @@
-"""后台日内编年合成器：把跨端无序经历收敛为日内纪要、言行锚点与鲜活话头。"""
+"""后台整理引擎：把跨端无序经历整理为日内时间线、观点与约定、待聊话题。"""
 
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ logger = get_logger("services.synthesizer")
 
 @dataclass(frozen=True)
 class SynthesisReport:
-    """单轮合成执行摘要（供后台观测与单元测试断言）。"""
+    """单轮整理执行摘要（供后台观测与单元测试断言）。"""
 
     processed_events: int = 0
     touched_slots: int = 0
@@ -58,7 +58,7 @@ class SynthesisReport:
 
 
 class ChronicleSynthesizer:
-    """编年合成主服务：串联未整理事件拉取、时段封存、代码防投毒入账、温层主线与跨日归档。"""
+    """日内整理主服务：串联未整理事件拉取、时段封存、代码防投毒入账、持续主线与跨日归档。"""
 
     def __init__(
         self,
@@ -105,11 +105,11 @@ class ChronicleSynthesizer:
 
     @property
     def mode(self) -> str:
-        """返回当前编年整理方式（llm / rule）。"""
+        """返回当前日内整理方式（llm / rule）。"""
         return "llm" if self._llm is not None else "rule"
 
     async def synthesize_pending(self, *, force_seal: bool = False) -> SynthesisReport:
-        """执行一轮编年合成，处理全部未整理事件、按作息封存时段、沉淀温层主线与自动维护。"""
+        """执行一轮日内整理，处理全部未整理事件、按作息封存时段、沉淀持续主线与自动维护。"""
         now = int(self._clock_ms())
         current_day, current_slot = compute_day_and_slot(
             now, day_rollover_hour=self._rollover_hour, timezone_offset_hours=self._tz_offset
@@ -402,7 +402,7 @@ class ChronicleSynthesizer:
         return await self._db.run(_fetch)
 
     async def _filter_forgotten_events(self, events: Sequence[ExperienceEventRow]) -> List[ExperienceEventRow]:
-        """过滤关联了已遗忘外部身份的事件，确保不再进入合成纪要。"""
+        """过滤关联了已遗忘外部身份的事件，确保不再进入整理后的纪要。"""
 
         def _check(conn: sqlite3.Connection) -> List[ExperienceEventRow]:
             return [
@@ -422,7 +422,7 @@ class ChronicleSynthesizer:
         draft: SlotSynthesisDraft,
         known_external_ids: Sequence[str],
     ) -> Tuple[int, int, int, int, int, int, List[Tuple[str, int, str]]]:
-        """校验并入账候选锚点、话头、温层主线与跨端消费轨迹。"""
+        """校验并入账候选观点与约定、待聊话题、持续主线与跨端消费轨迹。"""
         index_items: List[Tuple[str, int, str]] = []
         created_anchors, updated_anchors, blocked_poison, anchor_idx = self._persist_anchors_sync(
             conn,
@@ -532,7 +532,7 @@ class ChronicleSynthesizer:
             seen_keys.add((cand.anchor_type, clean_content))
 
             resolved_type = cand.anchor_type if cand.anchor_type in ("stance", "promise") else "stance"
-            # 同一源事件已产出过同类锚点（无论 open/active 还是 closed/void）时，同槽重合成不得重复新建或复活
+            # 同一源事件已产出过同类观点或约定（无论 open/active 还是 closed/void）时，同槽重跑整理不得重复新建或复活
             prior_for_source = self._anchors.find_by_source_event(
                 conn, source_event_id=src.id, anchor_type=resolved_type
             )
@@ -554,7 +554,7 @@ class ChronicleSynthesizer:
                     updated += 1
                 continue
 
-            # 已结案或已作废的同类内容若此前已落库，不再因规则回落重合成重复创建
+            # 已结案或已作废的同类内容若此前已落库，不再因规则回落重跑整理而重复创建
             if cand.status in ("closed", "void"):
                 settled_dup = self._anchors.find_by_content(
                     conn, anchor_type=resolved_type, content=clean_content, statuses=(cand.status,)
@@ -599,7 +599,7 @@ class ChronicleSynthesizer:
         *,
         batch: Sequence[ExperienceEventRow],
     ) -> int:
-        """探测麦麦在群聊或直播发言中提及活跃话头，自动登记消费分支轨迹。"""
+        """探测麦麦在群聊或直播发言中提及待聊话题，自动登记消费分支轨迹。"""
         marked = 0
         active_topics = self._topics.list_all(conn, status="active", limit=100)
         topic_origin_ms: Dict[int, int] = {}
@@ -621,7 +621,7 @@ class ChronicleSynthesizer:
             for topic in active_topics:
                 if topic.source_event_id == ev.id or ev.branch_id in topic.consumed_branches:
                     continue
-                # 早于话头起源时刻（源事件发生时刻或话头创建时刻）的历史事件不得反向误标话头已消费
+                # 早于待聊话题起源时刻（源事件发生时刻或话题创建时刻）的历史事件不得反向误标该话题已消费
                 if ev.occurred_at_ms < topic_origin_ms.get(topic.id, topic.created_at_ms):
                     continue
                 if self._topic_mentioned(topic, combined_text):
@@ -631,7 +631,7 @@ class ChronicleSynthesizer:
 
     @staticmethod
     def _topic_mentioned(topic: TopicSeedRow, lower_text: str) -> bool:
-        """判断麦麦发言是否聊及某个活跃话头（按核心标题或半数以上重合 2-gram 判定）。"""
+        """判断麦麦发言是否聊及某条待聊话题（按核心标题或半数以上重合 2-gram 判定）。"""
         title = re.sub(r"[\s，。！？、“”\"'（）()]+", "", topic.title).lower()
         title = re.sub(r"\[[^\]]*\]", "", title)
         compact_text = re.sub(r"\s+", "", lower_text)
@@ -697,7 +697,7 @@ class ChronicleSynthesizer:
         )
 
     def _seal_day_slots_sync(self, conn: sqlite3.Connection, *, day_key: str) -> int:
-        """强制封存指定日期下所有未封存时段（如直播下播签入后立刻落定慢层）。"""
+        """强制封存指定日期下所有未封存时段（如直播下播签入后立刻落定稳定背景）。"""
         count = 0
         for slot in self._chronicle.list_by_day(conn, day_key=day_key, status="open"):
             self._seal_slot_row(conn, slot)
@@ -723,7 +723,7 @@ class ChronicleSynthesizer:
 
 
 class BackgroundSynthesizer:
-    """后台异步合成调度器：根据事件攒批门槛与最小间隔自动运行编年整理。"""
+    """后台异步整理调度器：根据事件攒批门槛与最小间隔自动运行日内整理。"""
 
     def __init__(
         self,
@@ -748,7 +748,7 @@ class BackgroundSynthesizer:
         self._stopped = False
 
     def start(self) -> None:
-        """启动后台合成协程（幂等）。"""
+        """启动后台整理协程（幂等）。"""
         if not self._config.auto_background:
             return
         if self._task is not None and not self._task.done():
@@ -757,7 +757,7 @@ class BackgroundSynthesizer:
         self._task = asyncio.create_task(self._loop(), name="maigo.synthesizer")
 
     async def stop(self) -> None:
-        """停止后台合成协程并清理任务句柄。"""
+        """停止后台整理协程并清理任务句柄。"""
         self._stopped = True
         self._wakeup.set()
         if self._task is not None:
@@ -771,7 +771,7 @@ class BackgroundSynthesizer:
             self._wakeup.set()
 
     async def trigger_now(self, *, force_seal: bool = False) -> SynthesisReport:
-        """立即执行一轮合成（串行锁防并发重复调用外部整理模型，供签入或看板触发）。"""
+        """立即执行一轮日内整理（串行锁防并发重复调用外部整理模型，供签入或看板触发）。"""
         async with self._run_lock:
             report = await self._synthesizer.synthesize_pending(force_seal=force_seal)
             self._last_run_ms = int(self._clock_ms())

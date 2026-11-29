@@ -187,7 +187,7 @@ async def heartbeat_session(
     payload: HeartbeatRequest,
     ctx: CtxDep,
 ) -> HeartbeatResponse:
-    """刷新进行中会话的状态心跳、实时近况与话头消费，并增量带回未送达实时信令。"""
+    """刷新进行中会话的状态心跳、实时近况与待聊话题消费，并增量带回未送达实时信令。"""
     try:
         result = await _use_cases(ctx).heartbeat(
             checkout_id,

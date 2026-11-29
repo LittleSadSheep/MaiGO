@@ -1,4 +1,4 @@
-"""系统巡检、SQLite 热备份与每日生活手账导出服务。"""
+"""系统诊断、SQLite 热备份与每日记录导出服务。"""
 
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ logger = get_logger("services.maintenance")
 
 
 class MaintenanceService:
-    """负责在线热备份、运行健康巡检及人类可读手账导出。"""
+    """负责在线热备份、运行健康检查及人类可读的记录导出。"""
 
     def __init__(
         self,
@@ -124,7 +124,7 @@ class MaintenanceService:
         days: int = 1,
         target_visibility: str = "public",
     ) -> str:
-        """将连续 N 天的日内编年、情绪底色、近期主线与约定导出为脱敏 Markdown 手账。"""
+        """将连续 N 天的日内时间线、情绪标注、近期持续主线与约定导出为脱敏 Markdown 记录。"""
         vis_level = normalize_visibility(target_visibility, default="public")
         vis_allowed = allowed_visibilities(vis_level)
         now = int(self._clock_ms())

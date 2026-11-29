@@ -97,7 +97,7 @@ class PersonaAnchorRow:
 
 @dataclass(frozen=True)
 class TopicSeedRow:
-    """带多分支消费轨迹的鲜活话头记录。"""
+    """带多分支消费轨迹的待聊话题记录。"""
 
     id: int
     title: str
@@ -248,7 +248,7 @@ class SaveStateRow:
 
 @dataclass(frozen=True)
 class LifeArcRow:
-    """温层近期主线（连续多日进行的跨端故事或项目线索）。"""
+    """近期持续主线（连续多日进行的跨端故事或项目线索）。"""
 
     id: int
     title: str
@@ -597,7 +597,7 @@ class CheckinInput:
 
 @dataclass(frozen=True)
 class HeartbeatResult:
-    """会话心跳结果：消费话头数与自游标以来的未送达信令（已脱敏）。"""
+    """会话心跳结果：消费待聊话题数与自游标以来的未送达信令（已脱敏）。"""
 
     checkout_id: str
     consumed_count: int

@@ -100,7 +100,7 @@ async def test_e2e_maimai_complete_day_five_criteria(tmp_path) -> None:
                 assert bind_resp.status_code == 200
 
             # ------------------------------------------------------------------
-            # 步骤 ①：B站（15:00）刷到手工粘土萨卡班甲鱼视频并评论，随后触发编年合成
+            # 步骤 ①：B站（15:00）刷到手工粘土萨卡班甲鱼视频并评论，随后触发日内整理
             # ------------------------------------------------------------------
             bili_ingest = await client.post(
                 "/api/v1/events",
@@ -226,7 +226,7 @@ async def test_e2e_maimai_complete_day_five_criteria(tmp_path) -> None:
                 },
             )
             assert qq_self_ingest.status_code == 200
-            # 不传 force_seal，只让未封存的 evening 生成动态 open_promise，保证已封存的 afternoon 慢层前缀不变
+            # 不传 force_seal，只让未封存的 evening 生成动态 open_promise，保证已封存的 afternoon 稳定背景前缀不变
             synth_2 = await client.post("/api/v1/dashboard/synthesize", params={"force_seal": "false"})
             assert synth_2.status_code == 200
             assert synth_2.json()["report"]["created_anchors"] >= 1
@@ -235,7 +235,7 @@ async def test_e2e_maimai_complete_day_five_criteria(tmp_path) -> None:
             # 步骤 ③：Amaidesu 正式开播签出，检查前缀缓存逐字节稳定、约定与三端熟人映射
             # ------------------------------------------------------------------
             clock.now_ms = _ms(2026, 11, 24, 20, 0)
-            # 先连续拉取 Amaidesu context 两次验证慢层前缀缓存逐字节稳定 + ETag 命中
+            # 先连续拉取 Amaidesu context 两次验证稳定背景前缀缓存逐字节稳定 + ETag 命中
             stream_ctx_1 = await client.get(
                 "/api/v1/views/context",
                 params={"branch_id": "amaidesu", "target_visibility": "public", "save_id": _SAVE_ID},
@@ -357,7 +357,7 @@ async def test_e2e_maimai_complete_day_five_criteria(tmp_path) -> None:
             assert ci_json["ingested_events"] >= 2
             assert ci_json["updated_promises"] >= 1
 
-            # 推进到深夜已封存晚间时段并刷新合成，让晚间经历进入持久化慢层
+            # 推进到深夜已封存晚间时段并刷新整理，让晚间经历进入持久的稳定背景
             clock.now_ms = _ms(2026, 11, 24, 23, 10)
             await client.post("/api/v1/dashboard/synthesize", params={"force_seal": "true"})
 

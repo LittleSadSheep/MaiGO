@@ -1,4 +1,4 @@
-"""编年合成器的作息时段划分、LLM 接口协议与确定性规则草稿生成器。"""
+"""整理引擎的作息时段划分、LLM 接口协议与确定性规则草稿生成器。"""
 
 from __future__ import annotations
 
@@ -59,7 +59,7 @@ def humanize_arc_title(
 ) -> str:
     """将含长哈希 save_id 的技术性主线标题改写为自然的人类可读标题。
 
-    触发条件：规则提炼主线、LLM 输出主线或慢层简报渲染主线标题时调用；
+    触发条件：规则抽取主线、LLM 输出主线或稳定背景渲染主线标题时调用；
     处理顺序：若标题本身形如「存档 <十六进制哈希>」或夹带长哈希串，
     按摘要关键词归类为可读名称，避免向模型暴露无意义的内部哈希 ID。
     """
@@ -120,7 +120,7 @@ def prioritize_slot_events(
 
 @dataclass(frozen=True)
 class AnchorCandidate:
-    """合成产物中的候选言行锚点（必须经过代码硬校验才可入账）。"""
+    """整理产物中的候选观点与约定（必须经过代码硬校验才可入账）。"""
 
     anchor_type: str  # stance | promise
     content: str
@@ -134,7 +134,7 @@ class AnchorCandidate:
 
 @dataclass(frozen=True)
 class TopicCandidate:
-    """合成产物中的候选鲜活话头胶囊。"""
+    """整理产物中的候选待聊话题。"""
 
     title: str
     summary: str
@@ -145,7 +145,7 @@ class TopicCandidate:
 
 @dataclass(frozen=True)
 class ArcCandidate:
-    """合成产物中的候选温层近期主线（连续几天在做的事）。"""
+    """整理产物中的候选近期持续主线（连续几天在做的事）。"""
 
     title: str
     summary: str
@@ -159,7 +159,7 @@ class ArcCandidate:
 
 @dataclass(frozen=True)
 class SlotSynthesisDraft:
-    """单时段合成草稿（供 LLM 客户端或内置规则引擎共同输出）。"""
+    """单时段整理草稿（供 LLM 客户端或内置规则引擎共同输出）。"""
 
     body: str
     public_body: str
@@ -172,7 +172,7 @@ class SlotSynthesisDraft:
 
 
 class SynthesisLLMClient(Protocol):
-    """可替换编年合成模型客户端协议（便于真模型接入与离线确定性测试）。"""
+    """可替换的整理模型客户端协议（便于真模型接入与离线确定性测试）。"""
 
     async def summarize_slot(
         self,
@@ -184,7 +184,7 @@ class SynthesisLLMClient(Protocol):
 
 
 class OpenAISynthesisClient:
-    """基于 OpenAI Chat Completions 兼容接口的异步编年合成器客户端。"""
+    """基于 OpenAI Chat Completions 兼容接口的异步整理模型客户端。"""
 
     def __init__(self, *, base_url: str, api_key: str, model: str, timeout_ms: int = 15_000) -> None:
         self._base_url = base_url.rstrip("/")
@@ -212,7 +212,7 @@ class OpenAISynthesisClient:
         existing_arcs: Sequence[LifeArcRow] = (),
         persona_name: str = "麦麦",
     ) -> Optional[SlotSynthesisDraft]:
-        """调用外部模型将多渠道碎片整理成带情绪与因果线索的第一人称手账，失败回落规则兜底。"""
+        """调用外部模型将多渠道碎片整理成带情绪与因果线索的第一人称纪要，失败回落规则兜底。"""
         if not self._base_url or not self._model:
             return None
         # 裁剪单条事件的摘要与原话长度，避免大批量长聊天窗口撑爆上下文导致外部整理模型超时
@@ -359,7 +359,7 @@ def _extract_rule_arcs(
     out: List[ArcCandidate],
     known_external_ids: Sequence[str],
 ) -> None:
-    """仅当事件带显式 arc_title 或含 save_id 的重要里程碑时，提炼跨日温层主线。"""
+    """仅当事件带显式 arc_title 或含 save_id 的重要里程碑时，抽取跨日的持续主线。"""
     if ev.visibility == "private":
         return
     explicit_title = str(ev.metadata.get("arc_title") or "").strip()
@@ -391,7 +391,7 @@ def build_rule_draft(
     *,
     known_external_ids: Sequence[str],
 ) -> SlotSynthesisDraft:
-    """确定性规则合成器：在无外部 LLM 或接口故障时稳定产出三档可见性纪要、情绪与候选。"""
+    """确定性规则整理器：在无外部 LLM 或接口故障时稳定产出三档可见性纪要、情绪与候选。"""
     body_lines: List[str] = []
     public_lines: List[str] = []
     group_lines: List[str] = []
@@ -490,7 +490,7 @@ def _extract_rule_topics(
     out: List[TopicCandidate],
     known_external_ids: Sequence[str],
 ) -> None:
-    """从刷到的社媒内容、带有主观感想的事件或高光节点提炼鲜活话头。"""
+    """从刷到的社媒内容、带有主观感想的事件或高光节点提取待聊话题。"""
     if ev.visibility == "private":
         return
     is_highlight = bool(ev.metadata.get("highlight"))

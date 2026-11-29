@@ -4,7 +4,7 @@
 - ``maigo [--config ...]`` 或 ``maigo serve ...``：启动 24h HTTP + MCP + 看板服务
 - ``maigo doctor [--config ...]``：诊断 SQLite 完整性、表结构、模式与备份状态
 - ``maigo backup [--config ...] [--out ...]``：生成一致性在线热备份
-- ``maigo export-diary [--config ...] [--day YYYY-MM-DD] [--days N]``：导出生活手账 Markdown
+- ``maigo export-diary [--config ...] [--day YYYY-MM-DD] [--days N]``：导出日内时间线的 Markdown 记录
 """
 
 from __future__ import annotations

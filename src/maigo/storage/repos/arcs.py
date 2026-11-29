@@ -1,4 +1,4 @@
-"""温层近期主线仓储（life_arcs）。"""
+"""持续主线仓储（life_arcs）。"""
 
 from __future__ import annotations
 
@@ -231,7 +231,7 @@ class LifeArcRepo:
         visibilities: Sequence[str],
         limit: int = 10,
     ) -> List[LifeArcRow]:
-        """按子串关键词检索温层近期主线，严格过滤可见性。"""
+        """按子串关键词检索持续主线，严格过滤可见性。"""
         vis_list = list(visibilities)
         if not vis_list:
             return []

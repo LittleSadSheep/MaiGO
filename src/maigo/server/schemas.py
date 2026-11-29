@@ -60,7 +60,7 @@ class EventsIngestOut(BaseModel):
 
 
 class ActorCardOut(BaseModel):
-    """脱敏跨端熟人卡片。"""
+    """脱敏的在场人物摘要。"""
 
     person_id: int
     display_name: str
@@ -69,7 +69,7 @@ class ActorCardOut(BaseModel):
 
 
 class TopicProjectionOut(BaseModel):
-    """投影话头条目。"""
+    """投影待聊话题条目。"""
 
     id: int
     title: str
@@ -192,7 +192,7 @@ class SessionSignalsListOut(BaseModel):
 
 
 class ContextViewOut(BaseModel):
-    """流式端拉取的快慢分层上下文视图。"""
+    """流式端拉取的上下文视图，含稳定背景与实时动态。"""
 
     brief_etag: str
     stable_unchanged: bool = False
@@ -207,7 +207,7 @@ class ContextViewOut(BaseModel):
 
 
 class TopicConsumeIn(BaseModel):
-    """标记话头消费请求。"""
+    """标记待聊话题消费请求。"""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -254,7 +254,7 @@ class CheckoutResponse(BaseModel):
 
 
 class HeartbeatRequest(BaseModel):
-    """场中心跳、实时近况上报与话头消费回执。"""
+    """场中心跳、实时近况上报与待聊话题消费回执。"""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -491,7 +491,7 @@ class AnchorPatchIn(BaseModel):
 
 
 class QuickNoteIn(BaseModel):
-    """运营日常随手投喂事件请求。"""
+    """运营日常快捷录入事件请求。"""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -505,7 +505,7 @@ class QuickNoteIn(BaseModel):
 
 
 class LifeArcCreateIn(BaseModel):
-    """创建或延续近期主线（温层记忆）请求。"""
+    """创建或延续近期持续主线请求。"""
 
     model_config = ConfigDict(extra="forbid")
 

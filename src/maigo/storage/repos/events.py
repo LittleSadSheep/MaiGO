@@ -152,7 +152,7 @@ class ExperienceEventRepo:
         return _row_to_event(row) if row is not None else None
 
     def count_unsynthesized(self, conn: sqlite3.Connection) -> int:
-        """统计尚未进入编年合成的事件条数。"""
+        """统计尚未进入日内整理的事件条数。"""
         row = conn.execute("SELECT COUNT(*) AS cnt FROM experience_events WHERE synthesized_at_ms IS NULL").fetchone()
         return int(row["cnt"]) if row is not None else 0
 
@@ -176,7 +176,7 @@ class ExperienceEventRepo:
         *,
         synthesized_at_ms: Optional[int] = None,
     ) -> int:
-        """批量标记事件已完成编年整理。"""
+        """批量标记事件已完成日内整理。"""
         if not event_ids:
             return 0
         stamp = int(self._clock_ms()) if synthesized_at_ms is None else int(synthesized_at_ms)

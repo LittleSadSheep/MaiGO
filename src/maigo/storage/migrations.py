@@ -93,7 +93,7 @@ def _rebuild_persona_anchors_v2(conn: sqlite3.Connection) -> None:
 
 
 def _migrate_v2(conn: sqlite3.Connection) -> None:
-    """升级版本 2：补齐情绪/悬念列、锚点演化链、中文 trigram 检索、温层主线与向量表。"""
+    """升级版本 2：补齐情绪标注与未完事项列、观点与约定演化链、中文 trigram 检索、持续主线与向量表。"""
     chronicle_cols = _column_names(conn, "daily_chronicles")
     if "mood_tag" not in chronicle_cols:
         conn.execute("ALTER TABLE daily_chronicles ADD COLUMN mood_tag TEXT NOT NULL DEFAULT ''")

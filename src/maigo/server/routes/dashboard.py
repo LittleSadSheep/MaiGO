@@ -49,7 +49,7 @@ async def get_timeline(
     day_key: Optional[str] = Query(default=None),
     limit_events: int = Query(default=60, ge=1, le=300),
 ) -> Dict[str, Any]:
-    """获取指定作息日的生活编年各时段纪要、近期主线、在线场次与底层原始经历事件流。"""
+    """获取指定作息日的日内时间线各时段纪要、近期持续主线、在线场次与底层原始事件流。"""
     now = int(ctx.clock_ms())
     current_day, current_slot = compute_day_and_slot(
         now,
@@ -115,7 +115,7 @@ async def export_diary(
     days: int = Query(default=1, ge=1, le=30),
     target_visibility: str = Query(default="public"),
 ) -> Dict[str, Any]:
-    """导出连续若干个作息日的脱敏 Markdown 生活手账。"""
+    """导出连续若干个作息日的脱敏 Markdown 记录。"""
     current_day, _ = compute_day_and_slot(
         int(ctx.clock_ms()),
         day_rollover_hour=ctx.config.day_rollover_hour,
@@ -139,7 +139,7 @@ async def export_diary(
 
 @router.post("/quick-note")
 async def submit_quick_note(payload: QuickNoteIn, ctx: CtxDep) -> Dict[str, Any]:
-    """日常随手投喂一条见闻、灵感或游戏片段，按需立即跑一轮编年合成。"""
+    """快捷录入一条见闻、灵感或游戏片段，按需立即跑一轮日内整理。"""
     now = int(ctx.clock_ms())
     clean_content = payload.content.strip()
     stored_kind = _QUICK_NOTE_KIND_MAP[payload.kind]
@@ -173,7 +173,7 @@ async def submit_quick_note(payload: QuickNoteIn, ctx: CtxDep) -> Dict[str, Any]
     }
 
 
-# ---- 近期主线（温层记忆） ----
+# ---- 近期持续主线 ----
 
 
 @router.get("/arcs")
@@ -244,7 +244,7 @@ async def trigger_synthesize(
     ctx: CtxDep,
     force_seal: bool = Query(default=False),
 ) -> Dict[str, Any]:
-    """在看板上手动立即触发一轮编年合成。"""
+    """在看板上手动立即触发一轮日内整理。"""
     report = await ctx.bg_synthesizer.trigger_now(force_seal=force_seal)
     return {"ok": True, "report": asdict(report)}
 
@@ -335,7 +335,7 @@ async def delete_anchor(anchor_id: int, ctx: CtxDep) -> Dict[str, Any]:
     return {"ok": True}
 
 
-# ---- 鲜活话头池 ----
+# ---- 待聊话题 ----
 
 
 @router.get("/topics")
@@ -343,14 +343,14 @@ async def list_topics(
     ctx: CtxDep,
     status: Optional[str] = Query(default=None),
 ) -> Dict[str, Any]:
-    """列出鲜活话头及消费分支轨迹。"""
+    """列出待聊话题及消费分支轨迹。"""
     rows = await ctx.db.run(lambda c: ctx.topics_repo.list_all(c, status=status, limit=200))
     return {"items": [asdict(item) for item in rows]}
 
 
 @router.post("/topics")
 async def create_topic(payload: TopicCreateIn, ctx: CtxDep) -> Dict[str, Any]:
-    """运营人工投喂一条日常见闻话头进池子。"""
+    """运营人工录入一条日常见闻话题进话题池。"""
     ttl = payload.ttl_ms or ctx.config.synthesizer.topic_ttl_ms
     expires_at = int(ctx.clock_ms()) + ttl
     created = await ctx.db.run(
@@ -374,7 +374,7 @@ async def patch_topic(
     payload: TopicPatchIn,
     ctx: CtxDep,
 ) -> Dict[str, Any]:
-    """更新或归档话头。"""
+    """更新或归档待聊话题。"""
     updated = await ctx.db.run(
         lambda c: ctx.topics_repo.update(
             c,
@@ -392,19 +392,19 @@ async def patch_topic(
 
 @router.delete("/topics/{topic_id}")
 async def delete_topic(topic_id: int, ctx: CtxDep) -> Dict[str, Any]:
-    """删除话头。"""
+    """删除待聊话题。"""
     ok = await ctx.db.run(lambda c: ctx.topics_repo.delete(c, topic_id))
     if not ok:
         raise HTTPException(status_code=404, detail=f"话头不存在: {topic_id}")
     return {"ok": True}
 
 
-# ---- 跨端人物图谱 ----
+# ---- 跨端人物档案 ----
 
 
 @router.get("/persons")
 async def list_persons(ctx: CtxDep) -> Dict[str, Any]:
-    """列出人物图谱及关联平台账号与待审候选。"""
+    """列出跨端人物档案及关联平台账号与待审候选。"""
     people = await ctx.identity.list_persons_with_identities()
     candidates = await ctx.identity.list_candidates(status="pending")
     return {
@@ -533,7 +533,7 @@ async def forget_person_identity(payload: ForgetIdentityIn, ctx: CtxDep) -> Dict
     return {"ok": True, **res}
 
 
-# ---- 分支监控与联调演练台 ----
+# ---- 接入监控与调试 ----
 
 
 @router.get("/branches")
@@ -556,7 +556,7 @@ async def simulate_event(
     synthesize_now: bool = Query(default=True),
     force_seal: bool = Query(default=True),
 ) -> Dict[str, Any]:
-    """联调演练台：投递一条模拟事件，并可立即运行一轮合成查看效果。"""
+    """接入调试：投递一条模拟事件，并可立即运行一轮日内整理查看效果。"""
     ingest_res = await ctx.event_ingest.ingest_events([to_new_event(payload)])
     report_dict: Optional[Dict[str, Any]] = None
     if synthesize_now:
@@ -582,7 +582,7 @@ async def preview_view(
     save_id: Optional[str] = Query(default=None),
     active_actors: str = Query(default=""),
 ) -> Dict[str, Any]:
-    """联调演练台：实时预览指定分支与场合下模型将收到的完整慢快双层文本。"""
+    """接入调试：实时预览指定分支与场合下模型将收到的完整稳定背景与实时动态文本。"""
     proj = await ctx.projector.build_context(
         branch_id=branch_id,
         target_visibility=target_visibility,

@@ -19,12 +19,12 @@ recent_window_ms = 1800000
 topic_ttl_ms = 259200000
 auto_background = true
 poll_interval_ms = 30000
-# 超过 30 天未兑现的约定自动降权为 stale，保留历史可检索而不挤占慢层提示词
+# 超过 30 天未兑现的约定自动降权为 stale，保留历史可检索而不挤占稳定背景
 stale_promise_days = 30
 persona_name = "麦麦"
 wake_hint_enabled = true
 
-# 可选 OpenAI 兼容小模型（配置后日内编年会自动产出带情绪与因果衔接的第一人称手账；留空走规则兜底）
+# 可选 OpenAI 兼容小模型（配置后日内整理会自动产出带情绪与因果衔接的第一人称纪要；留空走规则兜底）
 base_url = ""
 api_key = ""
 model = ""

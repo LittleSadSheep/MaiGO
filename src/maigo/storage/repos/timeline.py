@@ -1,4 +1,4 @@
-"""日内生活编年纪要仓储（daily_chronicles）。"""
+"""日内时间线仓储（daily_chronicles）。"""
 
 from __future__ import annotations
 

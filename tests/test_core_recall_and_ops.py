@@ -1,4 +1,4 @@
-"""里程碑 2：双路混合检索、优雅降级、热备份、手账导出与 CLI 子命令测试。"""
+"""混合召回、优雅降级、热备份、记录导出与 CLI 子命令测试。"""
 
 from __future__ import annotations
 
@@ -210,7 +210,7 @@ async def test_backup_diary_export_and_cli_commands(tmp_path: Path, capsys) -> N
     verify_conn.close()
     del b1, b2
 
-    # 2. 导出公开手账 Markdown：包含情绪与悬念，绝不泄露私聊句子
+    # 2. 导出公开的 Markdown 记录：包含情绪标注与未完事项，绝不泄露私聊句子
     md = await maint.export_diary_markdown(day_key="2026-11-24", days=1, target_visibility="public")
     assert "心情：惬意" in md
     assert "手工粘土教程" in md

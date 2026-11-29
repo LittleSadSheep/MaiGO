@@ -1,4 +1,4 @@
-"""阶段 2 核心引擎（身份图谱 + 编年合成 + 快慢分层投影）单元测试。"""
+"""核心引擎（跨端人物档案 + 日内整理 + 上下文视图投影）单元测试。"""
 
 from __future__ import annotations
 
@@ -175,7 +175,7 @@ async def test_poison_guard_blocks_peer_anchors(tmp_path) -> None:
 
 
 async def test_visibility_isolation_sanitization_and_stable_brief_cache(tmp_path) -> None:
-    # 设定当前时钟在晚上 20:00，让下午 15:00 的事件自动封存进慢层
+    # 设定当前时钟在晚上 20:00，让下午 15:00 的事件自动封存进稳定背景
     clock = MutableClock(_ms(2026, 11, 24, 20, 0))
     db = MaiGODatabase(tmp_path / "proj.sqlite3", clock_ms=clock)
     await db.initialize()
@@ -265,10 +265,10 @@ async def test_visibility_isolation_sanitization_and_stable_brief_cache(tmp_path
     assert "秘密心事" not in pub_view1.actor_cards[0].hint
     assert "10001" not in pub_view1.actor_cards[0].hint
     assert "20002" not in pub_view1.actor_cards[0].hint
-    # 群里已聊过手工视频，投影给 amaidesu 的新鲜话头应带过渡注记
+    # 群里已聊过手工视频，投影给 amaidesu 的待聊话题应带过渡注记
     assert any("提过一嘴" in t.transition_hint for t in pub_view1.fresh_topics)
 
-    # 2. 跨时间推进（同小时内未新封存时），慢层字节与 etag 保持完全稳定
+    # 2. 跨时间推进（同小时内未新封存时），稳定背景字节与 etag 保持完全稳定
     clock.set(_ms(2026, 11, 24, 20, 15))
     pub_view2 = await projector.build_context(
         branch_id="amaidesu",
@@ -493,7 +493,7 @@ async def test_v2_life_arcs_mood_wake_hint_stance_evolution_and_stale_promises(t
     rep1 = await synth.synthesize_pending(force_seal=True)
     assert rep1.created_anchors == 1 and rep1.staled_promises == 1
 
-    # 推进至次日 15:00（下午），且上午空白；再上报新想法触发立场替代 + 温层主线
+    # 推进至次日 15:00（下午），且上午空白；再上报新想法触发立场替代 + 持续主线
     clock.set(_ms(2026, 11, 24, 15, 0))
     await db.run(
         lambda c: event_repo.ingest_batch(
@@ -517,7 +517,7 @@ async def test_v2_life_arcs_mood_wake_hint_stance_evolution_and_stale_promises(t
 
     ctx_afternoon = await projector.build_context(branch_id="amaidesu", target_visibility="public")
     brief = ctx_afternoon.stable_brief or ""
-    # 温层主线、昨晚熬夜上午补觉留白、情绪底色、待续悬念、更新后的新立场全在慢层
+    # 持续主线、昨晚熬夜上午补觉留白、情绪标注、未完事项、更新后的新立场全在稳定背景
     assert "【近期一直在忙的主线】" in brief and "咖啡手冲研究" in brief
     assert "昨晚忙到深夜收工，今天上午一直在补觉休息" in brief
     assert "状态：惬意" in brief and "待续：下次试试冷萃配方" in brief
@@ -525,7 +525,7 @@ async def test_v2_life_arcs_mood_wake_hint_stance_evolution_and_stale_promises(t
     assert "以前嫌冰美式太苦" not in brief
     assert "四十天前的老约" not in brief
 
-    # 同日下午再往前拨半小时（未跨时段且无新封存），慢层逐字节稳定且 ETag 命中
+    # 同日下午再往前拨半小时（未跨时段且无新封存），稳定背景逐字节稳定且 ETag 命中
     clock.set(_ms(2026, 11, 24, 15, 45))
     ctx_same_slot = await projector.build_context(
         branch_id="amaidesu", target_visibility="public", if_brief_etag=ctx_afternoon.brief_etag
@@ -613,7 +613,7 @@ async def test_humanize_hash_arc_title_and_first_person_live_recap(tmp_path) -> 
 
 
 async def test_closed_promise_not_duplicated_and_old_event_skips_new_topic() -> None:
-    """回归：已结案承诺同槽重合成不得重复入库，早于话头创建时刻的历史事件不得反向误标话头已消费。"""
+    """回归：已结案承诺同槽重跑整理不得重复入库，早于待聊话题创建时刻的历史事件不得反向误标该话题已消费。"""
     clock = MutableClock(_ms(2026, 11, 28, 23, 50))
     db = MaiGODatabase(":memory:", clock_ms=clock)
     await db.initialize()
@@ -649,7 +649,7 @@ async def test_closed_promise_not_duplicated_and_old_event_skips_new_topic() -> 
     )
     await synth.synthesize_pending()
 
-    # 2. 在 23:50 创建一条新话头，同时写入一条发生于 23:40（早于话头创建时刻）且包含关键词的回流事件，再同槽重合成
+    # 2. 在 23:50 创建一条新待聊话题，同时写入一条发生于 23:40（早于该话题创建时刻）且包含关键词的回流事件，再同槽重跑整理
     await db.run(
         lambda c: topics_repo.create(
             c,

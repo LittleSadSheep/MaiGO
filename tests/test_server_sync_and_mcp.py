@@ -101,7 +101,7 @@ async def test_auth_events_context_and_sessions_flow(tmp_path) -> None:
             assert ing_dup.json()["accepted"] == 0
             assert ing_dup.json()["deduplicated"] == 1
 
-            # 4. 手动触发合成后拉取群聊视图，检查 etag 与脱敏
+            # 4. 手动触发日内整理后拉取群聊视图，检查 etag 与脱敏
             synth_resp = await client.post("/api/v1/dashboard/synthesize", headers=headers)
             assert synth_resp.status_code == 200
             assert synth_resp.json()["report"]["sealed_slots"] >= 1
@@ -133,7 +133,7 @@ async def test_auth_events_context_and_sessions_flow(tmp_path) -> None:
             assert ctx_cached.json()["stable_unchanged"] is True
             assert ctx_cached.json()["stable_brief"] is None
 
-            # 标记该话头在群聊消费过
+            # 标记该待聊话题在群聊消费过
             cons_resp = await client.post(
                 f"/api/v1/topics/{topic_id}/consume", headers=headers, json={"branch_id": "maibot"}
             )
@@ -226,7 +226,7 @@ async def test_auth_events_context_and_sessions_flow(tmp_path) -> None:
             assert ci.status_code == 200
             assert ci.json()["ingested_events"] >= 2
 
-            # 下播后回到群聊，慢层立即能看到建成的灯塔与新约定
+            # 下播后回到群聊，稳定背景立即能看到建成的灯塔与新约定
             mb_after = await client.get(
                 "/api/v1/views/context",
                 headers=headers,

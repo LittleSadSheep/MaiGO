@@ -1,4 +1,4 @@
-"""跨端人物图谱、显式身份绑定、自助口令核销与遗忘合规服务。
+"""跨端人物档案、显式身份绑定、自助口令核销与遗忘合规服务。
 
 核心铁律：
 1. 严禁仅凭昵称相同自动合并跨平台身份，撞名只进待审候选表；
@@ -41,7 +41,7 @@ class PersonWithIdentities:
 
 @dataclass(frozen=True)
 class ActorCardProjection:
-    """面向流式各端规划器的脱敏熟人卡片。"""
+    """面向流式各端规划器的脱敏在场人物摘要。"""
 
     person_id: int
     display_name: str
@@ -347,7 +347,7 @@ class IdentityService:
         target_visibility: str,
         limit_per_person: int = 3,
     ) -> List[ActorCardProjection]:
-        """根据来访外部账号生成严格脱敏且符合可见性的熟人卡片列表。"""
+        """根据来访外部账号生成严格脱敏且符合可见性的在场人物摘要列表。"""
         vis_allowed = allowed_visibilities(target_visibility)
         all_external_ids = [item.external_id for item in self._persons.list_all_identities(conn)]
         seen_pids: set[int] = set()

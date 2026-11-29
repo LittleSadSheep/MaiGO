@@ -17,6 +17,8 @@ from maigo.core import (
     MaintenanceService,
     ViewProjector,
 )
+from maigo.core.ingest import EventIngestService
+from maigo.core.sessions import SessionUseCases
 from maigo.core.digest_rules import SynthesisLLMClient
 from maigo.runtime import ClockMs, get_logger, now_ms
 from maigo.storage import MaiGODatabase
@@ -91,6 +93,8 @@ class MaiGOContext:
     embeddings_repo: EmbeddingRepo = field(init=False)
     episodes_repo: EpisodeRepo = field(init=False)
     knowledge_repo: KnowledgeGraphRepo = field(init=False)
+    event_ingest: EventIngestService = field(init=False)
+    session_use_cases: SessionUseCases = field(init=False)
 
     def __post_init__(self) -> None:
         self.events_repo = ExperienceEventRepo(clock_ms=self.clock_ms)
@@ -104,6 +108,37 @@ class MaiGOContext:
         self.embeddings_repo = EmbeddingRepo(clock_ms=self.clock_ms)
         self.episodes_repo = EpisodeRepo(clock_ms=self.clock_ms)
         self.knowledge_repo = KnowledgeGraphRepo(clock_ms=self.clock_ms)
+        # 事件上报与实体图谱写入用例：注入广播回调，SSE 帧格式仍由 NotificationBroker 统一拼装
+        self.event_ingest = EventIngestService(
+            db=self.db,
+            clock_ms=self.clock_ms,
+            events_repo=self.events_repo,
+            sessions_repo=self.sessions_repo,
+            persons_repo=self.persons_repo,
+            episodes_repo=self.episodes_repo,
+            knowledge_repo=self.knowledge_repo,
+            identity=self.identity,
+            retrieval=self.retrieval,
+            bg_synthesizer=self.bg_synthesizer,
+            notifier=self.broker.publish,
+            auto_index_embeddings=self.config.embedding.auto_index,
+        )
+        # 会话签出/心跳/信令/签入用例：编排与事务边界收口在 core，路由层只做请求映射
+        self.session_use_cases = SessionUseCases(
+            db=self.db,
+            clock_ms=self.clock_ms,
+            sessions_repo=self.sessions_repo,
+            signals_repo=self.signals_repo,
+            events_repo=self.events_repo,
+            anchors_repo=self.anchors_repo,
+            topics_repo=self.topics_repo,
+            persons_repo=self.persons_repo,
+            episodes_repo=self.episodes_repo,
+            identity=self.identity,
+            ingest=self.event_ingest,
+            projector=self.projector,
+            notifier=self.broker.publish,
+        )
 
 
 def build_context(

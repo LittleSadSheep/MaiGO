@@ -101,7 +101,6 @@ class SessionSignalRepo:
                 now,
             ),
         )
-        conn.commit()
         assert cur.lastrowid is not None
         row = self.get_signal(conn, int(cur.lastrowid))
         assert row is not None
@@ -203,7 +202,6 @@ class SessionSignalRepo:
             """,
             (new_status, new_note, new_notified, now, int(signal_id)),
         )
-        conn.commit()
         return self.get_signal(conn, signal_id)
 
     def count_active_actions(self, conn: sqlite3.Connection, *, checkout_id: str) -> int:

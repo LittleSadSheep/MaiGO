@@ -99,7 +99,6 @@ class PersonRepo:
             """,
             (display_name.strip(), notes.strip(), visibility_tier, now, now),
         )
-        conn.commit()
         assert cursor.lastrowid is not None
         person = self.get_person(conn, int(cursor.lastrowid))
         assert person is not None
@@ -133,7 +132,6 @@ class PersonRepo:
     def delete_person(self, conn: sqlite3.Connection, person_id: int) -> bool:
         """删除人物档案（级联删除其绑定账号、互动与待审候选）。"""
         cursor = conn.execute("DELETE FROM persons WHERE id = ?", (int(person_id),))
-        conn.commit()
         return int(cursor.rowcount) > 0
 
     def bind_identity(
@@ -161,7 +159,6 @@ class PersonRepo:
             (int(person_id), platform.strip(), external_id.strip(), external_name.strip(), bind_source, now),
         )
         conn.execute("UPDATE persons SET updated_at_ms = ? WHERE id = ?", (now, int(person_id)))
-        conn.commit()
         row = self.get_identity(conn, platform=platform, external_id=external_id)
         assert row is not None
         return row
@@ -172,7 +169,6 @@ class PersonRepo:
             "DELETE FROM person_identities WHERE platform = ? AND external_id = ?",
             (platform.strip(), external_id.strip()),
         )
-        conn.commit()
         return int(cursor.rowcount) > 0
 
     def get_identity(self, conn: sqlite3.Connection, *, platform: str, external_id: str) -> Optional[PersonIdentityRow]:
@@ -225,7 +221,6 @@ class PersonRepo:
                 source_event_id,
             ),
         )
-        conn.commit()
         assert cursor.lastrowid is not None
         row = conn.execute("SELECT * FROM person_interactions WHERE id = ?", (int(cursor.lastrowid),)).fetchone()
         assert row is not None
@@ -258,7 +253,6 @@ class PersonRepo:
     def clear_interactions_for_person(self, conn: sqlite3.Connection, person_id: int) -> int:
         """清空指定人物的互动履历。"""
         cursor = conn.execute("DELETE FROM person_interactions WHERE person_id = ?", (int(person_id),))
-        conn.commit()
         return int(cursor.rowcount)
 
     def create_bind_token(
@@ -279,7 +273,6 @@ class PersonRepo:
             """,
             (token, int(person_id), platform_hint.strip(), now, int(expires_at_ms)),
         )
-        conn.commit()
         row = self.get_bind_token(conn, token)
         assert row is not None
         return row
@@ -293,7 +286,6 @@ class PersonRepo:
         """标记绑定口令已核销。"""
         now = int(self._clock_ms())
         conn.execute("UPDATE bind_tokens SET used_at_ms = ? WHERE token = ?", (now, token.strip()))
-        conn.commit()
 
     def add_candidate(
         self,
@@ -315,7 +307,6 @@ class PersonRepo:
             """,
             (int(person_id), platform.strip(), external_id.strip(), external_name.strip(), reason, now),
         )
-        conn.commit()
         row = conn.execute(
             """
             SELECT * FROM identity_candidates
@@ -347,7 +338,6 @@ class PersonRepo:
             "UPDATE identity_candidates SET status = ?, resolved_at_ms = ? WHERE id = ?",
             (status, now, int(candidate_id)),
         )
-        conn.commit()
         return self.get_candidate(conn, candidate_id)
 
     def add_forget_hash(self, conn: sqlite3.Connection, *, identity_hash: str, platform: str) -> None:
@@ -357,7 +347,6 @@ class PersonRepo:
             "INSERT OR IGNORE INTO forget_identities (identity_hash, platform, created_at_ms) VALUES (?, ?, ?)",
             (identity_hash, platform.strip(), now),
         )
-        conn.commit()
 
     def is_forgotten_hash(self, conn: sqlite3.Connection, identity_hash: str) -> bool:
         """查询外部身份摘要是否已进入遗忘名单。"""

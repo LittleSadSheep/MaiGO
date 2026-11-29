@@ -118,7 +118,6 @@ class LifeArcRepo:
                     existing.id,
                 ),
             )
-            conn.commit()
             updated = self.get_by_id(conn, existing.id)
             assert updated is not None
             return updated
@@ -144,7 +143,6 @@ class LifeArcRepo:
                 now,
             ),
         )
-        conn.commit()
         assert cursor.lastrowid is not None
         created = self.get_by_id(conn, int(cursor.lastrowid))
         assert created is not None
@@ -218,13 +216,11 @@ class LifeArcRepo:
                 int(arc_id),
             ),
         )
-        conn.commit()
         return self.get_by_id(conn, arc_id)
 
     def delete(self, conn: sqlite3.Connection, arc_id: int) -> bool:
         """物理删除指定主线。"""
         cursor = conn.execute("DELETE FROM life_arcs WHERE id = ?", (int(arc_id),))
-        conn.commit()
         return int(cursor.rowcount) > 0
 
     def search(

@@ -78,7 +78,6 @@ class TopicSeedRepo:
                 int(expires_at_ms),
             ),
         )
-        conn.commit()
         assert cursor.lastrowid is not None
         row = self.get_by_id(conn, int(cursor.lastrowid))
         assert row is not None
@@ -161,7 +160,6 @@ class TopicSeedRepo:
             "UPDATE topic_seeds SET consumed_branches_json = ?, updated_at_ms = ? WHERE id = ?",
             (json.dumps(consumed, ensure_ascii=False), now, int(topic_id)),
         )
-        conn.commit()
         return self.get_by_id(conn, topic_id)
 
     def update(
@@ -194,11 +192,9 @@ class TopicSeedRepo:
                 int(topic_id),
             ),
         )
-        conn.commit()
         return self.get_by_id(conn, topic_id)
 
     def delete(self, conn: sqlite3.Connection, topic_id: int) -> bool:
         """删除话头。"""
         cursor = conn.execute("DELETE FROM topic_seeds WHERE id = ?", (int(topic_id),))
-        conn.commit()
         return int(cursor.rowcount) > 0

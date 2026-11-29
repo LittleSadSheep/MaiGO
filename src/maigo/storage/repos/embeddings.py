@@ -69,7 +69,6 @@ class EmbeddingRepo:
             """,
             (item_type, int(item_id), model, int(dims), vector_blob, content_hash, now),
         )
-        conn.commit()
 
     def get_model_stats(self, conn: sqlite3.Connection, *, model: str) -> tuple[int, int]:
         """返回指定模型当前向量条数与最新更新时间，供内存向量缓存低开销校验失效。"""
@@ -104,7 +103,6 @@ class EmbeddingRepo:
             "DELETE FROM memory_embeddings WHERE item_type = ? AND item_id = ?",
             (item_type, int(item_id)),
         )
-        conn.commit()
         return int(cursor.rowcount)
 
     def count_all(self, conn: sqlite3.Connection) -> int:

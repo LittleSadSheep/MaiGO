@@ -144,7 +144,6 @@ class ExperienceEventRepo:
                 deduplicated += 1
             else:
                 inserted_ids.append(int(cursor.lastrowid))
-        conn.commit()
         return IngestResult(inserted_ids=inserted_ids, deduplicated_count=deduplicated)
 
     def get_by_id(self, conn: sqlite3.Connection, event_id: int) -> Optional[ExperienceEventRow]:
@@ -186,7 +185,6 @@ class ExperienceEventRepo:
             f"UPDATE experience_events SET synthesized_at_ms = ? WHERE id IN ({placeholders})",
             (stamp, *(int(eid) for eid in event_ids)),
         )
-        conn.commit()
         return int(cursor.rowcount)
 
     def list_recent(
@@ -357,6 +355,4 @@ class ExperienceEventRepo:
                     (json.dumps(raw, ensure_ascii=False), int(row["id"])),
                 )
                 updated += 1
-        if updated:
-            conn.commit()
         return updated

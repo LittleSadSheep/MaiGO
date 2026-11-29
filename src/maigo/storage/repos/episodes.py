@@ -113,7 +113,6 @@ class EpisodeRepo:
                 now,
             ),
         )
-        conn.commit()
         row = self.get_by_external(conn, branch_id=branch_id.strip(), external_episode_id=external_episode_id.strip())
         assert row is not None
         return row
@@ -196,7 +195,6 @@ class EpisodeRepo:
                 dedup += 1
             else:
                 inserted.append(int(cur.lastrowid))
-        conn.commit()
         return IngestResult(inserted_ids=inserted, deduplicated_count=dedup)
 
     def get_record_by_id(self, conn: sqlite3.Connection, record_id: int) -> Optional[EpisodeRecordRow]:

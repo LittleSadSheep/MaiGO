@@ -102,7 +102,6 @@ class DailyChronicleRepo:
                 now,
             ),
         )
-        conn.commit()
         row = self.get_slot(conn, day_key=day_key, slot_key=slot_key)
         assert row is not None
         return row

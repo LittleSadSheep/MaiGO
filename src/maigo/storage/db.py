@@ -57,12 +57,28 @@ class MaiGODatabase:
             await asyncio.to_thread(self.open_sync)
 
     async def run(self, fn: Callable[[sqlite3.Connection], T]) -> T:
-        """在序列化锁下将同步数据库读写操作调度至工作线程执行。"""
+        """在序列化锁下将同步数据库读写操作调度至工作线程执行。
+
+        事务边界：每次 ``run`` 调用即一个完整事务。闭包全部成功后统一提交，
+        任一环节抛出异常则整体回滚，避免多个仓储各自提交导致跨表半写状态
+        （例如签入过程中日内时间线已写而约定未写）。仓储层不再自行提交。
+        """
         async with self._lock:
             if self._conn is None:
                 await asyncio.to_thread(self.open_sync)
             assert self._conn is not None
-            return await asyncio.to_thread(fn, self._conn)
+            conn = self._conn
+            try:
+                result = await asyncio.to_thread(fn, conn)
+            except BaseException:
+                # 闭包内任何异常（含上层错误类型）都回滚本次事务，保持存储状态一致
+                try:
+                    await asyncio.to_thread(conn.rollback)
+                except sqlite3.Error as exc:
+                    logger.warning(f"事务回滚时发生异常: {exc}")
+                raise
+            await asyncio.to_thread(conn.commit)
+            return result
 
     def close_sync(self) -> None:
         """同步关闭数据库连接（释放文件句柄）。"""

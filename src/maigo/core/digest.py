@@ -288,7 +288,9 @@ class ChronicleSynthesizer:
         def _maintain(conn: sqlite3.Connection) -> None:
             self._handle_day_rollover_sync(conn, current_day=current_day)
             self._anchors.mark_stale_promises(conn, before_ms=stale_before)
-            # 在仅接收低写入心跳的空闲期定期做非阻塞 checkpoint，避免 WAL 持续膨胀
+            # 事务由 db.run 统一在闭包结束后提交；checkpoint 要求在无活动事务时执行，
+            # 因此先显式提交本批维护写入再做非阻塞 checkpoint，避免 WAL 持续膨胀
+            conn.commit()
             conn.execute("PRAGMA wal_checkpoint(PASSIVE)")
 
         await self._db.run(_maintain)

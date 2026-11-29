@@ -78,7 +78,6 @@ class PersonaAnchorRepo:
                 now,
             ),
         )
-        conn.commit()
         assert cursor.lastrowid is not None
         created = self.get_by_id(conn, int(cursor.lastrowid))
         assert created is not None
@@ -197,7 +196,6 @@ class PersonaAnchorRepo:
             """,
             (new_content, new_status, new_note, new_superseded_by, now, int(anchor_id)),
         )
-        conn.commit()
         return self.get_by_id(conn, anchor_id)
 
     def supersede(self, conn: sqlite3.Connection, old_id: int, new_id: int) -> Optional[PersonaAnchorRow]:
@@ -217,13 +215,11 @@ class PersonaAnchorRepo:
             """,
             (now, int(before_ms)),
         )
-        conn.commit()
         return int(cursor.rowcount)
 
     def delete(self, conn: sqlite3.Connection, anchor_id: int) -> bool:
         """物理删除指定锚点。"""
         cursor = conn.execute("DELETE FROM persona_anchors WHERE id = ?", (int(anchor_id),))
-        conn.commit()
         return int(cursor.rowcount) > 0
 
     def search(

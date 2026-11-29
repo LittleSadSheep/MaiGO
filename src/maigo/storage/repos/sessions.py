@@ -111,7 +111,6 @@ class SessionRepo:
                 now,
             ),
         )
-        conn.commit()
         created = self.get_checkout(conn, checkout_id)
         assert created is not None
         return created
@@ -155,7 +154,6 @@ class SessionRepo:
                 checkout_id,
             ),
         )
-        conn.commit()
         return self.get_checkout(conn, checkout_id)
 
     def append_live_highlight(
@@ -182,7 +180,6 @@ class SessionRepo:
             "UPDATE checkout_sessions SET live_status_json = ? WHERE checkout_id = ?",
             (json.dumps(status, ensure_ascii=False), checkout_id),
         )
-        conn.commit()
         return self.get_checkout(conn, checkout_id)
 
     def finish_checkout(self, conn: sqlite3.Connection, *, checkout_id: str) -> Optional[CheckoutSessionRow]:
@@ -196,7 +193,6 @@ class SessionRepo:
             """,
             (now, now, checkout_id),
         )
-        conn.commit()
         return self.get_checkout(conn, checkout_id)
 
     def list_active_checkouts(self, conn: sqlite3.Connection) -> List[CheckoutSessionRow]:
@@ -252,7 +248,6 @@ class SessionRepo:
                 now,
             ),
         )
-        conn.commit()
         row = conn.execute("SELECT * FROM branch_presence WHERE branch_id = ?", (branch_id.strip(),)).fetchone()
         assert row is not None
         return _row_to_presence(row)
@@ -291,7 +286,6 @@ class SessionRepo:
                 json.dumps(metadata or {}, ensure_ascii=False),
             ),
         )
-        conn.commit()
         row = self.get_save_state(conn, save_id)
         assert row is not None
         return row

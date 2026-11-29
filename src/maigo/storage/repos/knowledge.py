@@ -128,7 +128,6 @@ class KnowledgeGraphRepo:
                 now,
             ),
         )
-        conn.commit()
         saved = self.find_entity(conn, entity_type=valid_type, canonical_key=key)
         assert saved is not None
         return saved
@@ -176,7 +175,6 @@ class KnowledgeGraphRepo:
                 now,
             ),
         )
-        conn.commit()
         if cur.rowcount > 0 and cur.lastrowid is not None:
             return int(cur.lastrowid), True
         existing = conn.execute(
@@ -315,5 +313,4 @@ class KnowledgeGraphRepo:
             """,
             (int(person_id), int(person_id)),
         )
-        conn.commit()
         return int(cur.rowcount)

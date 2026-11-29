@@ -627,3 +627,19 @@ class ViewProjector:
             exclude_branch=exclude_branch,
             high_confidence_only=high_confidence_only,
         )
+
+
+def parse_active_actors(raw: str) -> List[Tuple[str, str]]:
+    """解析逗号分隔的 ``platform:external_id`` 在场人物列表，跳过空段与非法格式。
+
+    供上下文视图查询与看板预览把请求参数转成投影器使用的 ``(平台, 外部标识)`` 二元组。
+    """
+    result: List[Tuple[str, str]] = []
+    for chunk in (raw or "").split(","):
+        item = chunk.strip()
+        if ":" not in item:
+            continue
+        platform, external_id = item.split(":", 1)
+        if platform.strip() and external_id.strip():
+            result.append((platform.strip(), external_id.strip()))
+    return result

@@ -386,7 +386,7 @@ async def patch_topic(
         )
     )
     if updated is None:
-        raise HTTPException(status_code=404, detail=f"话头不存在: {topic_id}")
+        raise HTTPException(status_code=404, detail=f"待聊话题不存在: {topic_id}")
     return {"item": asdict(updated)}
 
 
@@ -395,7 +395,7 @@ async def delete_topic(topic_id: int, ctx: CtxDep) -> Dict[str, Any]:
     """删除待聊话题。"""
     ok = await ctx.db.run(lambda c: ctx.topics_repo.delete(c, topic_id))
     if not ok:
-        raise HTTPException(status_code=404, detail=f"话头不存在: {topic_id}")
+        raise HTTPException(status_code=404, detail=f"待聊话题不存在: {topic_id}")
     return {"ok": True}
 
 

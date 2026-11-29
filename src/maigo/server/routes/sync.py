@@ -223,7 +223,7 @@ async def consume_topic(
         lambda c: ctx.topics_repo.mark_consumed(c, topic_id=topic_id, branch_id=payload.branch_id)
     )
     if updated is None:
-        raise HTTPException(status_code=404, detail=f"话头不存在: topic_id={topic_id}")
+        raise HTTPException(status_code=404, detail=f"待聊话题不存在: topic_id={topic_id}")
     return {"ok": True, "topic_id": updated.id, "consumed_branches": updated.consumed_branches}
 
 

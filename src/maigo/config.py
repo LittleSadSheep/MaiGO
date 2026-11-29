@@ -18,18 +18,18 @@ class SynthesizerConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    batch_event_threshold: int = Field(default=8, ge=1, description="未整理事件累积达到该条数时触发一次合成")
-    min_interval_ms: int = Field(default=900_000, ge=1_000, description="两次自动合成的最小间隔（毫秒）")
-    recent_window_ms: int = Field(default=1_800_000, ge=60_000, description="未封存快层保留的最近动态窗口时长（毫秒）")
-    topic_ttl_ms: int = Field(default=3 * 24 * 3600 * 1000, ge=60_000, description="鲜活话头默认有效期（毫秒）")
-    auto_background: bool = Field(default=True, description="是否在应用启动后运行后台定时合成任务")
-    poll_interval_ms: int = Field(default=30_000, ge=500, description="后台合成轮询检查周期（毫秒）")
-    base_url: str = Field(default="", description="可选外部 OpenAI 兼容接口地址；留空走确定性规则合成")
+    batch_event_threshold: int = Field(default=8, ge=1, description="未整理事件累积达到该条数时触发一次日内整理")
+    min_interval_ms: int = Field(default=900_000, ge=1_000, description="两次自动整理的最小间隔（毫秒）")
+    recent_window_ms: int = Field(default=1_800_000, ge=60_000, description="实时动态保留的未封存时段最近事件窗口时长（毫秒）")
+    topic_ttl_ms: int = Field(default=3 * 24 * 3600 * 1000, ge=60_000, description="待聊话题默认有效期（毫秒）")
+    auto_background: bool = Field(default=True, description="是否在应用启动后运行后台定时整理任务")
+    poll_interval_ms: int = Field(default=30_000, ge=500, description="后台整理轮询检查周期（毫秒）")
+    base_url: str = Field(default="", description="可选外部 OpenAI 兼容接口地址；留空走确定性规则整理")
     api_key: str = Field(default="", description="可选外部 LLM 接口密钥")
     model: str = Field(default="", description="可选外部 LLM 模型名称")
-    timeout_ms: int = Field(default=15_000, ge=1_000, description="外部合成接口单次请求超时（毫秒）")
+    timeout_ms: int = Field(default=15_000, ge=1_000, description="外部整理模型接口单次请求超时（毫秒）")
     stale_promise_days: int = Field(default=30, ge=1, description="未兑现承诺超过该天数自动降权为 stale")
-    persona_name: str = Field(default="麦麦", min_length=1, description="第一人称编年合成使用的主播称呼")
+    persona_name: str = Field(default="麦麦", min_length=1, description="第一人称日内整理使用的主播称呼")
     wake_hint_enabled: bool = Field(default=True, description="当日上午无记录时是否生成固定作息留白提示")
 
 
@@ -42,7 +42,7 @@ class EmbeddingConfig(BaseModel):
     api_key: str = Field(default="", description="Embedding 接口密钥")
     model: str = Field(default="", description="Embedding 模型名称（如 text-embedding-3-small / bge-m3）")
     timeout_ms: int = Field(default=10_000, ge=500, description="单次向量化请求超时（毫秒）")
-    auto_index: bool = Field(default=True, description="编年合成后是否自动为新经历/主线/锚点补齐向量")
+    auto_index: bool = Field(default=True, description="日内整理后是否自动为新经历/持续主线/观点与约定补齐向量")
 
 
 class BackupConfig(BaseModel):
@@ -69,7 +69,7 @@ class MaiGOConfig(BaseModel):
     log_level: str = Field(default="INFO", description="日志级别")
     identity_salt: str = Field(default="maigo-default-salt", description="遗忘名单身份摘要盐值")
     dashboard_dist_dir: str = Field(default="dashboard/dist", description="前端看板构建产物目录")
-    synthesizer: SynthesizerConfig = Field(default_factory=SynthesizerConfig, description="编年合成器配置")
+    synthesizer: SynthesizerConfig = Field(default_factory=SynthesizerConfig, description="整理引擎配置")
     embedding: EmbeddingConfig = Field(default_factory=EmbeddingConfig, description="语义向量检索配置")
     backup: BackupConfig = Field(default_factory=BackupConfig, description="在线热备份配置")
 

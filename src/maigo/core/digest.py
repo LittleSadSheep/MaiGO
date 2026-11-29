@@ -216,7 +216,7 @@ class ChronicleSynthesizer:
             try:
                 await self._retrieval.index_items(index_queue)
             except Exception as exc:
-                logger.warning(f"编年后自动补齐语义向量失败（不影响主库落盘）: {exc}")
+                logger.warning(f"日内整理后自动补齐语义向量失败（不影响主库落盘）: {exc}")
 
         await self._maybe_run_daily_backup(current_day)
 
@@ -814,4 +814,4 @@ class BackgroundSynthesizer:
             except asyncio.CancelledError:
                 break
             except Exception as exc:
-                logger.error(f"后台编年合成循环异常: {exc}", exc_info=True)
+                logger.error(f"后台日内整理循环异常: {exc}", exc_info=True)

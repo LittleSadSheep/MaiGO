@@ -38,11 +38,11 @@
 
       <div v-if="dbStatus?.db?.counts" class="row" style="align-items: stretch">
         <div class="item-box" style="flex: 1 1 200px">
-          <div class="muted">L1 主线与编年</div>
-          <strong>事件 {{ dbStatus.db.counts.events }} · 编年 {{ dbStatus.db.counts.chronicles }}</strong>
+          <div class="muted">L1 持续主线与日内时间线</div>
+          <strong>事件 {{ dbStatus.db.counts.events }} · 日内时间线 {{ dbStatus.db.counts.chronicles }}</strong>
           <div class="muted">
-            待整理 {{ dbStatus.db.counts.unsynthesized_events }} · 主线 {{ dbStatus.db.counts.arcs }} · 锚点
-            {{ dbStatus.db.counts.anchors }} · 话头 {{ dbStatus.db.counts.topics }}
+            待整理 {{ dbStatus.db.counts.unsynthesized_events }} · 主线 {{ dbStatus.db.counts.arcs }} · 观点与约定
+            {{ dbStatus.db.counts.anchors }} · 待聊话题 {{ dbStatus.db.counts.topics }}
           </div>
         </div>
         <div class="item-box" style="flex: 1 1 220px">

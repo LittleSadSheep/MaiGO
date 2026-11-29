@@ -227,7 +227,7 @@ class OpenAISynthesisClient:
         stance_hint = "\n".join(f"- #{s.id}: {s.content}" for s in existing_stances[:10]) or "（暂无）"
         arc_hint = "\n".join(f"- [{a.status}] {a.title}: {a.summary}" for a in existing_arcs[:6]) or "（暂无）"
         prompt = (
-            f"你是虚拟主播「{persona_name}」的 24 小时跨端生活手账整理器。\n"
+            f"你是虚拟主播「{persona_name}」的 24 小时跨端日内时间线整理器。\n"
             f"请把下面同一时段的多端碎片梳理成连贯、有因果和口语生活感的 JSON（严禁写相对时间词）：\n"
             f"作息日={day_key} 时段={SLOT_LABELS.get(slot_key, slot_key)}\n"
             f"当前已有立场（如有明确改变可填 supersedes_id）：\n{stance_hint}\n"
@@ -236,8 +236,8 @@ class OpenAISynthesisClient:
             '{"body": "第一人称主线+插曲时段日记（含私聊）", '
             '"public_body": "去掉所有private并把群聊趣事自然改写为公开口吻的日记", '
             '"group_body": "去掉private事件的群聊可见日记", '
-            '"mood_tag": "2~6字当前情绪底色", '
-            '"unfinished_thread": "15~30字待续悬念或还没聊透的事（无则空串）", '
+            '"mood_tag": "2~6字当前情绪标注", '
+            '"unfinished_thread": "15~30字未完事项或还没聊透的事（无则空串）", '
             '"anchors": [{"anchor_type": "stance|promise", "content": "...", "source_event_id": 1, "status": "active|open|closed|void", "supersedes_id": null}], '
             '"topics": [{"title": "...", "summary": "...", "reaction": "...", "source_event_id": 1}], '
             '"arcs": [{"title": "...", "summary": "...", "public_summary": "...", "save_id": null, "mood_hint": "...", "source_event_id": 1}]}\n'
@@ -310,7 +310,7 @@ class OpenAISynthesisClient:
             )
         except Exception as exc:
             detail = f"{type(exc).__name__}: {exc}".strip(": ")
-            logger.warning(f"调用外部编年整理模型失败，自动回落规则合成: {detail}")
+            logger.warning(f"调用外部整理模型失败，自动回落规则整理: {detail}")
             return None
 
 

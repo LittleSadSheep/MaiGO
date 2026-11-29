@@ -144,7 +144,7 @@ class MaintenanceService:
 
         def _render(conn: sqlite3.Connection) -> str:
             ext_ids = [item.external_id for item in self._persons.list_all_identities(conn)]
-            sections: List[str] = [f"# {self._config.synthesizer.persona_name}的生活手账（可见档位：{vis_level}）"]
+            sections: List[str] = [f"# {self._config.synthesizer.persona_name}的日常记录（可见档位：{vis_level}）"]
 
             arcs = self._arcs.list_arcs(conn, statuses=["active"], visibilities=vis_allowed, limit=5)
             if arcs:

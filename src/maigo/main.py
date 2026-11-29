@@ -80,7 +80,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     bk_p.add_argument("--config", type=Path, default=argparse.SUPPRESS)
     bk_p.add_argument("--out", type=Path, default=None, help="可选自定义备份文件路径")
 
-    diary_p = sub.add_parser("export-diary", help="导出日内生活手账 Markdown")
+    diary_p = sub.add_parser("export-diary", help="导出日内时间线的 Markdown 记录")
     diary_p.add_argument("--config", type=Path, default=argparse.SUPPRESS)
     diary_p.add_argument("--day", type=str, default=None, help="起始作息日 YYYY-MM-DD（默认今日）")
     diary_p.add_argument("--days", type=int, default=1, help="导出的连续天数")

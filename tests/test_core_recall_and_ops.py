@@ -248,7 +248,7 @@ def test_cli_subcommands_doctor_backup_export(tmp_path: Path, capsys) -> None:
 
     cli_main(["--config", str(cfg_toml), "export-diary", "--day", "2026-11-24"])
     diary_out = capsys.readouterr().out
-    assert "生活手账" in diary_out
+    assert "日常记录" in diary_out
 
 
 def test_load_config_resolves_relative_paths_against_config_dir(tmp_path: Path, monkeypatch, capsys) -> None:

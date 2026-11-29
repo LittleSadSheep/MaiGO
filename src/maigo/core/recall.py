@@ -16,7 +16,7 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 import math
 import sqlite3
-from typing import Any, Dict, List, Optional, Protocol, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Protocol, Sequence, Tuple, Union
 
 import httpx
 
@@ -262,6 +262,46 @@ class _CandidateItem:
     term_hits: int = 0
 
 
+def should_exclude_recall_item(
+    conn: sqlite3.Connection,
+    identity: IdentityService,
+    row: Union[EpisodeRecordRow, ExperienceEventRow, PersonaAnchorRow],
+    *,
+    item_type: str,
+    echo_branch: str,
+    high_confidence_only: bool,
+) -> Tuple[bool, bool]:
+    """判断单条候选是否应被排除：稀疏采集循环与稠密按主键取数（``_load_dense_item``）共用同一份规则。
+
+    返回 ``(是否整条排除, 是否同端历史发言)``；第二个返回值仅事件在未被排除时会用到，
+    供普通召回对同端历史发言做降权。覆盖范围仅为两条召回路此前各写一遍的排除规则：
+    1. 事件的遗忘请求、无细节空壳互动、命中遗忘名单账号；
+    2. 已作废（void）锚点；
+    3. 调用方分支自身的历史“发言”（事件按 ``kind``、原件记录按 ``record_type`` 判定）
+       在高置信自动预召回下整条排除。
+    可见性与时间窗不在此判断：稀疏路由各仓储 ``search`` 的 SQL 完成，稠密路在取数分支各自校验。
+
+    ``row`` 按 ``item_type`` 传入对应仓储行：``event`` → 事件行（空壳判定需要完整行）、
+    ``record`` → 原件行、``anchor`` → 锚点行；其余类型没有跨路重复规则，无需调用本函数。
+    """
+    if item_type == "event":
+        if row.kind == "forget_request" or is_hollow_interaction(row) or identity.has_forgotten_actor_sync(conn, row.actors):
+            return True, False
+        speech_kind = row.kind
+    elif item_type == "record":
+        speech_kind = row.record_type
+    elif item_type == "anchor":
+        return row.status == "void", False
+    else:
+        return False, False
+    same_branch_speech = bool(
+        echo_branch and row.branch_id.strip().lower() == echo_branch and speech_kind == "speech"
+    )
+    if high_confidence_only and same_branch_speech:
+        return True, same_branch_speech
+    return False, same_branch_speech
+
+
 class HybridRecallService:
     """结合稀疏全文、语义向量、实体关系与原件书库的跨端记忆检索器。"""
 
@@ -495,10 +535,6 @@ class HybridRecallService:
         terms = extract_query_terms(query)
         echo_branch = (exclude_branch or "").strip().lower()
 
-        def _is_same_branch_speech(branch_id: str, kind: str) -> bool:
-            """判断条目是否属于调用方分支自身的历史发言（自动预召回专注跨端记忆，普通召回对其降权）。"""
-            return bool(echo_branch and branch_id.strip().lower() == echo_branch and kind == "speech")
-
         def _sparse_collect(conn: sqlite3.Connection) -> tuple[List[str], Dict[Tuple[str, int], _CandidateItem]]:
             all_ext_ids = [item.external_id for item in self._persons.list_all_identities(conn)]
             cands: Dict[Tuple[str, int], _CandidateItem] = {}
@@ -516,7 +552,15 @@ class HybridRecallService:
             for rec in self._episodes.search_records(
                 conn, query=query, since_ms=since_ms, visibilities=vis_allowed, limit=max(cap * 4, 16)
             ):
-                if high_confidence_only and _is_same_branch_speech(rec.branch_id, rec.record_type):
+                excluded, _same_speech = should_exclude_recall_item(
+                    conn,
+                    self._identity,
+                    rec,
+                    item_type="record",
+                    echo_branch=echo_branch,
+                    high_confidence_only=high_confidence_only,
+                )
+                if excluded:
                     continue
                 item = self._format_record(rec, _get_ep(rec.episode_id), all_ext_ids, terms, sparse_rank=rank)
                 cands[item.key] = item
@@ -540,7 +584,15 @@ class HybridRecallService:
 
             # 4. 观点与约定 & 持续主线
             for anc in self._anchors.search(conn, query=query, visibilities=vis_allowed, limit=cap * 2):
-                if anc.status == "void":
+                excluded, _same_speech = should_exclude_recall_item(
+                    conn,
+                    self._identity,
+                    anc,
+                    item_type="anchor",
+                    echo_branch=echo_branch,
+                    high_confidence_only=high_confidence_only,
+                )
+                if excluded:
                     continue
                 item = self._format_anchor(anc, all_ext_ids, terms, sparse_rank=rank)
                 cands[item.key] = item
@@ -551,16 +603,17 @@ class HybridRecallService:
                 cands[item.key] = item
                 rank += 1
 
-            # 5. L1 原始事件（跳过空壳游戏互动；高置信自动预召回跳过同端自身发言，普通召回对其降权）
+            # 5. L1 原始事件（空壳互动、遗忘请求、遗忘名单与同端回声规则统一走共用排除函数）
             for ev in self._events.search(conn, query=query, since_ms=since_ms, visibilities=vis_allowed, limit=cap * 2):
-                if (
-                    ev.kind == "forget_request"
-                    or is_hollow_interaction(ev)
-                    or self._identity.has_forgotten_actor_sync(conn, ev.actors)
-                ):
-                    continue
-                same_speech = _is_same_branch_speech(ev.branch_id, ev.kind)
-                if high_confidence_only and same_speech:
+                excluded, same_speech = should_exclude_recall_item(
+                    conn,
+                    self._identity,
+                    ev,
+                    item_type="event",
+                    echo_branch=echo_branch,
+                    high_confidence_only=high_confidence_only,
+                )
+                if excluded:
                     continue
                 item = self._format_event(ev, all_ext_ids, terms, sparse_rank=rank, echo_penalty=same_speech)
                 cands[item.key] = item
@@ -726,7 +779,15 @@ class HybridRecallService:
             rec = self._episodes.get_record_by_id(conn, item_id)
             if rec is None or rec.visibility not in vis_allowed or (since_ms > 0 and rec.occurred_at_ms < since_ms):
                 return None
-            if high_confidence_only and echo_branch and rec.branch_id.strip().lower() == echo_branch and rec.record_type == "speech":
+            excluded, _same_speech = should_exclude_recall_item(
+                conn,
+                self._identity,
+                rec,
+                item_type="record",
+                echo_branch=echo_branch,
+                high_confidence_only=high_confidence_only,
+            )
+            if excluded:
                 return None
             ep = self._episodes.get_episode(conn, rec.episode_id) if rec.episode_id is not None else None
             return self._format_record(rec, ep, all_ext_ids, terms)
@@ -748,22 +809,32 @@ class HybridRecallService:
             return self._format_relation(rel, ep, all_ext_ids, terms)
         if item_type == "event":
             ev = self._events.get_by_id(conn, item_id)
-            if (
-                ev is None
-                or ev.visibility not in vis_allowed
-                or (since_ms > 0 and ev.occurred_at_ms < since_ms)
-                or ev.kind == "forget_request"
-                or is_hollow_interaction(ev)
-                or self._identity.has_forgotten_actor_sync(conn, ev.actors)
-            ):
+            if ev is None or ev.visibility not in vis_allowed or (since_ms > 0 and ev.occurred_at_ms < since_ms):
                 return None
-            same_speech = bool(echo_branch and ev.branch_id.strip().lower() == echo_branch and ev.kind == "speech")
-            if high_confidence_only and same_speech:
+            excluded, same_speech = should_exclude_recall_item(
+                conn,
+                self._identity,
+                ev,
+                item_type="event",
+                echo_branch=echo_branch,
+                high_confidence_only=high_confidence_only,
+            )
+            if excluded:
                 return None
             return self._format_event(ev, all_ext_ids, terms, echo_penalty=same_speech)
         if item_type == "anchor":
             anc = self._anchors.get_by_id(conn, item_id)
-            if anc is None or anc.visibility not in vis_allowed or anc.status == "void":
+            if anc is None or anc.visibility not in vis_allowed:
+                return None
+            excluded, _same_speech = should_exclude_recall_item(
+                conn,
+                self._identity,
+                anc,
+                item_type="anchor",
+                echo_branch=echo_branch,
+                high_confidence_only=high_confidence_only,
+            )
+            if excluded:
                 return None
             return self._format_anchor(anc, all_ext_ids, terms)
         if item_type == "arc":

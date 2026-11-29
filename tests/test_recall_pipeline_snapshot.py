@@ -15,8 +15,8 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 from maigo.config import EmbeddingConfig
 from maigo.core import HybridRecallService, IdentityService
-from maigo.core.models import NewEpisodeRecord, NewKnowledgeRelation
-from maigo.core.recall import RecallResult
+from maigo.core.models import EpisodeRecordRow, ExperienceEventRow, NewEpisodeRecord, NewKnowledgeRelation, PersonaAnchorRow
+from maigo.core.recall import RecallResult, should_exclude_recall_item
 from maigo.storage import ActorRef, MaiGODatabase, NewExperienceEvent
 from maigo.storage.repos import (
     EpisodeRepo,
@@ -588,4 +588,111 @@ async def test_snapshot_long_excerpt_and_void_anchor(tmp_path: Path) -> None:
     # 无限天数下的无结果兜底文案
     assert await svc.recall("今天晚饭吃啥呀", days=0) == "没有找到与「今天晚饭吃啥呀」相关的跨端记录。"
     assert await svc.recall("玄武岩砖块", days=7) == "最近 7 天里没有找到与「玄武岩砖块」相关的跨端记录。"
+    await env.db.close()
+
+
+def _make_event_row(**overrides: object) -> ExperienceEventRow:
+    """构造未落库的事件行对象，供共用排除函数的规则级单测直接传参。"""
+    fields: dict = dict(
+        id=1,
+        idempotency_key="row-event-x",
+        branch_id="maibot",
+        occurred_at_ms=_ms(2026, 11, 24, 12, 0),
+        ingested_at_ms=_ms(2026, 11, 24, 12, 0),
+        kind="speech",
+        actor_role="self",
+        visibility="group",
+        context_scope="",
+        actors=[],
+        summary="普通发言内容",
+        verbatim="",
+        reaction="",
+        save_id=None,
+        metadata={},
+    )
+    fields.update(overrides)
+    return ExperienceEventRow(**fields)
+
+
+def _make_record_row(**overrides: object) -> EpisodeRecordRow:
+    """构造未落库的原件行对象，供共用排除函数的规则级单测直接传参。"""
+    fields: dict = dict(
+        id=1,
+        idempotency_key="row-record-x",
+        episode_id=None,
+        branch_id="amaidesu",
+        record_type="speech",
+        actor_role="self",
+        visibility="public",
+        occurred_at_ms=_ms(2026, 11, 20, 21, 0),
+        save_id=None,
+        title="标题",
+        content="内容",
+        verbatim="",
+        metadata={},
+        ingested_at_ms=_ms(2026, 11, 20, 21, 0),
+    )
+    fields.update(overrides)
+    return EpisodeRecordRow(**fields)
+
+
+def _make_anchor_row(**overrides: object) -> PersonaAnchorRow:
+    """构造未落库的锚点行对象，供共用排除函数的规则级单测直接传参。"""
+    fields: dict = dict(
+        id=1,
+        anchor_type="promise",
+        content="内容",
+        verbatim="原话",
+        source_event_id=None,
+        branch_id="maibot",
+        visibility="public",
+        save_id=None,
+        target_person_id=None,
+        status="open",
+        note="",
+        created_at_ms=_ms(2026, 11, 24, 12, 0),
+        updated_at_ms=_ms(2026, 11, 24, 12, 0),
+    )
+    fields.update(overrides)
+    return PersonaAnchorRow(**fields)
+
+
+async def test_should_exclude_recall_item_rules(tmp_path: Path) -> None:
+    """共用排除函数逐条规则单测：两路召回共用的排除判断不再依赖端到端行为间接验证。"""
+    env = await _build_env(tmp_path)
+    echo_maibot = dict(echo_branch="maibot", high_confidence_only=False)
+    echo_maibot_high = dict(echo_branch="maibot", high_confidence_only=True)
+
+    # 1. 遗忘请求事件：无论回声参数如何都整条排除
+    forget_ev = _make_event_row(kind="forget_request", summary="要求忘记某段经历")
+    assert await env.db.run(lambda conn: should_exclude_recall_item(conn, env.identity, forget_ev, item_type="event", **echo_maibot)) == (True, False)
+
+    # 2. 空壳互动（无原话无感想、摘要为纯互动模板）排除；补上原话后不再空壳
+    hollow_ev = _make_event_row(kind="interaction", actor_role="peer", summary="发生游戏互动（greet）")
+    assert await env.db.run(lambda conn: should_exclude_recall_item(conn, env.identity, hollow_ev, item_type="event", **echo_maibot)) == (True, False)
+    verbal_ev = _make_event_row(kind="interaction", actor_role="peer", summary="发生游戏互动（greet）", verbatim="你好呀")
+    assert await env.db.run(lambda conn: should_exclude_recall_item(conn, env.identity, verbal_ev, item_type="event", **echo_maibot)) == (False, False)
+
+    # 3. 命中遗忘名单账号的事件排除（遗忘后新上报的场景）
+    await env.identity.forget_identity(platform="qq", external_id="10099")
+    forgotten_ev = _make_event_row(kind="interaction", actors=[ActorRef(platform="qq", external_id="10099")])
+    assert await env.db.run(lambda conn: should_exclude_recall_item(conn, env.identity, forgotten_ev, item_type="event", **echo_maibot)) == (True, False)
+
+    # 4. 已作废锚点排除；生效中锚点不排除
+    assert await env.db.run(lambda conn: should_exclude_recall_item(conn, env.identity, _make_anchor_row(status="void"), item_type="anchor", **echo_maibot)) == (True, False)
+    assert await env.db.run(lambda conn: should_exclude_recall_item(conn, env.identity, _make_anchor_row(status="open"), item_type="anchor", **echo_maibot)) == (False, False)
+
+    # 5. 同端历史发言：普通召回不排除但返回回声标记（供降权），高置信预召回整条排除
+    echo_ev = _make_event_row(kind="speech", branch_id="maibot")
+    assert await env.db.run(lambda conn: should_exclude_recall_item(conn, env.identity, echo_ev, item_type="event", **echo_maibot)) == (False, True)
+    assert await env.db.run(lambda conn: should_exclude_recall_item(conn, env.identity, echo_ev, item_type="event", **echo_maibot_high)) == (True, True)
+    other_ev = _make_event_row(kind="speech", branch_id="amaidesu")
+    assert await env.db.run(lambda conn: should_exclude_recall_item(conn, env.identity, other_ev, item_type="event", **echo_maibot_high)) == (False, False)
+
+    # 6. 同端“原话”记录只在高置信预召回下排除；普通召回不排除也不降权（原件记录无回声降权规则）
+    echo_rec = _make_record_row(record_type="speech", branch_id="maibot")
+    assert await env.db.run(lambda conn: should_exclude_recall_item(conn, env.identity, echo_rec, item_type="record", **echo_maibot)) == (False, True)
+    assert await env.db.run(lambda conn: should_exclude_recall_item(conn, env.identity, echo_rec, item_type="record", **echo_maibot_high)) == (True, True)
+    game_rec = _make_record_row(record_type="game_event", branch_id="maibot")
+    assert await env.db.run(lambda conn: should_exclude_recall_item(conn, env.identity, game_rec, item_type="record", **echo_maibot_high)) == (False, False)
     await env.db.close()

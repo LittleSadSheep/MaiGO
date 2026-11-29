@@ -6,6 +6,8 @@ from typing import Any, Dict, List, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from maigo.core.models import ActorRef, NewExperienceEvent
+
 
 class ActorRefIn(BaseModel):
     """外部参与者引用。"""
@@ -594,3 +596,41 @@ class ForgetIdentityIn(BaseModel):
     platform: str = Field(..., min_length=1, max_length=64)
     external_id: str = Field(..., min_length=1, max_length=128)
     wipe_person: bool = False
+
+
+def to_new_event(ev: EventIn) -> "NewExperienceEvent":
+    """把统一事件入站契约转换为 core 层待写入事件模型（含可见范围安全回落）。"""
+    return NewExperienceEvent(
+        idempotency_key=ev.idempotency_key,
+        branch_id=ev.branch_id,
+        occurred_at_ms=ev.occurred_at_ms,
+        kind=ev.kind,
+        actor_role=ev.actor_role,
+        visibility=_default_visibility(ev),
+        context_scope=ev.context_scope,
+        actors=[
+            ActorRef(
+                platform=a.platform,
+                external_id=a.external_id,
+                display_name=a.display_name,
+            )
+            for a in ev.actors
+        ],
+        summary=ev.summary,
+        verbatim=ev.verbatim,
+        reaction=ev.reaction,
+        save_id=ev.save_id,
+        metadata=ev.metadata,
+    )
+
+
+def _default_visibility(ev: EventIn) -> str:
+    """按事件场合对未标注可见范围的事件安全回落（私聊默认 private，公开默认 public）。"""
+    if ev.visibility is not None:
+        return ev.visibility
+    scope = ev.context_scope.lower()
+    if "private" in scope or "dm" in scope:
+        return "private"
+    if "group" in scope:
+        return "group"
+    return "public"

@@ -8,10 +8,10 @@ from typing import Any, Dict, List, Optional, Sequence
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from maigo.core.models import NewEpisodeRecord, SessionSignalRow
+from maigo.core.ingest import KnowledgeRelationDraft
+from maigo.core.models import KnowledgeEntityDraft, NewEpisodeRecord, SessionSignalRow
 from maigo.core.privacy import normalize_visibility, sanitize_for_model
 from maigo.server.auth import CtxDep, require_auth
-from maigo.server.routes.sync import ingest_knowledge_sync
 from maigo.server.schemas import (
     AnchorProjectionOut,
     CheckinRequest,
@@ -21,7 +21,6 @@ from maigo.server.schemas import (
     HeartbeatRequest,
     HeartbeatResponse,
     KnowledgeEntityIn,
-    KnowledgeRelationIn,
     PersonDirectoryEntryOut,
     RelaySignalResponse,
     SessionSignalIn,
@@ -556,16 +555,49 @@ async def checkin_session(
             )
         )
 
-    relations_to_ingest: List[KnowledgeRelationIn] = list(payload.social_facts)
+    def _entity_draft(ent: KnowledgeEntityIn) -> KnowledgeEntityDraft:
+        """把实体节点入站契约转换为用例层草稿（字段一一对应，不做业务处理）。"""
+        return KnowledgeEntityDraft(
+            entity_type=ent.entity_type,
+            canonical_key=ent.canonical_key,
+            name=ent.name,
+            platform=ent.platform,
+            external_id=ent.external_id,
+            save_id=ent.save_id,
+            visibility=ent.visibility,
+            summary=ent.summary,
+            aliases=list(ent.aliases),
+            attributes=dict(ent.attributes),
+            seen_at_ms=ent.seen_at_ms,
+        )
+
+    relations_to_ingest: List[KnowledgeRelationDraft] = [
+        KnowledgeRelationDraft(
+            idempotency_key=rel.idempotency_key,
+            subject=_entity_draft(rel.subject),
+            predicate=rel.predicate,
+            object_entity=_entity_draft(rel.object_entity) if rel.object_entity is not None else None,
+            object_text=rel.object_text,
+            fact_text=rel.fact_text,
+            quote=rel.quote,
+            visibility=rel.visibility,
+            save_id=rel.save_id,
+            external_episode_id=rel.external_episode_id,
+            confidence=rel.confidence,
+            status=rel.status,
+            occurred_at_ms=rel.occurred_at_ms,
+        )
+        for rel in payload.social_facts
+    ]
     for idx, inter in enumerate(payload.interactions):
         fact_text = inter.fact.strip() or inter.summary.strip()
         if not fact_text:
             continue
         plat_lower = inter.platform.strip().lower()
         relations_to_ingest.append(
-            KnowledgeRelationIn(
+            KnowledgeRelationDraft(
                 idempotency_key=f"checkin-{checkout_id}-int-{idx}",
-                subject=KnowledgeEntityIn(
+                subject=KnowledgeEntityDraft(
                     entity_type="player" if plat_lower == "minecraft" else "person",
                     canonical_key=f"{plat_lower}:{inter.external_id.strip()}",
                     name=inter.display_name.strip() or inter.external_id.strip(),
@@ -645,15 +677,16 @@ async def checkin_session(
                     ActorRef(platform=inter.platform, external_id=inter.external_id, display_name=inter.display_name)
                 ],
             )
-        _ent_cnt, rel_accepted, _rel_dup, _skipped, rel_embed = ingest_knowledge_sync(
-            ctx,
+        # 实体关系写入编排（遗忘过滤、person 关联、幂等入库）收口在 core 用例层
+        knowledge_stats = ctx.event_ingest.write_knowledge(
             conn,
             branch_id=session.branch_id,
             entities=(),
             relations=relations_to_ingest,
             default_episode_id=ep_row.id,
         )
-        to_embed.extend(rel_embed)
+        rel_accepted = knowledge_stats.relations_accepted
+        to_embed.extend(knowledge_stats.to_embed)
 
         updated_promises = 0
         for p_idx, prom in enumerate(payload.promises):

@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import sqlite3
-from typing import Any, AsyncIterator, Dict, List, Optional, Sequence, Tuple
+from typing import Any, AsyncIterator, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
-from maigo.container import MaiGOContext
-from maigo.core.models import NewEpisodeRecord, NewKnowledgeRelation
+from maigo.core.context import parse_active_actors
+from maigo.core.ingest import KnowledgeEntityDraft, KnowledgeRelationDraft
+from maigo.core.models import NewEpisodeRecord
 from maigo.core.privacy import normalize_visibility, sanitize_for_model
 from maigo.runtime import get_logger
 from maigo.server.auth import CtxDep, require_auth
@@ -32,8 +33,8 @@ from maigo.server.schemas import (
     SessionSignalOut,
     TopicConsumeIn,
     TopicProjectionOut,
+    to_new_event,
 )
-from maigo.storage import ActorRef, NewExperienceEvent
 from maigo.storage.schema import SCHEMA_VERSION
 
 logger = get_logger("server.sync")
@@ -54,53 +55,40 @@ async def health_check(ctx: CtxDep) -> Dict[str, Any]:
     }
 
 
-def _default_visibility(ev: EventIn) -> str:
-    if ev.visibility is not None:
-        return ev.visibility
-    scope = ev.context_scope.lower()
-    if "private" in scope or "dm" in scope:
-        return "private"
-    if "group" in scope:
-        return "group"
-    return "public"
-
-
-def _to_new_event(ev: EventIn) -> NewExperienceEvent:
-    return NewExperienceEvent(
-        idempotency_key=ev.idempotency_key,
-        branch_id=ev.branch_id,
-        occurred_at_ms=ev.occurred_at_ms,
-        kind=ev.kind,
-        actor_role=ev.actor_role,
-        visibility=_default_visibility(ev),
-        context_scope=ev.context_scope,
-        actors=[
-            ActorRef(
-                platform=a.platform,
-                external_id=a.external_id,
-                display_name=a.display_name,
-            )
-            for a in ev.actors
-        ],
-        summary=ev.summary,
-        verbatim=ev.verbatim,
-        reaction=ev.reaction,
-        save_id=ev.save_id,
-        metadata=ev.metadata,
+def _entity_in_to_draft(ent: KnowledgeEntityIn) -> KnowledgeEntityDraft:
+    """把实体节点入站契约转换为用例层草稿（字段一一对应，不做业务处理）。"""
+    return KnowledgeEntityDraft(
+        entity_type=ent.entity_type,
+        canonical_key=ent.canonical_key,
+        name=ent.name,
+        platform=ent.platform,
+        external_id=ent.external_id,
+        save_id=ent.save_id,
+        visibility=ent.visibility,
+        summary=ent.summary,
+        aliases=list(ent.aliases),
+        attributes=dict(ent.attributes),
+        seen_at_ms=ent.seen_at_ms,
     )
 
 
-def _parse_active_actors(raw: str) -> List[Tuple[str, str]]:
-    """解析逗号分隔的 ``platform:external_id`` 列表，跳过空段与非法格式。"""
-    result: List[Tuple[str, str]] = []
-    for chunk in (raw or "").split(","):
-        item = chunk.strip()
-        if ":" not in item:
-            continue
-        platform, external_id = item.split(":", 1)
-        if platform.strip() and external_id.strip():
-            result.append((platform.strip(), external_id.strip()))
-    return result
+def _relation_in_to_draft(rel: KnowledgeRelationIn) -> KnowledgeRelationDraft:
+    """把关系事实边入站契约转换为用例层草稿（含主语/宾语节点递归转换）。"""
+    return KnowledgeRelationDraft(
+        idempotency_key=rel.idempotency_key,
+        subject=_entity_in_to_draft(rel.subject),
+        predicate=rel.predicate,
+        object_entity=_entity_in_to_draft(rel.object_entity) if rel.object_entity is not None else None,
+        object_text=rel.object_text,
+        fact_text=rel.fact_text,
+        quote=rel.quote,
+        visibility=rel.visibility,
+        save_id=rel.save_id,
+        external_episode_id=rel.external_episode_id,
+        confidence=rel.confidence,
+        status=rel.status,
+        occurred_at_ms=rel.occurred_at_ms,
+    )
 
 
 @router.post("/api/v1/events", response_model=EventsIngestOut)
@@ -110,51 +98,13 @@ async def ingest_events(payload: EventsPayloadIn, ctx: CtxDep) -> EventsIngestOu
     if not items:
         return EventsIngestOut(accepted=0, deduplicated=0, inserted_ids=[])
 
-    # 先执行显式遗忘请求，确保在入库同批前就拦截后续写入
-    for item in items:
-        if item.kind == "forget_request":
-            for actor in item.actors:
-                await ctx.identity.forget_identity(platform=actor.platform, external_id=actor.external_id)
-
-    new_events = [_to_new_event(item) for item in items]
-
-    def _op(conn: sqlite3.Connection) -> tuple[List[int], int, int]:
-        res = ctx.events_repo.ingest_batch(conn, new_events)
-        branches_seen: set[str] = set()
-        for eid in res.inserted_ids:
-            ev = ctx.events_repo.get_by_id(conn, eid)
-            if ev is None:
-                continue
-            branches_seen.add(ev.branch_id)
-            if ev.kind != "forget_request" and ev.actors:
-                ctx.identity.record_event_actors_sync(
-                    conn,
-                    event_id=ev.id,
-                    branch_id=ev.branch_id,
-                    visibility=ev.visibility,
-                    summary=ev.summary,
-                    occurred_at_ms=ev.occurred_at_ms,
-                    actors=ev.actors,
-                )
-            if ev.save_id and ev.kind in ("milestone", "interaction"):
-                ctx.sessions_repo.upsert_save_state(
-                    conn,
-                    save_id=ev.save_id,
-                    branch_id=ev.branch_id,
-                    summary=ev.summary,
-                )
-        for item in items:
-            branches_seen.add(item.branch_id)
-        for branch_id in branches_seen:
-            ctx.sessions_repo.touch_branch(conn, branch_id=branch_id, mode="streaming", status="online")
-        pending = ctx.events_repo.count_unsynthesized(conn)
-        return res.inserted_ids, res.deduplicated_count, pending
-
-    inserted_ids, deduplicated, pending = await ctx.db.run(_op)
-    ctx.bg_synthesizer.notify_new_events(pending)
-    if inserted_ids:
-        ctx.broker.publish("events_ingested", {"count": len(inserted_ids), "ts_ms": int(ctx.clock_ms())})
-    return EventsIngestOut(accepted=len(inserted_ids), deduplicated=deduplicated, inserted_ids=inserted_ids)
+    # 编排（遗忘处理、人物互动登记、整理唤醒与 SSE 广播）收口在 core 事件上报用例
+    result = await ctx.event_ingest.ingest_events([to_new_event(item) for item in items])
+    return EventsIngestOut(
+        accepted=result.accepted,
+        deduplicated=result.deduplicated,
+        inserted_ids=result.inserted_ids,
+    )
 
 
 @router.get("/api/v1/views/context", response_model=ContextViewOut)
@@ -172,7 +122,7 @@ async def get_context_view(
     await ctx.db.run(
         lambda c: ctx.sessions_repo.touch_branch(c, branch_id=branch_id, mode="streaming", status="online")
     )
-    actors = _parse_active_actors(active_actors)
+    actors = parse_active_actors(active_actors)
     proj = await ctx.projector.build_context(
         branch_id=branch_id,
         target_visibility=target_visibility,
@@ -277,106 +227,6 @@ async def consume_topic(
     return {"ok": True, "topic_id": updated.id, "consumed_branches": updated.consumed_branches}
 
 
-def ingest_knowledge_sync(
-    ctx: MaiGOContext,
-    conn: sqlite3.Connection,
-    *,
-    branch_id: str,
-    entities: Sequence[KnowledgeEntityIn],
-    relations: Sequence[KnowledgeRelationIn],
-    default_episode_id: Optional[int] = None,
-) -> Tuple[int, int, int, int, List[Tuple[str, int, str]]]:
-    """在单次 SQLite 写事务中同步写入实体节点与关系边，自动绑定 person_id 并跳过遗忘账号。
-
-    执行顺序：先校验外部账号是否命中遗忘名单 -> 已绑定账号挂接 person_id -> 幂等写入实体与关系边
-    -> 收集新建关系边的待向量化文本返回给异步层建索引。
-    """
-    entities_upserted = 0
-    relations_accepted = 0
-    relations_dedup = 0
-    skipped_forgotten = 0
-    to_embed: List[Tuple[str, int, str]] = []
-
-    def _upsert_entity(ent: KnowledgeEntityIn) -> Tuple[Optional[int], bool]:
-        plat = ent.platform.strip()
-        ext_id = ent.external_id.strip()
-        person_id: Optional[int] = None
-        if plat and ext_id:
-            if ctx.persons_repo.is_forgotten_hash(conn, ctx.identity.hash_identity(plat, ext_id)):
-                return None, True
-            ident = ctx.persons_repo.get_identity(conn, platform=plat, external_id=ext_id)
-            if ident is not None:
-                person_id = ident.person_id
-        row = ctx.knowledge_repo.upsert_entity(
-            conn,
-            entity_type=ent.entity_type,
-            canonical_key=ent.canonical_key,
-            name=ent.name,
-            person_id=person_id,
-            save_id=ent.save_id,
-            visibility=normalize_visibility(ent.visibility, default="public"),
-            summary=ent.summary,
-            aliases=ent.aliases,
-            attributes=ent.attributes,
-            seen_at_ms=ent.seen_at_ms,
-        )
-        return row.id, False
-
-    for ent in entities:
-        eid, forgotten = _upsert_entity(ent)
-        if forgotten:
-            skipped_forgotten += 1
-        elif eid is not None:
-            entities_upserted += 1
-
-    for rel in relations:
-        subj_id, subj_forgotten = _upsert_entity(rel.subject)
-        if subj_forgotten or subj_id is None:
-            skipped_forgotten += 1
-            continue
-        obj_id: Optional[int] = None
-        if rel.object_entity is not None:
-            obj_id, obj_forgotten = _upsert_entity(rel.object_entity)
-            if obj_forgotten:
-                skipped_forgotten += 1
-                continue
-        ep_id = default_episode_id
-        if rel.external_episode_id:
-            ep = ctx.episodes_repo.get_by_external(
-                conn, branch_id=branch_id, external_episode_id=rel.external_episode_id
-            )
-            if ep is not None:
-                ep_id = ep.id
-        rel_id, created = ctx.knowledge_repo.upsert_relation(
-            conn,
-            NewKnowledgeRelation(
-                idempotency_key=rel.idempotency_key,
-                branch_id=branch_id,
-                subject_entity_id=subj_id,
-                predicate=rel.predicate,
-                object_entity_id=obj_id,
-                object_text=rel.object_text,
-                fact_text=rel.fact_text,
-                quote=rel.quote,
-                visibility=normalize_visibility(rel.visibility, default="public"),
-                save_id=rel.save_id,
-                episode_id=ep_id,
-                confidence=rel.confidence,
-                status=rel.status,
-                occurred_at_ms=rel.occurred_at_ms,
-            ),
-        )
-        if created and rel_id > 0:
-            relations_accepted += 1
-            obj_part = rel.object_entity.name if rel.object_entity is not None else rel.object_text
-            embed_text = f"{rel.subject.name} {rel.predicate} {obj_part}：{rel.fact_text}".strip()
-            to_embed.append(("relation", rel_id, embed_text))
-        else:
-            relations_dedup += 1
-
-    return entities_upserted, relations_accepted, relations_dedup, skipped_forgotten, to_embed
-
-
 @router.post("/api/v1/archive/ingest", response_model=ArchiveIngestOut)
 async def ingest_archive(payload: ArchiveIngestIn, ctx: CtxDep) -> ArchiveIngestOut:
     """将场次目录与细粒度原始证据幂等归档到 L0 原件书库（绝不进入日内摘要）。"""
@@ -470,22 +320,17 @@ async def ingest_archive(payload: ArchiveIngestIn, ctx: CtxDep) -> ArchiveIngest
 @router.post("/api/v1/knowledge/ingest", response_model=KnowledgeIngestOut)
 async def ingest_knowledge(payload: KnowledgeIngestIn, ctx: CtxDep) -> KnowledgeIngestOut:
     """批量写入 L2 实体节点与关系事实边，自动关联已绑定人物并跳过遗忘账号。"""
-    entities_upserted, accepted, deduplicated, skipped, to_embed = await ctx.db.run(
-        lambda c: ingest_knowledge_sync(
-            ctx,
-            c,
-            branch_id=payload.branch_id,
-            entities=payload.entities,
-            relations=payload.relations,
-        )
+    # 编排（遗忘名单过滤、person_id 关联、幂等写入与向量索引）收口在 core 事件上报用例
+    stats = await ctx.event_ingest.ingest_knowledge(
+        branch_id=payload.branch_id,
+        entities=[_entity_in_to_draft(ent) for ent in payload.entities],
+        relations=[_relation_in_to_draft(rel) for rel in payload.relations],
     )
-    if ctx.config.embedding.auto_index and to_embed:
-        await ctx.retrieval.index_items(to_embed)
     return KnowledgeIngestOut(
-        entities_upserted=entities_upserted,
-        relations_accepted=accepted,
-        relations_deduplicated=deduplicated,
-        skipped_forgotten=skipped,
+        entities_upserted=stats.entities_upserted,
+        relations_accepted=stats.relations_accepted,
+        relations_deduplicated=stats.relations_deduplicated,
+        skipped_forgotten=stats.skipped_forgotten,
     )
 
 

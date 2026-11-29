@@ -10,10 +10,10 @@ from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
+from maigo.core.context import parse_active_actors
 from maigo.core.digest_rules import SLOT_LABELS, compute_day_and_slot
 from maigo.core.privacy import normalize_visibility
 from maigo.server.auth import CtxDep, require_auth
-from maigo.server.routes.sync import _parse_active_actors, ingest_events
 from maigo.server.schemas import (
     AnchorCreateIn,
     AnchorPatchIn,
@@ -29,6 +29,7 @@ from maigo.server.schemas import (
     QuickNoteIn,
     TopicCreateIn,
     TopicPatchIn,
+    to_new_event,
 )
 from maigo.storage import NewExperienceEvent
 
@@ -159,7 +160,7 @@ async def submit_quick_note(payload: QuickNoteIn, ctx: CtxDep) -> Dict[str, Any]
         save_id=payload.save_id,
         metadata=metadata,
     )
-    ingest_res = await ingest_events(event_in, ctx=ctx)
+    ingest_res = await ctx.event_ingest.ingest_events([to_new_event(event_in)])
     synthesis_dict: Optional[Dict[str, Any]] = None
     if payload.synthesize_now:
         report = await ctx.bg_synthesizer.trigger_now(force_seal=False)
@@ -556,12 +557,21 @@ async def simulate_event(
     force_seal: bool = Query(default=True),
 ) -> Dict[str, Any]:
     """联调演练台：投递一条模拟事件，并可立即运行一轮合成查看效果。"""
-    ingest_res = await ingest_events(payload, ctx=ctx)
+    ingest_res = await ctx.event_ingest.ingest_events([to_new_event(payload)])
     report_dict: Optional[Dict[str, Any]] = None
     if synthesize_now:
         report = await ctx.bg_synthesizer.trigger_now(force_seal=force_seal)
         report_dict = asdict(report)
-    return {"ingest": ingest_res.model_dump(), "synthesis": report_dict}
+    # 保持既有响应结构不变：把用例结果对象映射回原来的 ingest 字段
+    return {
+        "ingest": {
+            "ok": True,
+            "accepted": ingest_res.accepted,
+            "deduplicated": ingest_res.deduplicated,
+            "inserted_ids": ingest_res.inserted_ids,
+        },
+        "synthesis": report_dict,
+    }
 
 
 @router.get("/preview-view")
@@ -577,7 +587,7 @@ async def preview_view(
         branch_id=branch_id,
         target_visibility=target_visibility,
         save_id=save_id,
-        active_actors=_parse_active_actors(active_actors),
+        active_actors=parse_active_actors(active_actors),
         include_topics=True,
         include_directory=True,
     )

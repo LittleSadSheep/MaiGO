@@ -47,6 +47,7 @@ dashboard/tsconfig.tsbuildinfo
 # 本地机器规则、工作树协调与临时草稿（不入版本库）
 AGENTS.local.md
 /worktrees.md
+.worktrees/
 /docs/tmp/
 /tmp/
 .claude/settings.local.json

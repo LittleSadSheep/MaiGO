@@ -81,3 +81,28 @@ def describe_visibility_scope(visibility: str, *, branch_id: str) -> str:
     if "mc" in branch or "minecraft" in branch:
         return "Minecraft"
     return "公开场合"
+
+
+_BRANCH_LABELS = {
+    "maibot": "QQ群",
+    "amaidesu": "直播间",
+    "bilibili_ops": "B站",
+    "x_ops": "X",
+    "mc_runner": "Minecraft",
+    "rss_collector": "订阅浏览",
+    "daily_feeder": "日常浏览",
+}
+
+
+def branch_label(branch_id: str) -> str:
+    """把来源分支标识渲染成自然中文出处；未收录且无法归类的分支原样返回标识。"""
+    clean = branch_id.strip().lower()
+    if clean in _BRANCH_LABELS:
+        return _BRANCH_LABELS[clean]
+    if "bili" in clean:
+        return "B站"
+    if "maibot" in clean or "qq" in clean:
+        return "群聊"
+    if "amaidesu" in clean or "live" in clean:
+        return "直播间"
+    return branch_id

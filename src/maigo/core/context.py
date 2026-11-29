@@ -34,6 +34,7 @@ from maigo.core.models import (
 )
 from maigo.core.privacy import (
     allowed_visibilities,
+    branch_label,
     describe_visibility_scope,
     normalize_visibility,
     sanitize_for_model,
@@ -54,16 +55,6 @@ from maigo.storage.repos import (
 
 if TYPE_CHECKING:
     from maigo.core.recall import HybridRecallService, RecallResult
-
-_BRANCH_LABELS = {
-    "maibot": "QQ群",
-    "amaidesu": "直播间",
-    "bilibili_ops": "B站",
-    "x_ops": "X",
-    "mc_runner": "Minecraft",
-    "rss_collector": "订阅浏览",
-    "daily_feeder": "日常浏览",
-}
 
 
 @dataclass(frozen=True)
@@ -126,26 +117,13 @@ def _to_first_person_recap(text: str) -> str:
     return clean.replace("我我", "我")
 
 
-def _branch_label(branch_id: str) -> str:
-    clean = branch_id.strip().lower()
-    if clean in _BRANCH_LABELS:
-        return _BRANCH_LABELS[clean]
-    if "bili" in clean:
-        return "B站"
-    if "maibot" in clean or "qq" in clean:
-        return "群聊"
-    if "amaidesu" in clean or "live" in clean:
-        return "直播间"
-    return branch_id
-
-
 def _topic_transition_hint(consumed_branches: Sequence[str], target_branch: str) -> str:
     """当话头已在其他分支聊过时，生成供大模型自然过渡的消费注记。"""
-    others = [_branch_label(b) for b in consumed_branches if b and b != target_branch]
+    others = [branch_label(b) for b in consumed_branches if b and b != target_branch]
     if not others:
         return ""
     joined = "、".join(dict.fromkeys(others))
-    target_label = _branch_label(target_branch)
+    target_label = branch_label(target_branch)
     return f"今天已经在{joined}提过一嘴，{target_label}这边还没细聊"
 
 
@@ -340,7 +318,7 @@ class ViewProjector:
                 save_row = self._sessions.get_save_state(conn, save_id)
                 if save_row is not None and save_row.summary:
                     clean_save = sanitize_for_model(save_row.summary, all_ext_ids)
-                    src_label = _branch_label(save_row.last_branch_id) if save_row.last_branch_id else "此前"
+                    src_label = branch_label(save_row.last_branch_id) if save_row.last_branch_id else "此前"
                     save_brief = f"当前存档最近记录（来自{src_label}）：{clean_save}"
 
             return ContextProjection(
@@ -436,7 +414,7 @@ class ViewProjector:
 
         if stances:
             stance_lines = [
-                f"- {sanitize_for_model(item.content, known_external_ids)}（来自{_branch_label(item.branch_id)}）"
+                f"- {sanitize_for_model(item.content, known_external_ids)}（来自{branch_label(item.branch_id)}）"
                 for item in stances
             ]
             sections.append("【近期观点与偏好】\n" + "\n".join(stance_lines))
@@ -444,7 +422,7 @@ class ViewProjector:
         if promises:
             promise_lines = [
                 f"- [约#{item.id}] {sanitize_for_model(item.content, known_external_ids)}"
-                f"（在{_branch_label(item.branch_id)}答应）"
+                f"（在{branch_label(item.branch_id)}答应）"
                 for item in promises
             ]
             sections.append("【跨端还惦记的约定】\n" + "\n".join(promise_lines))

@@ -38,6 +38,7 @@ from maigo.core.models import (
 )
 from maigo.core.privacy import (
     allowed_visibilities,
+    branch_label,
     describe_visibility_scope,
     normalize_visibility,
     sanitize_for_model,
@@ -207,25 +208,6 @@ def _excerpt_around_terms(text: str, terms: Sequence[str], *, max_len: int = 320
     prefix = "…" if start > 0 else ""
     suffix = "…" if end < len(compact) else ""
     return f"{prefix}{snippet}{suffix}"
-
-
-def _branch_label(branch_id: str) -> str:
-    clean = branch_id.strip().lower()
-    mapping = {
-        "maibot": "QQ群",
-        "amaidesu": "直播间",
-        "bilibili_ops": "B站",
-        "x_ops": "X",
-        "rss_collector": "订阅浏览",
-        "daily_feeder": "日常浏览",
-    }
-    if clean in mapping:
-        return mapping[clean]
-    if "bili" in clean:
-        return "B站"
-    if "maibot" in clean or "qq" in clean:
-        return "群聊"
-    return branch_id
 
 
 @dataclass(frozen=True)
@@ -864,7 +846,7 @@ class HybridRecallService:
         sparse_rank: Optional[int] = None,
     ) -> _CandidateItem:
         dtag = self._date_tag(rec.occurred_at_ms)
-        ep_label = f"直播《{sanitize_for_model(ep.title, all_ext_ids)}》" if (ep and ep.title) else _branch_label(rec.branch_id)
+        ep_label = f"直播《{sanitize_for_model(ep.title, all_ext_ids)}》" if (ep and ep.title) else branch_label(rec.branch_id)
         kind_word = _RECORD_TYPE_LABELS.get(rec.record_type, rec.record_type)
         prefix = f"[{dtag} · {ep_label} · {kind_word}]" if dtag else f"[{ep_label} · {kind_word}]"
         clean_title = sanitize_for_model(rec.title, all_ext_ids)
@@ -958,7 +940,7 @@ class HybridRecallService:
         date_part = f"·{dtag}" if dtag else ""
         return _CandidateItem(
             key=("anchor", anc.id),
-            text=f"[锚点#{anc.id}·{status_word}{date_part}] {clean_c}（出自{_branch_label(anc.branch_id)}）",
+            text=f"[锚点#{anc.id}·{status_word}{date_part}] {clean_c}（出自{branch_label(anc.branch_id)}）",
             raw_text=clean_c,
             occurred_at_ms=anc.updated_at_ms,
             weight=1.1,

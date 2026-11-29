@@ -68,6 +68,8 @@ src/maigo/
 │   ├── models.py            # 共享数据模型（零 IO 叶子模块）
 │   ├── privacy.py           # 可见性过滤与平台账号脱敏（零 IO 叶子模块）
 │   ├── identity.py          # 跨端人物档案、显式绑定、口令与遗忘逻辑
+│   ├── ingest.py            # 原始事件上报与实体关系图谱写入用例
+│   ├── sessions.py          # 会话签出/心跳/实时信令/签入用例编排
 │   ├── digest.py            # 日内整理引擎与后台调度器
 │   ├── digest_rules.py      # 时段划分规则、规则抽取器与可选 LLM 客户端
 │   ├── recall.py            # 全文 + 向量双路混合检索

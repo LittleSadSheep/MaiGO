@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 
 @dataclass(frozen=True)
@@ -398,3 +398,236 @@ class KnowledgeRelationRow:
     updated_at_ms: int
     subject_name: str = ""
     object_name: str = ""
+
+
+@dataclass(frozen=True)
+class KnowledgeEntityDraft:
+    """待写入实体图谱的节点草稿（与 HTTP 入站契约字段一一对应）。"""
+
+    entity_type: str = "concept"
+    canonical_key: str = ""
+    name: str = ""
+    platform: str = ""
+    external_id: str = ""
+    save_id: Optional[str] = None
+    visibility: str = "public"
+    summary: str = ""
+    aliases: List[str] = field(default_factory=list)
+    attributes: Dict[str, Any] = field(default_factory=dict)
+    seen_at_ms: Optional[int] = None
+
+
+@dataclass(frozen=True)
+class KnowledgeRelationDraft:
+    """待写入实体图谱的事实边草稿（含主语/宾语节点草稿）。"""
+
+    idempotency_key: str = ""
+    subject: KnowledgeEntityDraft = field(default_factory=KnowledgeEntityDraft)
+    predicate: str = "interacted_with"
+    object_entity: Optional[KnowledgeEntityDraft] = None
+    object_text: str = ""
+    fact_text: str = ""
+    quote: str = ""
+    visibility: str = "public"
+    save_id: Optional[str] = None
+    external_episode_id: Optional[str] = None
+    confidence: float = 0.8
+    status: str = "active"
+    occurred_at_ms: int = 0
+
+
+@dataclass(frozen=True)
+class KnowledgeIngestStats:
+    """实体关系图谱写入结果统计与待向量化条目。"""
+
+    entities_upserted: int = 0
+    relations_accepted: int = 0
+    relations_deduplicated: int = 0
+    skipped_forgotten: int = 0
+    to_embed: List[Tuple[str, int, str]] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class EventIngestResult:
+    """原始事件批量上报结果。"""
+
+    accepted: int = 0
+    deduplicated: int = 0
+    inserted_ids: List[int] = field(default_factory=list)
+
+# ---- 用例入参 ----
+
+
+@dataclass(frozen=True)
+class CheckoutInput:
+    """会话签出请求参数。"""
+
+    branch_id: str
+    external_session_id: str
+    kind: str = "live"
+    visibility: str = "public"
+    title: str = ""
+    platform: str = "bilibili"
+    room_id: str = ""
+    segment_title: str = ""
+    save_id: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class LiveActivityInput:
+    """场中实时动态快照（覆盖写入，不污染日内时间线）。"""
+
+    current_activity: str = ""
+    recent_highlights: List[str] = field(default_factory=list)
+    game: str = ""
+    updated_at_ms: Optional[int] = None
+
+
+@dataclass(frozen=True)
+class HeartbeatInput:
+    """会话心跳请求参数。"""
+
+    segment_title: Optional[str] = None
+    save_id: Optional[str] = None
+    title: Optional[str] = None
+    consumed_seed_ids: List[int] = field(default_factory=list)
+    last_signal_id: int = 0
+    live_activity: Optional[LiveActivityInput] = None
+
+
+@dataclass(frozen=True)
+class SignalRelayInput:
+    """场次实时信令投递请求参数（含显式指定场次时的目标场次标识）。"""
+
+    direction: str = "to_live"
+    kind: str = "action"
+    source_branch: str = ""
+    source_scope: str = ""
+    target_branch: str = ""
+    target_scope: str = ""
+    visibility: str = "group"
+    requester: str = ""
+    content: str = ""
+    reply_back: bool = True
+    fallback_to_promise: bool = True
+    idempotency_key: str = ""
+    explicit_checkout_id: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class SignalPatchInput:
+    """信令状态推进请求参数。"""
+
+    status: Optional[str] = None
+    reply_note: Optional[str] = None
+    mark_notified: bool = False
+
+
+@dataclass(frozen=True)
+class CheckinArchiveLine:
+    """签入上传的单条场次档案行。"""
+
+    title: str
+    verbatim: str = ""
+    highlight: bool = False
+    save_id: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class CheckinPromise:
+    """签入上传的跨端承诺变更。"""
+
+    anchor_id: Optional[int]
+    content: str
+    verbatim: str = ""
+    status: str = "open"
+    save_id: Optional[str] = None
+    note: str = ""
+
+
+@dataclass(frozen=True)
+class CheckinRecordDraft:
+    """签入上传的细粒度原件记录草稿（可见范围与存档归属在用例内按场次回落）。"""
+
+    idempotency_key: str
+    record_type: str
+    actor_role: str
+    visibility: str
+    occurred_at_ms: int
+    save_id: Optional[str]
+    title: str
+    content: str
+    verbatim: str
+    metadata: Dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class CheckinInteraction:
+    """签入上传的本场熟人互动摘要（进入实体关系图谱而非原始事件）。"""
+
+    platform: str
+    external_id: str
+    display_name: str = ""
+    summary: str = ""
+    kind: str = ""
+    fact: str = ""
+    visibility: str = "public"
+
+
+@dataclass(frozen=True)
+class CheckinInput:
+    """会话签入请求参数。"""
+
+    checkout_id: str
+    ended_at_ms: int
+    overview: str = ""
+    save_id: Optional[str] = None
+    save_summary: str = ""
+    archive_lines: List[CheckinArchiveLine] = field(default_factory=list)
+    archive_records: Sequence[CheckinRecordDraft] = ()
+    promises: List[CheckinPromise] = field(default_factory=list)
+    interactions: List[CheckinInteraction] = field(default_factory=list)
+    social_facts: Sequence[KnowledgeRelationDraft] = ()
+    consumed_seed_ids: List[int] = field(default_factory=list)
+    discarded: bool = False
+
+
+# ---- 用例结果 ----
+
+
+@dataclass(frozen=True)
+class HeartbeatResult:
+    """会话心跳结果：消费话头数与自游标以来的未送达信令（已脱敏）。"""
+
+    checkout_id: str
+    consumed_count: int
+    pending_signals: List[SessionSignalRow]
+
+
+@dataclass(frozen=True)
+class SignalRelayResult:
+    """实时信令投递结果（无活跃场次时可自动落为待兑现约定）。"""
+
+    ok: bool
+    live: bool
+    queued: bool
+    reason: str = ""
+    message: str = ""
+    checkout_id: str = ""
+    signal: Optional[SessionSignalRow] = None
+    saved_as_promise: bool = False
+    promise_id: Optional[int] = None
+
+
+@dataclass(frozen=True)
+class CheckinResult:
+    """会话签入结果：写入计数、待向量化条目与下场次分支信息。"""
+
+    checkout_id: str
+    branch_id: str
+    ignored_rehearsal: bool = False
+    ingested_events: int = 0
+    ingested_records: int = 0
+    ingested_relations: int = 0
+    updated_promises: int = 0
+    to_embed: List[Tuple[str, int, str]] = field(default_factory=list)

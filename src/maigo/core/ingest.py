@@ -8,12 +8,18 @@
 from __future__ import annotations
 
 import sqlite3
-from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from maigo.core.digest import BackgroundSynthesizer
 from maigo.core.identity import IdentityService
-from maigo.core.models import NewExperienceEvent, NewKnowledgeRelation
+from maigo.core.models import (
+    EventIngestResult,
+    KnowledgeEntityDraft,
+    KnowledgeIngestStats,
+    KnowledgeRelationDraft,
+    NewExperienceEvent,
+    NewKnowledgeRelation,
+)
 from maigo.core.privacy import normalize_visibility
 from maigo.core.recall import HybridRecallService
 from maigo.runtime import ClockMs
@@ -31,62 +37,6 @@ EVENT_EVENTS_INGESTED = "events_ingested"
 
 # 通知回调：向 SSE 广播中心投递事件名与数据帧（容器装配时注入，非阻塞同步调用）
 Notifier = Callable[[str, Dict[str, Any]], None]
-
-
-@dataclass(frozen=True)
-class KnowledgeEntityDraft:
-    """待写入实体图谱的节点草稿（与 HTTP 入站契约字段一一对应）。"""
-
-    entity_type: str = "concept"
-    canonical_key: str = ""
-    name: str = ""
-    platform: str = ""
-    external_id: str = ""
-    save_id: Optional[str] = None
-    visibility: str = "public"
-    summary: str = ""
-    aliases: List[str] = field(default_factory=list)
-    attributes: Dict[str, Any] = field(default_factory=dict)
-    seen_at_ms: Optional[int] = None
-
-
-@dataclass(frozen=True)
-class KnowledgeRelationDraft:
-    """待写入实体图谱的事实边草稿（含主语/宾语节点草稿）。"""
-
-    idempotency_key: str = ""
-    subject: KnowledgeEntityDraft = field(default_factory=KnowledgeEntityDraft)
-    predicate: str = "interacted_with"
-    object_entity: Optional[KnowledgeEntityDraft] = None
-    object_text: str = ""
-    fact_text: str = ""
-    quote: str = ""
-    visibility: str = "public"
-    save_id: Optional[str] = None
-    external_episode_id: Optional[str] = None
-    confidence: float = 0.8
-    status: str = "active"
-    occurred_at_ms: int = 0
-
-
-@dataclass(frozen=True)
-class KnowledgeIngestStats:
-    """实体关系图谱写入结果统计与待向量化条目。"""
-
-    entities_upserted: int = 0
-    relations_accepted: int = 0
-    relations_deduplicated: int = 0
-    skipped_forgotten: int = 0
-    to_embed: List[Tuple[str, int, str]] = field(default_factory=list)
-
-
-@dataclass(frozen=True)
-class EventIngestResult:
-    """原始事件批量上报结果。"""
-
-    accepted: int = 0
-    deduplicated: int = 0
-    inserted_ids: List[int] = field(default_factory=list)
 
 
 class EventIngestService:

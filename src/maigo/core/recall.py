@@ -302,6 +302,37 @@ def should_exclude_recall_item(
     return False, same_branch_speech
 
 
+def is_strong_candidate(item: _CandidateItem, *, query_term_count: int) -> bool:
+    """高置信度强命中判定：有实词重合需余弦达到 0.56，纯跨词语义命中需达到 0.68（阈值与历史版本一致）。
+
+    供高置信预召回的池级过滤与 ``RecallHit.strong_hit`` 标记共用；不依赖任何外部状态，可直接单测。
+    """
+    if item.cosine_score >= _PURE_SEMANTIC_HIGH_CONF:
+        return True
+    if item.cosine_score >= _HIGH_CONF_COSINE_SCORE and item.term_hits >= 1:
+        return True
+    if item.term_hits >= 2:
+        return True
+    return bool(item.sparse_rank is not None and item.term_hits >= 1 and query_term_count <= 2)
+
+
+def compute_candidate_score(item: _CandidateItem, *, now_ms: int) -> float:
+    """候选最终得分：稀疏/稠密秩做 RRF 融合，叠加实词重合加成与 60 天半衰期的温和时间衰减。
+
+    供排序与 ``RecallHit.score`` 共用同一实现；不依赖任何外部状态，可直接单测。
+    """
+    rrf = 0.0
+    if item.sparse_rank is not None:
+        rrf += 1.0 / (_RRF_K + item.sparse_rank + 1)
+    if item.dense_rank is not None:
+        rrf += 1.0 / (_RRF_K + item.dense_rank + 1)
+    if item.term_hits >= 2:
+        rrf *= 1.0 + min(0.5, 0.12 * item.term_hits)
+    age_days = max(0.0, (now_ms - item.occurred_at_ms) / float(_DAY_MS))
+    decay = 1.0 / (1.0 + age_days / _DECAY_HALF_LIFE_DAYS)
+    return rrf * decay * item.weight
+
+
 class HybridRecallService:
     """结合稀疏全文、语义向量、实体关系与原件书库的跨端记忆检索器。"""
 
@@ -702,34 +733,13 @@ class HybridRecallService:
         if not candidates:
             return RecallResult(text="", hits=[], strong_hit=False)
 
-        def _is_strong(item: _CandidateItem) -> bool:
-            if item.cosine_score >= _PURE_SEMANTIC_HIGH_CONF:
-                return True
-            if item.cosine_score >= _HIGH_CONF_COSINE_SCORE and item.term_hits >= 1:
-                return True
-            if item.term_hits >= 2:
-                return True
-            return bool(item.sparse_rank is not None and item.term_hits >= 1 and len(terms) <= 2)
-
-        def _final_score(item: _CandidateItem) -> float:
-            rrf = 0.0
-            if item.sparse_rank is not None:
-                rrf += 1.0 / (_RRF_K + item.sparse_rank + 1)
-            if item.dense_rank is not None:
-                rrf += 1.0 / (_RRF_K + item.dense_rank + 1)
-            if item.term_hits >= 2:
-                rrf *= 1.0 + min(0.5, 0.12 * item.term_hits)
-            age_days = max(0.0, (now - item.occurred_at_ms) / float(_DAY_MS))
-            decay = 1.0 / (1.0 + age_days / _DECAY_HALF_LIFE_DAYS)
-            return rrf * decay * item.weight
-
         pool = list(candidates.values())
         if high_confidence_only:
-            pool = [c for c in pool if _is_strong(c)]
+            pool = [c for c in pool if is_strong_candidate(c, query_term_count=len(terms))]
             if not pool:
                 return RecallResult(text="", hits=[], strong_hit=False)
 
-        ranked = sorted(pool, key=lambda c: (_final_score(c), c.occurred_at_ms), reverse=True)
+        ranked = sorted(pool, key=lambda c: (compute_candidate_score(c, now_ms=now), c.occurred_at_ms), reverse=True)
         # 按正文前缀去重，避免同一件事既在 L0 档案行又在 L1 事件里重复占坑
         selected: List[RecallHit] = []
         seen_sigs: set[str] = set()
@@ -744,9 +754,9 @@ class HybridRecallService:
                     item_type=cand.key[0],
                     item_id=cand.key[1],
                     text=cand.text,
-                    score=_final_score(cand),
+                    score=compute_candidate_score(cand, now_ms=now),
                     occurred_at_ms=cand.occurred_at_ms,
-                    strong_hit=_is_strong(cand),
+                    strong_hit=is_strong_candidate(cand, query_term_count=len(terms)),
                 )
             )
             if len(selected) >= cap:

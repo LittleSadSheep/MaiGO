@@ -13,10 +13,18 @@ from pathlib import Path
 import sqlite3
 from typing import Dict, List, Optional, Sequence, Tuple
 
+import pytest
+
 from maigo.config import EmbeddingConfig
 from maigo.core import HybridRecallService, IdentityService
 from maigo.core.models import EpisodeRecordRow, ExperienceEventRow, NewEpisodeRecord, NewKnowledgeRelation, PersonaAnchorRow
-from maigo.core.recall import RecallResult, should_exclude_recall_item
+from maigo.core.recall import (
+    _CandidateItem,
+    RecallResult,
+    compute_candidate_score,
+    is_strong_candidate,
+    should_exclude_recall_item,
+)
 from maigo.storage import ActorRef, MaiGODatabase, NewExperienceEvent
 from maigo.storage.repos import (
     EpisodeRepo,
@@ -696,3 +704,70 @@ async def test_should_exclude_recall_item_rules(tmp_path: Path) -> None:
     game_rec = _make_record_row(record_type="game_event", branch_id="maibot")
     assert await env.db.run(lambda conn: should_exclude_recall_item(conn, env.identity, game_rec, item_type="record", **echo_maibot_high)) == (False, False)
     await env.db.close()
+
+
+def _make_candidate(**overrides: object) -> _CandidateItem:
+    """构造候选对象，供强命中门控与打分公式的纯函数单测直接传参。"""
+    fields: dict = dict(
+        key=("event", 1),
+        text="文案",
+        raw_text="原文",
+        occurred_at_ms=0,
+        weight=1.0,
+        sparse_rank=None,
+        dense_rank=None,
+        cosine_score=0.0,
+        term_hits=0,
+    )
+    fields.update(overrides)
+    return _CandidateItem(**fields)  # type: ignore[arg-type]
+
+
+def test_is_strong_candidate_thresholds() -> None:
+    """强命中门控逐条路径单测：阈值 0.56/0.68 与实词重合、短查询规则的边界行为冻结。"""
+    # 纯语义跨词命中：余弦达到 0.68 即强命中（含边界值）
+    assert is_strong_candidate(_make_candidate(cosine_score=0.68), query_term_count=9) is True
+    assert is_strong_candidate(_make_candidate(cosine_score=0.67), query_term_count=9) is False
+    # 有实词重合的语义命中：0.56 门槛 + 至少 1 个实词
+    assert is_strong_candidate(_make_candidate(cosine_score=0.56, term_hits=1), query_term_count=9) is True
+    assert is_strong_candidate(_make_candidate(cosine_score=0.56, term_hits=0), query_term_count=9) is False
+    assert is_strong_candidate(_make_candidate(cosine_score=0.55, term_hits=1), query_term_count=9) is False
+    # 与向量无关：实词重合达到 2 个即强命中
+    assert is_strong_candidate(_make_candidate(cosine_score=0.0, term_hits=2), query_term_count=9) is True
+    assert is_strong_candidate(_make_candidate(cosine_score=0.0, term_hits=1), query_term_count=9) is False
+    # 短查询（不超过 2 个检索词）下稀疏命中 + 1 个实词也算强命中；长查询不适用该规则
+    assert is_strong_candidate(_make_candidate(sparse_rank=0, term_hits=1), query_term_count=2) is True
+    assert is_strong_candidate(_make_candidate(sparse_rank=0, term_hits=1), query_term_count=3) is False
+
+
+def test_compute_candidate_score_formula() -> None:
+    """打分公式单测：RRF 融合、实词重合加成与时间衰减的闭式期望值逐项核对。"""
+    now = 1_795_518_000_000
+    day_ms = 24 * 3600 * 1000
+    rrf_first = 1.0 / (60.0 + 1.0)
+
+    # 仅稀疏第 0 名：RRF = 1/(60+0+1)，发生时刻等于当前时刻时无衰减
+    assert compute_candidate_score(_make_candidate(sparse_rank=0, occurred_at_ms=now), now_ms=now) == pytest.approx(rrf_first)
+    # 仅稠密第 4 名：RRF = 1/(60+4+1)
+    assert compute_candidate_score(_make_candidate(dense_rank=4, occurred_at_ms=now), now_ms=now) == pytest.approx(1.0 / 65.0)
+    # 双路同时命中：两个秩的贡献相加
+    assert compute_candidate_score(_make_candidate(sparse_rank=0, dense_rank=0, occurred_at_ms=now), now_ms=now) == pytest.approx(2.0 * rrf_first)
+    # 实词重合达到 2 个起加成：0.12*5 与上限 0.5 取小 → 乘 1.5
+    assert (
+        compute_candidate_score(_make_candidate(sparse_rank=0, dense_rank=0, term_hits=5, occurred_at_ms=now), now_ms=now)
+        == pytest.approx(2.0 * rrf_first * 1.5)
+    )
+    # 时间衰减：60 天前发生（半衰期 60 天）→ 衰减为一半
+    assert (
+        compute_candidate_score(_make_candidate(sparse_rank=0, occurred_at_ms=now - 60 * day_ms), now_ms=now)
+        == pytest.approx(rrf_first * 0.5)
+    )
+    # 权重与衰减同时生效；未来时刻的年龄被截断为 0（不产生增益）
+    assert (
+        compute_candidate_score(_make_candidate(sparse_rank=0, occurred_at_ms=now - 60 * day_ms, weight=1.35), now_ms=now)
+        == pytest.approx(rrf_first * 0.5 * 1.35)
+    )
+    assert (
+        compute_candidate_score(_make_candidate(sparse_rank=0, occurred_at_ms=now + day_ms), now_ms=now)
+        == pytest.approx(rrf_first)
+    )

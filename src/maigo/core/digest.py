@@ -128,9 +128,7 @@ class ChronicleSynthesizer:
             await self._maybe_run_daily_backup(current_day)
             return SynthesisReport(sealed_slots=sealed_count, staled_promises=staled)
 
-        known_external_ids = await self._db.run(
-            lambda c: [item.external_id for item in self._identity._persons.list_all_identities(c)]
-        )
+        known_external_ids = await self._db.run(self._identity.list_known_external_ids_sync)
 
         groups: Dict[Tuple[str, str], List[ExperienceEventRow]] = {}
         for ev in unsynthesized:
@@ -305,9 +303,7 @@ class ChronicleSynthesizer:
         )
         if not fallback_slots:
             return 0
-        known_external_ids = await self._db.run(
-            lambda c: [item.external_id for item in self._identity._persons.list_all_identities(c)]
-        )
+        known_external_ids = await self._db.run(self._identity.list_known_external_ids_sync)
         rewritten = 0
         for slot in fallback_slots:
             slot_events = await self._load_combined_slot_events(slot, ())
@@ -568,7 +564,7 @@ class ChronicleSynthesizer:
 
             target_pid = cand.target_person_id
             if target_pid is None and len(src.actors) == 1:
-                ident = self._identity._persons.get_identity(
+                ident = self._identity.get_identity_sync(
                     conn, platform=src.actors[0].platform, external_id=src.actors[0].external_id
                 )
                 if ident is not None:

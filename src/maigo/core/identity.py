@@ -94,6 +94,16 @@ class IdentityService:
                 return True
         return False
 
+    def list_known_external_ids_sync(self, conn: sqlite3.Connection) -> List[str]:
+        """返回库中全部已绑定外部账号的明文标识，供调用方在写入或输出前统一剥离。"""
+        return [item.external_id for item in self._persons.list_all_identities(conn)]
+
+    def get_identity_sync(
+        self, conn: sqlite3.Connection, *, platform: str, external_id: str
+    ) -> Optional[PersonIdentityRow]:
+        """按平台与外部账号查找已绑定身份，未绑定返回 None。"""
+        return self._persons.get_identity(conn, platform=platform, external_id=external_id)
+
     async def create_person(
         self,
         *,

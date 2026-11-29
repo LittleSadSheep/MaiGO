@@ -294,12 +294,12 @@ async def test_visibility_isolation_sanitization_and_stable_brief_cache(tmp_path
     assert "10001" not in priv_view.stable_brief
     assert "秘密心事" in priv_view.actor_cards[0].hint
 
-    # 4. 跨日切分（次日 09:00）：昨日纪要进入“昨日余温”
+    # 4. 跨日切分（次日 09:00）：昨日纪要进入“昨日摘要”
     clock.set(_ms(2026, 11, 25, 9, 0))
     await synth.synthesize_pending(force_seal=False)
     next_day = await projector.build_context(branch_id="amaidesu", target_visibility="public")
     assert next_day.stable_brief is not None
-    assert "昨日余温" in next_day.stable_brief
+    assert "昨日摘要" in next_day.stable_brief
     assert "秘密心事" not in next_day.stable_brief
 
     await db.close()

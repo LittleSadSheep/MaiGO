@@ -1,10 +1,10 @@
-"""快慢分层上下文视图投影器与跨端回忆检索服务。
+"""上下文视图投影器与跨端回忆检索服务。
 
 职责边界：
-1. 慢层 ``stable_brief``：只含昨日余温 + 今日已封存时段 + 生效中立场与承诺，绝不含跳动的相对时间词，
-   在未发生跨段封存或承诺变动时逐字节一致，配套 ``brief_etag`` 保住接入端前缀缓存；
-2. 快层 ``live_context``：当前跨端活动状态（如正在开播、近期刚下播）+ 当前未封存时段的实时进展；
-3. 话头消费附注：若某话头已在其他分支聊过（如 ``maibot``），投影给新分支时自动附带自然过渡注记。
+1. 稳定背景 ``stable_brief``：只含昨日摘要 + 今日已封存时段 + 生效中的观点与约定，绝不含跳动的相对时间词，
+   在未发生跨段封存或约定变动时逐字节一致，配套 ``brief_etag`` 保住接入端前缀缓存；
+2. 实时动态 ``live_context``：当前跨端活动状态（如正在开播、近期刚下播）+ 当前未封存时段的实时进展；
+3. 待聊话题消费附注：若某条待聊话题已在其他分支聊过（如 ``maibot``），投影给新分支时自动附带自然过渡注记。
 """
 
 from __future__ import annotations
@@ -213,7 +213,7 @@ class ViewProjector:
         def _op(conn: sqlite3.Connection) -> ContextProjection:
             all_ext_ids = [item.external_id for item in self._persons.list_all_identities(conn)]
 
-            # 1. 慢层组装：温层近期主线 + 昨日余温 + 今日已封存时段 + 固定作息留白 + 生效中立场/承诺
+            # 1. 稳定背景组装：近期持续主线 + 昨日摘要 + 今日已封存时段 + 固定作息留白 + 生效中的观点与约定
             all_today = self._chronicle.list_by_day(conn, day_key=current_day)
             sealed_rows = [row for row in all_today if row.status == "sealed"]
             arcs = self._arcs.list_arcs(conn, statuses=["active"], visibilities=vis_allowed, save_id=save_id, limit=3)
@@ -287,7 +287,7 @@ class ViewProjector:
                 known_external_ids=all_ext_ids,
             )
 
-            # 3. 熟人卡片与全量目录（已脱敏、已排除遗忘名单）
+            # 3. 在场人物摘要与全量目录（已脱敏、已排除遗忘名单）
             actor_cards = (
                 self._identity.build_actor_cards_sync(conn, actors=active_actors, target_visibility=vis_level)
                 if active_actors
@@ -299,7 +299,7 @@ class ViewProjector:
                 else []
             )
 
-            # 4. 鲜活话头池与承诺列表
+            # 4. 待聊话题与约定列表
             topics_proj: List[TopicProjection] = []
             if include_topics:
                 raw_topics = self._topics.list_available_for_branch(
@@ -398,7 +398,7 @@ class ViewProjector:
         target_visibility: str,
         known_external_ids: Sequence[str],
     ) -> str:
-        """渲染严格不含相对时间词的慢层简报。"""
+        """渲染严格不含相对时间词的稳定背景。"""
         sections: List[str] = []
 
         if arcs:

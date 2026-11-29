@@ -115,7 +115,7 @@ class ChronicleSynthesizer:
             now, day_rollover_hour=self._rollover_hour, timezone_offset_hours=self._tz_offset
         )
 
-        # 第一步：跨日封存旧日开放时段、补全昨日余温，并按配置降权超期未兑现承诺
+        # 第一步：跨日封存旧日开放时段、补全昨日摘要，并按配置降权超期未兑现承诺
         await self._db.run(lambda c: self._handle_day_rollover_sync(c, current_day=current_day))
         stale_before = now - max(1, int(self._config.stale_promise_days)) * 24 * 3600 * 1000
 
@@ -669,7 +669,7 @@ class ChronicleSynthesizer:
         )
 
     def _handle_day_rollover_sync(self, conn: sqlite3.Connection, *, current_day: str) -> None:
-        """封存早于今天作息日的遗留开放时段，并将上一天纪要压缩写入今日昨日余温。"""
+        """封存早于今天作息日的遗留开放时段，并将上一天纪要压缩为今天的昨日摘要。"""
         stale_open = self._chronicle.list_open_before_day(conn, day_key=current_day)
         for slot in stale_open:
             self._seal_slot_row(conn, slot)

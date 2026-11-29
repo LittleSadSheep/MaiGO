@@ -18,7 +18,7 @@ logger = get_logger("services.synthesizer.rules")
 
 SLOT_ORDER: Tuple[str, ...] = ("yesterday_carry", "morning", "afternoon", "evening", "late_night")
 SLOT_LABELS: Dict[str, str] = {
-    "yesterday_carry": "昨日余温",
+    "yesterday_carry": "昨日摘要",
     "morning": "今天上午",
     "afternoon": "今天下午",
     "evening": "今天晚上",
@@ -519,7 +519,7 @@ def _extract_rule_topics(
 
 
 def compress_yesterday(rows: Sequence[DailyChronicleRow], attr: str) -> str:
-    """将前一日各已封存时段的纪要拼接为简短的昨日余温（不含相对时间词）。"""
+    """将前一日各已封存时段的纪要拼接为简短的昨日摘要（不含相对时间词）。"""
     parts: List[str] = []
     for row in rows:
         if row.slot_key == "yesterday_carry":

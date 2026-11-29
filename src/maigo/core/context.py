@@ -169,7 +169,7 @@ class ViewProjector:
         timezone_offset_hours: int = 8,
         recent_window_ms: int = 1_800_000,
         clock_ms: ClockMs = now_ms,
-        retrieval: Optional[HybridRecallService] = None,
+        retrieval: HybridRecallService,
         wake_hint_enabled: bool = True,
     ) -> None:
         self._db = db
@@ -571,40 +571,14 @@ class ViewProjector:
         high_confidence_only: bool = False,
     ) -> str:
         """混合检索跨端原件书库、实体关系、持续主线与观点约定。"""
-        if self._retrieval is not None:
-            return await self._retrieval.recall(
-                query=query,
-                days=days,
-                limit=limit,
-                target_visibility=target_visibility,
-                exclude_branch=exclude_branch,
-                high_confidence_only=high_confidence_only,
-            )
-        vis_level = normalize_visibility(target_visibility, default="public")
-        vis_allowed = allowed_visibilities(vis_level)
-        since_ms = 0 if int(days) <= 0 else int(self._clock_ms()) - int(days) * 24 * 3600 * 1000
-
-        def _op(conn: sqlite3.Connection) -> str:
-            all_ext_ids = [item.external_id for item in self._persons.list_all_identities(conn)]
-            ev_hits = self._events.search(conn, query=query, since_ms=since_ms, visibilities=vis_allowed, limit=limit)
-            anc_hits = self._anchors.search(conn, query=query, visibilities=vis_allowed, limit=limit)
-            lines: List[str] = []
-            for anc in anc_hits:
-                status_word = "已兑现" if anc.status == "closed" else ("已作废" if anc.status == "void" else "进行中")
-                clean_c = sanitize_for_model(anc.content, all_ext_ids)
-                lines.append(f"[锚点#{anc.id}·{status_word}] {clean_c}（出自{_branch_label(anc.branch_id)}）")
-            for ev in ev_hits:
-                if ev.kind == "forget_request" or is_hollow_interaction(ev):
-                    continue
-                where = describe_visibility_scope(ev.visibility, branch_id=ev.branch_id)
-                clean_s = sanitize_for_model(ev.summary, all_ext_ids)
-                quote = f" 原话：「{sanitize_for_model(ev.verbatim, all_ext_ids)}」" if ev.verbatim else ""
-                lines.append(f"[经历·{where}] {clean_s}{quote}")
-            if not lines:
-                return "" if high_confidence_only else f"最近 {days} 天里没有找到与「{query}」相关的跨端记录。"
-            return "\n".join(lines[: max(1, int(limit))])
-
-        return await self._db.run(_op)
+        return await self._retrieval.recall(
+            query=query,
+            days=days,
+            limit=limit,
+            target_visibility=target_visibility,
+            exclude_branch=exclude_branch,
+            high_confidence_only=high_confidence_only,
+        )
 
     async def recall_life_structured(
         self,
@@ -615,10 +589,8 @@ class ViewProjector:
         target_visibility: str = "public",
         exclude_branch: Optional[str] = None,
         high_confidence_only: bool = False,
-    ) -> Optional[RecallResult]:
+    ) -> RecallResult:
         """返回带强命中判定的结构化召回结果（供高置信度自动预召回使用）。"""
-        if self._retrieval is None:
-            return None
         return await self._retrieval.recall_structured(
             query=query,
             days=days,

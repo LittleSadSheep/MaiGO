@@ -10,6 +10,7 @@ from maigo.config import SynthesizerConfig
 from maigo.core import (
     AnchorCandidate,
     ChronicleSynthesizer,
+    HybridRecallService,
     IdentityService,
     SlotSynthesisDraft,
     ViewProjector,
@@ -181,7 +182,9 @@ async def test_visibility_isolation_sanitization_and_stable_brief_cache(tmp_path
     identity = IdentityService(db, clock_ms=clock)
     event_repo = ExperienceEventRepo(clock_ms=clock)
     synth = ChronicleSynthesizer(db, identity=identity, config=SynthesizerConfig(), clock_ms=clock)
-    projector = ViewProjector(db, identity=identity, clock_ms=clock)
+    projector = ViewProjector(
+        db, identity=identity, clock_ms=clock, retrieval=HybridRecallService(db, identity=identity, clock_ms=clock)
+    )
 
     p = await identity.create_person(display_name="老熟人甲")
     await identity.bind_identity(person_id=p.id, platform="qq", external_id="10001", external_name="甲QQ")
@@ -447,7 +450,13 @@ async def test_v2_life_arcs_mood_wake_hint_stance_evolution_and_stale_promises(t
         clock_ms=clock,
         llm_client=llm,
     )
-    projector = ViewProjector(db, identity=identity, clock_ms=clock, wake_hint_enabled=True)
+    projector = ViewProjector(
+        db,
+        identity=identity,
+        clock_ms=clock,
+        retrieval=HybridRecallService(db, identity=identity, clock_ms=clock),
+        wake_hint_enabled=True,
+    )
 
     # 手工先插一条 40 天前未兑现承诺，验证合成时自动降权转 stale
     await db.run(
@@ -533,7 +542,9 @@ async def test_humanize_hash_arc_title_and_first_person_live_recap(tmp_path) -> 
     db = MaiGODatabase(tmp_path / "recap.sqlite3", clock_ms=clock)
     await db.initialize()
     identity = IdentityService(db, clock_ms=clock)
-    projector = ViewProjector(db, identity=identity, clock_ms=clock)
+    projector = ViewProjector(
+        db, identity=identity, clock_ms=clock, retrieval=HybridRecallService(db, identity=identity, clock_ms=clock)
+    )
     arc_repo = LifeArcRepo(clock_ms=clock)
     sess_repo = SessionRepo(clock_ms=clock)
     ep_repo = EpisodeRepo(clock_ms=clock)

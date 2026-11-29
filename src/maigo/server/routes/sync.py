@@ -357,23 +357,22 @@ async def recall_life_view(
             exclude_branch=clean_branch,
             high_confidence_only=high_confidence_only,
         )
-        if res is not None:
-            return {
-                "ok": True,
-                "text": res.text,
-                "strong_hit": res.strong_hit,
-                "hits": [
-                    {
-                        "item_type": h.item_type,
-                        "item_id": h.item_id,
-                        "text": h.text,
-                        "score": round(h.score, 4),
-                        "occurred_at_ms": h.occurred_at_ms,
-                        "strong_hit": h.strong_hit,
-                    }
-                    for h in res.hits
-                ],
-            }
+        return {
+            "ok": True,
+            "text": res.text,
+            "strong_hit": res.strong_hit,
+            "hits": [
+                {
+                    "item_type": h.item_type,
+                    "item_id": h.item_id,
+                    "text": h.text,
+                    "score": round(h.score, 4),
+                    "occurred_at_ms": h.occurred_at_ms,
+                    "strong_hit": h.strong_hit,
+                }
+                for h in res.hits
+            ],
+        }
     text = await ctx.projector.recall_life(
         query=query.strip(),
         days=days,

@@ -27,6 +27,7 @@ from maigo.core.models import (
     CheckoutSessionRow,
     DailyChronicleRow,
     EpisodeRow,
+    ExperienceEventRow,
     LifeArcRow,
     PersonaAnchorRow,
     SessionSignalRow,
@@ -457,7 +458,7 @@ class ViewProjector:
         active_sessions: Sequence[CheckoutSessionRow],
         just_ended: Sequence[Tuple[CheckoutSessionRow, Optional[EpisodeRow]]] = (),
         open_rows: Sequence[DailyChronicleRow],
-        recent_events: Sequence[object],
+        recent_events: Sequence[ExperienceEventRow],
         session_signals_map: Optional[dict[str, List[SessionSignalRow]]] = None,
         target_visibility: str,
         known_external_ids: Sequence[str],
@@ -549,11 +550,11 @@ class ViewProjector:
             open_lines.append(f"- {label}进行中：{sanitize_for_model(body, known_external_ids)}")
 
         # 优先过滤空壳游戏互动，仅展示真正高信号的近期动态
-        signal_events = [ev for ev in recent_events if not is_hollow_interaction(ev)]  # type: ignore[arg-type]
+        signal_events = [ev for ev in recent_events if not is_hollow_interaction(ev)]
         if not open_lines and signal_events:
             for ev in signal_events[:4]:
-                where = describe_visibility_scope(ev.visibility, branch_id=ev.branch_id)  # type: ignore[attr-defined]
-                clean = sanitize_for_model(ev.summary, known_external_ids)  # type: ignore[attr-defined]
+                where = describe_visibility_scope(ev.visibility, branch_id=ev.branch_id)
+                clean = sanitize_for_model(ev.summary, known_external_ids)
                 open_lines.append(f"- 近期在{where}：{clean}")
 
         if open_lines:

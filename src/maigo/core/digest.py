@@ -18,6 +18,7 @@ from maigo.core.digest_rules import (
     build_rule_draft,
     compress_yesterday,
     compute_day_and_slot,
+    is_meta_dev_discussion,
     prioritize_slot_events,
     slot_rank,
 )
@@ -541,6 +542,12 @@ class ChronicleSynthesizer:
             seen_keys.add((cand.anchor_type, clean_content))
 
             resolved_type = cand.anchor_type if cand.anchor_type in ("stance", "promise") else "stance"
+            if resolved_type == "stance" and is_meta_dev_discussion(
+                f"{clean_content} {src.summary} {src.verbatim}", src
+            ):
+                blocked += 1
+                logger.info(f"过滤研发元讨论立场候选: event_id={src.id} content={clean_content!r}")
+                continue
             # 同一源事件已产出过同类观点或约定（无论 open/active 还是 closed/void）时，同槽重跑整理不得重复新建或复活
             prior_for_source = self._anchors.find_by_source_event(
                 conn, source_event_id=src.id, anchor_type=resolved_type

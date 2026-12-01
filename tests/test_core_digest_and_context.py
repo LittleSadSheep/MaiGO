@@ -15,8 +15,11 @@ from maigo.core import (
     SlotSynthesisDraft,
     ViewProjector,
 )
+from maigo.core.digest_rules import build_rule_draft, compress_yesterday
+from maigo.core.models import DailyChronicleRow
+from maigo.core.privacy import sanitize_for_model
 from maigo.storage import ActorRef, ExperienceEventRow, NewExperienceEvent, MaiGODatabase
-from maigo.storage.repos import ExperienceEventRepo, PersonaAnchorRepo, TopicSeedRepo
+from maigo.storage.repos import DailyChronicleRepo, ExperienceEventRepo, PersonaAnchorRepo, TopicSeedRepo
 
 
 def _ms(year: int, month: int, day: int, hour: int, minute: int = 0) -> int:
@@ -687,4 +690,151 @@ async def test_closed_promise_not_duplicated_and_old_event_skips_new_topic() -> 
     topics = await db.run(lambda c: topics_repo.list_all(c, status="active"))
     target_topic = next(t for t in topics if t.title == "工坊存水协助")
     assert "amaidesu" not in target_topic.consumed_branches
+    await db.close()
+
+
+async def test_stable_brief_time_prefix_dedup_chat_placeholder_and_meta_dev_filter(tmp_path) -> None:
+    """回归：昨日摘要不叠加时段前缀、剥离协议占位符，并拦截研发元讨论进入公开立场。"""
+    assert (
+        sanitize_for_model("群友发了[卡片消息] 小程序 和[图片]，还说了[表情]真好看 qq:10001")
+        == "群友发了 和，还说了真好看 [账号已脱敏]"
+    )
+
+    sample_row = DailyChronicleRow(
+        id=1,
+        day_key="2026-11-30",
+        slot_key="morning",
+        status="sealed",
+        body="今天上午今天上午去矿洞挖铁矿。",
+        public_body="今天上午去矿洞挖铁矿。",
+        group_body="今天上午去矿洞挖铁矿。",
+        source_event_ids=[1],
+        sealed_at_ms=1000,
+        updated_at_ms=1000,
+        mood_tag="干劲十足",
+        unfinished_thread="",
+        draft_source="llm",
+    )
+    assert compress_yesterday([sample_row], "public_body") == "昨天上午去矿洞挖铁矿。"
+
+    clock = MutableClock(_ms(2026, 12, 1, 20, 0))
+    db = MaiGODatabase(tmp_path / "ms2_clean.sqlite3", clock_ms=clock)
+    await db.initialize()
+    identity = IdentityService(db, clock_ms=clock)
+    event_repo = ExperienceEventRepo(clock_ms=clock)
+    chronicle_repo = DailyChronicleRepo(clock_ms=clock)
+    anchors_repo = PersonaAnchorRepo(clock_ms=clock)
+    projector = ViewProjector(
+        db, identity=identity, clock_ms=clock, retrieval=HybridRecallService(db, identity=identity, clock_ms=clock)
+    )
+
+    # 预埋带历史重复前缀的已封存 yesterday_carry 与 morning
+    def _seed_chronicle(conn: sqlite3.Connection) -> None:
+        chronicle_repo.upsert_slot(
+            conn,
+            day_key="2026-12-01",
+            slot_key="yesterday_carry",
+            status="sealed",
+            body="昨天上午今天上午去海边摸鱼。 昨天晚上今天晚上修红石。",
+            public_body="昨天上午今天上午去海边摸鱼。 昨天晚上今天晚上修红石。",
+            group_body="昨天上午今天上午去海边摸鱼。",
+            source_event_ids=[],
+            mood_tag="充实",
+        )
+        chronicle_repo.upsert_slot(
+            conn,
+            day_key="2026-12-01",
+            slot_key="morning",
+            status="sealed",
+            body="今天上午在仓库整理箱子，看到[卡片消息] 小程序。",
+            public_body="今天上午在仓库整理箱子，看到[卡片消息] 小程序。",
+            group_body="今天上午在仓库整理箱子。",
+            source_event_ids=[],
+            mood_tag="专注",
+        )
+
+    await db.run(_seed_chronicle)
+    view = await projector.build_context(branch_id="amaidesu", target_visibility="public")
+    assert view.stable_brief is not None
+    assert "昨天上午今天上午" not in view.stable_brief
+    assert "昨天晚上今天晚上" not in view.stable_brief
+    assert "昨天上午去海边摸鱼。" in view.stable_brief
+    assert "- 今天上午（状态：专注）：在仓库整理箱子，看到。" in view.stable_brief
+    assert "[卡片消息]" not in view.stable_brief
+
+    # 群聊研发元讨论（含 PR/commit/pytest/改代码 等）无论规则抽取还是模型输出 stance 均拦截；正常生活偏好放行
+    def _seed_events(conn: sqlite3.Connection) -> tuple[int, int]:
+        ing = event_repo.ingest_batch(
+            conn,
+            [
+                NewExperienceEvent(
+                    idempotency_key="meta-dev-1",
+                    branch_id="maibot",
+                    occurred_at_ms=_ms(2026, 12, 1, 19, 30),
+                    kind="speech",
+                    actor_role="self",
+                    visibility="group",
+                    summary="讨论修bug和提PR合入dev分支跑pytest",
+                    verbatim="我觉得这个配置迁移和 PR 回归测试得先跑完 pytest 再合入分支。",
+                ),
+                NewExperienceEvent(
+                    idempotency_key="normal-life-1",
+                    branch_id="maibot",
+                    occurred_at_ms=_ms(2026, 12, 1, 19, 35),
+                    kind="speech",
+                    actor_role="self",
+                    visibility="group",
+                    summary="超爱海边日落和红石灯塔",
+                    verbatim="我超爱在海边建发光灯塔看日落！",
+                ),
+            ],
+        )
+        return ing.inserted_ids[0], ing.inserted_ids[1]
+
+    meta_eid, life_eid = await db.run(_seed_events)
+
+    class MetaLLMClient:
+        async def summarize_slot(
+            self, *, day_key, slot_key, events, existing_stances=(), existing_arcs=(), persona_name="麦麦"
+        ):
+            return SlotSynthesisDraft(
+                body="晚上逛了会儿群聊。",
+                public_body="晚上逛了会儿群聊。",
+                group_body="晚上逛了会儿群聊。",
+                mood_tag="轻松",
+                unfinished_thread="",
+                anchors=[
+                    AnchorCandidate(
+                        anchor_type="stance",
+                        content="坚持把 pytest 跑通再提 PR 合入",
+                        source_event_id=meta_eid,
+                        status="active",
+                    ),
+                    AnchorCandidate(
+                        anchor_type="stance",
+                        content="超爱在海边建发光灯塔",
+                        source_event_id=life_eid,
+                        status="active",
+                    ),
+                ],
+                topics=[],
+            )
+
+    synth = ChronicleSynthesizer(
+        db,
+        identity=identity,
+        config=SynthesizerConfig(auto_background=False),
+        clock_ms=clock,
+        llm_client=MetaLLMClient(),
+    )
+    report = await synth.synthesize_pending(force_seal=True)
+    assert report.blocked_poison_anchors >= 1
+    stances = await db.run(lambda c: anchors_repo.list_anchors(c, anchor_type="stance"))
+    assert [s.content for s in stances] == ["超爱在海边建发光灯塔"]
+
+    # 同时直测规则抽取回退也会跳过研发元讨论
+    await db.run(lambda c: c.execute("DELETE FROM persona_anchors"))
+    ev_rows = await db.run(lambda c: [event_repo.get_by_id(c, meta_eid), event_repo.get_by_id(c, life_eid)])
+    draft_rule = build_rule_draft([r for r in ev_rows if r is not None], known_external_ids=())
+    assert all("pytest" not in a.content and "PR" not in a.content for a in draft_rule.anchors)
     await db.close()

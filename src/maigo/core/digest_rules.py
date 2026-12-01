@@ -49,6 +49,42 @@ _MOOD_RULES: Tuple[Tuple[Tuple[str, ...], str], ...] = (
 _HOLLOW_INTERACTION_RE = re.compile(r"发生游戏互动（(?:greet|gift|spar|helped|together|interaction)）")
 _HASH_SAVE_TITLE_RE = re.compile(r"^(?:存档\s*)?[0-9a-fA-F]{12,}(?:\s*近况)?$")
 _HEX_HASH_RE = re.compile(r"[0-9a-fA-F]{16,}")
+_LEADING_TIME_SLOT_RE = re.compile(r"^(?:(?:今天|昨天|昨日|今日)(?:凌晨|上午|中午|下午|傍晚|晚上|深夜|夜间)[：:\s]*)+")
+_DUP_CARRY_PREFIX_RE = re.compile(
+    r"昨天(凌晨|上午|中午|下午|傍晚|晚上|深夜|夜间)(?:[：:\s]*(?:今天|昨天|昨日|今日)(?:凌晨|上午|中午|下午|傍晚|晚上|深夜|夜间)[：:\s]*)+"
+)
+_META_DEV_RE = re.compile(
+    r"(?i)(?:\b(?:pr|commit|git|pytest|ruff|repo|api|mcp|ci|cd|bug|fix|schema|prompt)\b|"
+    r"(?:改代码|修\s*bug|提\s*pr|合入(?:主线|分支|dev|master)|代码审查|跑测试|回归测试|"
+    r"配置迁移|提示词|日志排查|服务端重启|数据库迁移|热更|上线发布|版本号|提交记录|代码仓库))"
+)
+
+
+def strip_leading_time_slot_prefix(text: str) -> str:
+    """剥离文本开头重复出现的时段标签，防止拼接昨日或今日摘要时出现前缀叠字。"""
+    cleaned = str(text or "").strip()
+    while cleaned:
+        stripped = _LEADING_TIME_SLOT_RE.sub("", cleaned, count=1).lstrip()
+        if stripped == cleaned:
+            break
+        cleaned = stripped
+    return cleaned
+
+
+def normalize_yesterday_carry_text(text: str) -> str:
+    """规整已落库的昨日摘要，消除历史遗留的「昨天上午今天上午」类重叠时段前缀。"""
+    cleaned = str(text or "").strip()
+    if not cleaned:
+        return ""
+    return _DUP_CARRY_PREFIX_RE.sub(r"昨天\1", cleaned)
+
+
+def is_meta_dev_discussion(text: str, ev: Optional[ExperienceEventRow] = None) -> bool:
+    """识别开发协作、代码调试与运维部署类元讨论，避免混入公开人设立场。"""
+    del ev
+    if not text:
+        return False
+    return bool(_META_DEV_RE.search(text))
 
 
 def humanize_arc_title(
@@ -77,6 +113,8 @@ def humanize_arc_title(
     if "minecraft" in low_sum or "mc" in low_sum:
         return "Minecraft 存档主线"
     return "游戏存档主线"
+
+
 _KIND_PRIORITY = {
     "milestone": 0,
     "promise_update": 1,
@@ -474,6 +512,8 @@ def _extract_rule_anchors(ev: ExperienceEventRow, out: List[AnchorCandidate]) ->
         )
     elif ev.verbatim.strip() and any(kw in text for kw in _STANCE_KEYWORDS):
         content = (ev.reaction.strip() or ev.verbatim.strip() or ev.summary.strip())[:100]
+        if is_meta_dev_discussion(f"{text} {content}", ev):
+            return
         out.append(
             AnchorCandidate(
                 anchor_type="stance",
@@ -519,12 +559,12 @@ def _extract_rule_topics(
 
 
 def compress_yesterday(rows: Sequence[DailyChronicleRow], attr: str) -> str:
-    """将前一日各已封存时段的纪要拼接为简短的昨日摘要（不含相对时间词）。"""
+    """将前一日各已封存时段的纪要拼接为简短的昨日摘要（剥离重复时段前缀后再拼接）。"""
     parts: List[str] = []
     for row in rows:
         if row.slot_key == "yesterday_carry":
             continue
-        text = str(getattr(row, attr, "") or "").strip()
+        text = strip_leading_time_slot_prefix(str(getattr(row, attr, "") or "").strip())
         if not text:
             continue
         prefix = SLOT_LABELS.get(row.slot_key, "").replace("今天", "昨天")

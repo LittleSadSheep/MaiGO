@@ -20,7 +20,9 @@ from maigo.core.digest_rules import (
     compute_day_and_slot,
     humanize_arc_title,
     is_hollow_interaction,
+    normalize_yesterday_carry_text,
     slot_rank,
+    strip_leading_time_slot_prefix,
 )
 from maigo.core.identity import ActorCardProjection, IdentityService, PersonDirectoryEntry
 from maigo.core.models import (
@@ -402,13 +404,18 @@ class ViewProjector:
             if not body:
                 continue
             label = SLOT_LABELS.get(row.slot_key, row.slot_key)
+            clean_body = sanitize_for_model(body, known_external_ids)
+            if row.slot_key == "yesterday_carry":
+                clean_body = normalize_yesterday_carry_text(clean_body)
+            else:
+                clean_body = strip_leading_time_slot_prefix(clean_body)
             mood_part = f"（状态：{row.mood_tag}）" if row.mood_tag and row.slot_key != "yesterday_carry" else ""
             thread_part = (
                 f"；待续：{sanitize_for_model(row.unfinished_thread, known_external_ids)}"
                 if row.unfinished_thread and row.slot_key != "yesterday_carry"
                 else ""
             )
-            chronicle_lines.append(f"- {label}{mood_part}：{sanitize_for_model(body, known_external_ids)}{thread_part}")
+            chronicle_lines.append(f"- {label}{mood_part}：{clean_body}{thread_part}")
         if chronicle_lines:
             sections.append("【麦麦今天的经历】\n" + "\n".join(chronicle_lines))
 
@@ -468,9 +475,7 @@ class ViewProjector:
                 raw_hl = live_st.get("recent_highlights")
                 if isinstance(raw_hl, list):
                     clean_hl = [
-                        sanitize_for_model(str(h).strip(), known_external_ids)
-                        for h in raw_hl[-5:]
-                        if str(h).strip()
+                        sanitize_for_model(str(h).strip(), known_external_ids) for h in raw_hl[-5:] if str(h).strip()
                     ]
                     if clean_hl:
                         parts.append("刚才直播实时进展：" + "；".join(clean_hl))
@@ -482,14 +487,10 @@ class ViewProjector:
                         st_word = status_labels.get(sig.status, sig.status)
                         clean_c = sanitize_for_model(sig.content, known_external_ids)
                         req_part = (
-                            f"（{sanitize_for_model(sig.requester, known_external_ids)}拜托）"
-                            if sig.requester
-                            else ""
+                            f"（{sanitize_for_model(sig.requester, known_external_ids)}拜托）" if sig.requester else ""
                         )
                         note_part = (
-                            f" -> {sanitize_for_model(sig.reply_note, known_external_ids)}"
-                            if sig.reply_note
-                            else ""
+                            f" -> {sanitize_for_model(sig.reply_note, known_external_ids)}" if sig.reply_note else ""
                         )
                         sig_lines.append(f"- [#{sig.id} · {st_word}] {clean_c}{req_part}{note_part}")
                     parts.append("\n".join(sig_lines))
@@ -515,9 +516,7 @@ class ViewProjector:
                         st_word = status_labels.get(sig.status, sig.status)
                         clean_c = sanitize_for_model(sig.content, known_external_ids)
                         req_part = (
-                            f"（{sanitize_for_model(sig.requester, known_external_ids)}拜托）"
-                            if sig.requester
-                            else ""
+                            f"（{sanitize_for_model(sig.requester, known_external_ids)}拜托）" if sig.requester else ""
                         )
                         sig_lines.append(f"- [#{sig.id} · {st_word}] {clean_c}{req_part}")
                     parts.append("\n".join(sig_lines))

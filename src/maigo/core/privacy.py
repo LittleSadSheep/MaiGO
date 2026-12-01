@@ -18,6 +18,10 @@ _UUID_RE = re.compile(r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-
 _CHINESE_PREFIX_ID_RE = re.compile(r"(?:QQ号?|群号?|账号|B站UID|UID)\s*[:：是为]?\s*\d{4,20}")
 # 纯长数字串（6 位及以上常见外部账号）在面向模型的提示词里做兜底替换，保留 1-5 位常规年份/数量词
 _LONG_NUMERIC_ID_RE = re.compile(r"(?<![\d.])\d{6,20}(?![\d.])")
+# 剥离聊天客户端协议占位符（如 QQ [卡片消息] 小程序、[图片]、[表情] 等），避免原样污染主播记忆与简报
+_CHAT_PROTOCOL_PLACEHOLDER_RE = re.compile(
+    r"\[(?:卡片消息|小程序|图片|表情|动画表情|语音|视频|文件|转发聊天记录|合并转发|Json卡片|XML卡片|位置|名片|戳一戳)\](?:\s*小程序)?"
+)
 
 
 def normalize_visibility(value: str, *, default: str = "public") -> str:
@@ -60,8 +64,10 @@ def sanitize_for_model(text: str, known_external_ids: Sequence[str] = ()) -> str
         pattern = re.compile(rf"(?<![\w]){re.escape(ext_id)}(?![\w])")
         cleaned = pattern.sub("[账号已脱敏]", cleaned)
 
-    # 再兜底剥离孤立的 6~20 位长数字账号串
+    # 再兜底剥离孤立的 6~20 位长数字账号串与聊天客户端协议占位符
     cleaned = _LONG_NUMERIC_ID_RE.sub("[账号已脱敏]", cleaned)
+    cleaned = _CHAT_PROTOCOL_PLACEHOLDER_RE.sub("", cleaned)
+    cleaned = re.sub(r"[ \t]{2,}", " ", cleaned).strip()
     return cleaned
 
 

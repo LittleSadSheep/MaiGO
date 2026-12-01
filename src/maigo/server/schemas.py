@@ -485,6 +485,27 @@ class CheckinResponse(BaseModel):
     ingested_relations: int = 0
     updated_promises: int = 0
     sealed_slots: int = 0
+    synthesis_queued: bool = False
+
+
+class PromiseResolveRequest(BaseModel):
+    """独立跨端承诺结案/作废请求体。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    status: Literal["closed", "void"] = "closed"
+    note: str = Field(default="", max_length=400)
+    branch_id: str = Field(default="", max_length=64)
+
+
+class PromiseResolveResponse(BaseModel):
+    """独立跨端承诺结案/作废响应体。"""
+
+    ok: bool = True
+    anchor_id: int
+    status: str
+    note: str = ""
+    updated: bool = True
 
 
 # ---- 看板管理接口模型 ----

@@ -13,6 +13,7 @@ from mcp.client.session import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
 from maigo.config import MaiGOConfig, SynthesizerConfig
+from maigo.core.models import NewExperienceEvent
 from maigo.server import create_app
 
 
@@ -225,6 +226,9 @@ async def test_auth_events_context_and_sessions_flow(tmp_path) -> None:
             )
             assert ci.status_code == 200
             assert ci.json()["ingested_events"] >= 2
+            assert ci.json()["synthesis_queued"] is True
+            # 签入后索引与封存已转入后台异步队列，测试中显式等待排空后再核对稳定背景
+            await app.state.maigo_ctx.bg_synthesizer.drain_post_checkin()
 
             # 下播后回到群聊，稳定背景立即能看到建成的灯塔与新约定
             mb_after = await client.get(
@@ -413,3 +417,150 @@ async def test_real_uvicorn_sse_stream(tmp_path) -> None:
     finally:
         server.should_exit = True
         await task
+
+
+async def test_checkin_is_async_and_promise_resolve_endpoint_works(tmp_path) -> None:
+    """回归：/checkin 不阻塞在慢整理/慢建索引，且 /promises/{id}/resolve 与 promise 更新具类型/备注护栏。"""
+    clock = MutableClock(_ms(2026, 12, 1, 22, 0))
+    cfg = MaiGOConfig(
+        db_path=str(tmp_path / "async_ci.sqlite3"),
+        auth_token="async-tok",
+        synthesizer=SynthesizerConfig(auto_background=False),
+    )
+    app = create_app(cfg, clock_ms=clock)
+    ctx = app.state.maigo_ctx
+    headers = {"Authorization": "Bearer async-tok"}
+
+    release_synthesis = asyncio.Event()
+    synth_entered = asyncio.Event()
+    orig_synth = ctx.synthesizer.synthesize_pending
+
+    async def slow_synthesize_pending(*, force_seal: bool = False):
+        synth_entered.set()
+        await release_synthesis.wait()
+        return await orig_synth(force_seal=force_seal)
+
+    ctx.synthesizer.synthesize_pending = slow_synthesize_pending  # type: ignore[method-assign]
+
+    async with app.router.lifespan_context(app):
+        # 预埋 1 条 stance 与 2 条 promise（带原备注）
+        def _seed(conn):
+            ev = ctx.events_repo.ingest_batch(
+                conn,
+                [
+                    NewExperienceEvent(
+                        idempotency_key="seed-self-1",
+                        branch_id="amaidesu",
+                        occurred_at_ms=clock() - 10_000,
+                        kind="speech",
+                        actor_role="self",
+                        visibility="public",
+                        summary="麦麦说喜欢海边建筑",
+                        verbatim="我最喜欢在海边盖灯塔了",
+                    )
+                ],
+            )
+            ev_id = ev.inserted_ids[0]
+            stance = ctx.anchors_repo.create(
+                conn,
+                anchor_type="stance",
+                content="喜欢在海边盖灯塔",
+                verbatim="我最喜欢在海边盖灯塔了",
+                source_event_id=ev_id,
+                branch_id="amaidesu",
+                visibility="public",
+                status="active",
+                note="原立场备注",
+            )
+            p1 = ctx.anchors_repo.create(
+                conn,
+                anchor_type="promise",
+                content="帮朋友修红石门",
+                verbatim="下回帮你修红石门",
+                source_event_id=ev_id,
+                branch_id="amaidesu",
+                visibility="public",
+                status="open",
+                note="原有备注要保留",
+            )
+            p2 = ctx.anchors_repo.create(
+                conn,
+                anchor_type="promise",
+                content="带大家看萤石灯",
+                verbatim="下次带大家看萤石灯",
+                source_event_id=ev_id,
+                branch_id="amaidesu",
+                visibility="public",
+                status="open",
+                note="旧备注",
+            )
+            return stance.id, p1.id, p2.id
+
+        stance_id, p1_id, p2_id = await ctx.db.run(_seed)
+
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            co = await client.post(
+                "/api/v1/sessions/checkout",
+                headers=headers,
+                json={"branch_id": "amaidesu", "external_session_id": "live-async-1", "kind": "live"},
+            )
+            checkout_id = co.json()["checkout_id"]
+
+            # 1) 即使底层 synthesize_pending 挂起等待，/checkin 必须在超时阈值内立刻返回
+            ci = await asyncio.wait_for(
+                client.post(
+                    f"/api/v1/sessions/{checkout_id}/checkin",
+                    headers=headers,
+                    json={
+                        "ended_at_ms": clock(),
+                        "overview": "测试异步签入与约定防护",
+                        "archive_lines": [{"title": "异步签入档案", "verbatim": "很快返回不卡下播"}],
+                        "promises": [
+                            {"anchor_id": stance_id, "content": "误改立场", "status": "closed", "note": "不该生效"},
+                            {"anchor_id": p2_id, "content": "带大家看萤石灯", "status": "closed", "note": ""},
+                        ],
+                    },
+                ),
+                timeout=1.0,
+            )
+            assert ci.status_code == 200
+            ci_body = ci.json()
+            assert ci_body["synthesis_queued"] is True
+            assert ci_body["sealed_slots"] == 0
+            # 只有真正 promise 被更新，且空 note 保留了原备注
+            assert ci_body["updated_promises"] == 1
+
+            # 放行后台整理并等待排空
+            await synth_entered.wait()
+            release_synthesis.set()
+            await ctx.bg_synthesizer.drain_post_checkin()
+
+            # 2) 验证独立 /api/v1/promises/{anchor_id}/resolve 端点
+            res_ok = await client.post(
+                f"/api/v1/promises/{p1_id}/resolve",
+                headers=headers,
+                json={"status": "closed", "note": "", "branch_id": "amaidesu"},
+            )
+            assert res_ok.status_code == 200
+            assert res_ok.json()["status"] == "closed"
+            assert res_ok.json()["note"] == "原有备注要保留"
+
+            res_bad_type = await client.post(
+                f"/api/v1/promises/{stance_id}/resolve",
+                headers=headers,
+                json={"status": "closed", "note": "尝试改立场"},
+            )
+            assert res_bad_type.status_code == 400
+
+            res_missing = await client.post(
+                "/api/v1/promises/999999/resolve",
+                headers=headers,
+                json={"status": "void"},
+            )
+            assert res_missing.status_code == 404
+
+        stance_row = await ctx.db.run(lambda c: ctx.anchors_repo.get_by_id(c, stance_id))
+        p2_row = await ctx.db.run(lambda c: ctx.anchors_repo.get_by_id(c, p2_id))
+        assert stance_row is not None and stance_row.status == "active"
+        assert p2_row is not None and p2_row.status == "closed" and p2_row.note == "旧备注"

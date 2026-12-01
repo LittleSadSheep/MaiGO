@@ -752,6 +752,8 @@ class BackgroundSynthesizer:
         self._wakeup = asyncio.Event()
         self._run_lock = asyncio.Lock()
         self._task: Optional[asyncio.Task[None]] = None
+        self._post_checkin_queue: asyncio.Queue[Tuple[List[Tuple[str, int, str]], object, bool, bool]] = asyncio.Queue()
+        self._post_checkin_task: Optional[asyncio.Task[None]] = None
         self._last_run_ms = 0
         self._last_maintenance_ms = 0
         self._stopped = False
@@ -766,13 +768,50 @@ class BackgroundSynthesizer:
         self._task = asyncio.create_task(self._loop(), name="maigo.synthesizer")
 
     async def stop(self) -> None:
-        """停止后台整理协程并清理任务句柄。"""
+        """停止后台整理与签入后建索引协程并清理任务句柄。"""
         self._stopped = True
         self._wakeup.set()
-        if self._task is not None:
-            self._task.cancel()
-            await asyncio.gather(self._task, return_exceptions=True)
-            self._task = None
+        for attr in ("_task", "_post_checkin_task"):
+            task = getattr(self, attr)
+            if task is not None:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+                setattr(self, attr, None)
+
+    def enqueue_post_checkin(
+        self,
+        *,
+        to_embed: Sequence[Tuple[str, int, str]] = (),
+        retrieval: Optional[object] = None,
+        auto_index: bool = False,
+        force_seal: bool = True,
+    ) -> None:
+        """将签入后的向量建索引与封存整理排入后台队列，不阻塞下播 HTTP 响应。"""
+        self._stopped = False
+        if self._post_checkin_task is None or self._post_checkin_task.done():
+            self._post_checkin_task = asyncio.create_task(self._post_checkin_loop(), name="maigo.post_checkin")
+        self._post_checkin_queue.put_nowait((list(to_embed), retrieval, bool(auto_index), bool(force_seal)))
+
+    async def drain_post_checkin(self) -> None:
+        """等待所有已入队的签入后建索引与封存任务执行完成（供测试与优雅停机使用）。"""
+        if self._post_checkin_task is None or self._post_checkin_task.done():
+            return
+        await self._post_checkin_queue.join()
+
+    async def _post_checkin_loop(self) -> None:
+        while not self._stopped:
+            item = await self._post_checkin_queue.get()
+            try:
+                to_embed, retrieval, auto_index, force_seal = item
+                if auto_index and to_embed and retrieval is not None:
+                    await retrieval.index_items(to_embed)  # type: ignore[attr-defined]
+                await self.trigger_now(force_seal=force_seal)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.error(f"签入后异步索引与封存整理异常: {exc}", exc_info=True)
+            finally:
+                self._post_checkin_queue.task_done()
 
     def notify_new_events(self, pending_hint: Optional[int] = None) -> None:
         """当入库积累超过阈值时立即唤醒后台循环。"""

@@ -27,6 +27,7 @@ from maigo.core.models import (
     SignalRelayResult,
 )
 from maigo.core.sessions import (
+    EVENT_BRIEF_UPDATED,
     EVENT_PRESENCE_UPDATED,
     InvalidMediaIdError,
     SessionNotFoundError,
@@ -45,6 +46,8 @@ from maigo.server.schemas import (
     KnowledgeEntityIn,
     KnowledgeRelationIn,
     PersonDirectoryEntryOut,
+    PromiseResolveRequest,
+    PromiseResolveResponse,
     RelaySignalResponse,
     SessionSignalIn,
     SessionSignalOut,
@@ -347,7 +350,9 @@ async def checkin_session(
             save_id=payload.save_id,
             save_summary=payload.save_summary,
             archive_lines=[
-                CheckinArchiveLine(title=line.title, verbatim=line.verbatim, highlight=line.highlight, save_id=line.save_id)
+                CheckinArchiveLine(
+                    title=line.title, verbatim=line.verbatim, highlight=line.highlight, save_id=line.save_id
+                )
                 for line in payload.archive_lines
             ],
             archive_records=[
@@ -395,10 +400,13 @@ async def checkin_session(
     )
     if result.ignored_rehearsal:
         return CheckinResponse(checkout_id=checkout_id, ignored_rehearsal=True)
-    if ctx.config.embedding.auto_index and result.to_embed:
-        await ctx.retrieval.index_items(result.to_embed)
-    # 签入后立即执行一轮封存整理，使常驻分支下次即可拉取到本场结论
-    report = await ctx.bg_synthesizer.trigger_now(force_seal=True)
+    # 签入入库事务提交后将向量建索引与封存整理排入后台队列，避免阻塞下播超时窗口
+    ctx.bg_synthesizer.enqueue_post_checkin(
+        to_embed=list(result.to_embed),
+        retrieval=ctx.retrieval,
+        auto_index=ctx.config.embedding.auto_index,
+        force_seal=True,
+    )
     ctx.broker.publish(EVENT_PRESENCE_UPDATED, {"branch_id": result.branch_id, "live": False})
     return CheckinResponse(
         checkout_id=checkout_id,
@@ -406,5 +414,38 @@ async def checkin_session(
         ingested_records=result.ingested_records,
         ingested_relations=result.ingested_relations,
         updated_promises=result.updated_promises,
-        sealed_slots=report.sealed_slots,
+        sealed_slots=0,
+        synthesis_queued=True,
+    )
+
+
+@router.post("/api/v1/promises/{anchor_id}/resolve", response_model=PromiseResolveResponse)
+async def resolve_promise(
+    anchor_id: int,
+    payload: PromiseResolveRequest,
+    ctx: CtxDep,
+) -> PromiseResolveResponse:
+    """独立结案或作废一条跨端约定，立即生效并广播简报刷新，不依赖下播批签入。"""
+
+    def _op(conn):
+        existing = ctx.anchors_repo.get_by_id(conn, anchor_id)
+        if existing is None:
+            return None, "missing"
+        if existing.anchor_type != "promise":
+            return existing, "not_promise"
+        note_clean = payload.note.strip() or existing.note
+        updated = ctx.anchors_repo.update(conn, anchor_id, status=payload.status, note=note_clean)
+        return updated, "ok"
+
+    row, state = await ctx.db.run(_op)
+    if state == "missing":
+        raise HTTPException(status_code=404, detail=f"约定锚点不存在: {anchor_id}")
+    if state == "not_promise" or row is None:
+        raise HTTPException(status_code=400, detail=f"锚点 #{anchor_id} 不是跨端约定（promise），不可经由此接口结案")
+    ctx.broker.publish(EVENT_BRIEF_UPDATED, {"ts_ms": int(ctx.clock_ms()), "anchor_id": row.id})
+    return PromiseResolveResponse(
+        anchor_id=row.id,
+        status=row.status,
+        note=row.note,
+        updated=True,
     )

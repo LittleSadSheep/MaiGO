@@ -70,13 +70,13 @@ class InvalidMediaIdError(ValueError):
     """传入的临时中转媒体编号格式非法时抛出，由路由层映射为 400。"""
 
 
-
 @dataclass(frozen=True)
 class CheckoutResult:
     """会话签出结果：场次标识与投影器构建的完整快照。"""
 
     checkout_id: str
     projection: ContextProjection
+
 
 class SessionUseCases:
     """按场次启停接入端的签出、心跳、实时信令与签入用例编排。
@@ -255,7 +255,9 @@ class SessionUseCases:
             clean_content = sanitize_for_model(payload.content.strip(), known_ext_ids)
             clean_requester = sanitize_for_model(payload.requester.strip(), known_ext_ids)
             if not clean_content:
-                return SignalRelayResult(ok=False, live=False, queued=False, reason="empty_content", message="事项内容不能为空"), None
+                return SignalRelayResult(
+                    ok=False, live=False, queued=False, reason="empty_content", message="事项内容不能为空"
+                ), None
 
             target_sess = None
             if payload.explicit_checkout_id:
@@ -290,7 +292,9 @@ class SessionUseCases:
                             )
                         ],
                     )
-                    existing_prom = self._anchors_repo.find_by_content(conn, anchor_type="promise", content=clean_content[:400])
+                    existing_prom = self._anchors_repo.find_by_content(
+                        conn, anchor_type="promise", content=clean_content[:400]
+                    )
                     if existing_prom is not None:
                         prom_id = existing_prom.id
                     else:
@@ -374,7 +378,8 @@ class SessionUseCases:
                 kind=payload.kind,
                 source_branch=source_branch,
                 source_scope=payload.source_scope,
-                target_branch=payload.target_branch or (target_sess.branch_id if payload.direction == "to_live" else ""),
+                target_branch=payload.target_branch
+                or (target_sess.branch_id if payload.direction == "to_live" else ""),
                 target_scope=payload.target_scope,
                 visibility=vis,
                 requester=stored_requester,
@@ -644,9 +649,7 @@ class SessionUseCases:
             ing = self._events_repo.ingest_batch(conn, events_to_ingest)
 
             # 3. 写入 L0 原件书库记录并挂接本场 episode_id
-            bound_records = [
-                replace(r, episode_id=ep_row.id) if r.episode_id is None else r for r in records_to_ingest
-            ]
+            bound_records = [replace(r, episode_id=ep_row.id) if r.episode_id is None else r for r in records_to_ingest]
             rec_ing = self._episodes_repo.ingest_records(conn, bound_records)
             for rid in rec_ing.inserted_ids:
                 saved_rec = self._episodes_repo.get_record_by_id(conn, rid)
@@ -665,7 +668,9 @@ class SessionUseCases:
                     summary=inter.fact.strip() or inter.summary.strip(),
                     occurred_at_ms=payload.ended_at_ms,
                     actors=[
-                        ActorRef(platform=inter.platform, external_id=inter.external_id, display_name=inter.display_name)
+                        ActorRef(
+                            platform=inter.platform, external_id=inter.external_id, display_name=inter.display_name
+                        )
                     ],
                 )
             stats = self._ingest.write_knowledge(
@@ -680,8 +685,14 @@ class SessionUseCases:
             updated_promises = 0
             for p_idx, prom in enumerate(payload.promises):
                 if prom.anchor_id is not None:
-                    res = self._anchors_repo.update(conn, prom.anchor_id, status=prom.status, note=prom.note)
-                    if res is not None:
+                    target_row = self._anchors_repo.get_by_id(conn, prom.anchor_id)
+                    if target_row is not None and target_row.anchor_type == "promise":
+                        self._anchors_repo.update(
+                            conn,
+                            prom.anchor_id,
+                            status=prom.status,
+                            note=prom.note or target_row.note,
+                        )
                         updated_promises += 1
                     continue
                 existing = self._anchors_repo.find_by_content(conn, anchor_type="promise", content=prom.content)
@@ -780,7 +791,13 @@ class SessionUseCases:
 
             self._sessions_repo.finish_checkout(conn, checkout_id=payload.checkout_id)
             self._sessions_repo.touch_branch(conn, branch_id=session.branch_id, mode="session", status="offline")
-            return len(ing.inserted_ids), len(rec_ing.inserted_ids), stats.relations_accepted, updated_promises, to_embed
+            return (
+                len(ing.inserted_ids),
+                len(rec_ing.inserted_ids),
+                stats.relations_accepted,
+                updated_promises,
+                to_embed,
+            )
 
         (
             ingested_count,

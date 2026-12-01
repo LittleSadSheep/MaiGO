@@ -72,6 +72,7 @@ class ChronicleSynthesizer:
         llm_client: Optional[SynthesisLLMClient] = None,
         retrieval: Optional[HybridRecallService] = None,
         maintenance: Optional[MaintenanceService] = None,
+        media_store: Optional[object] = None,
         auto_daily_backup: bool = False,
         auto_index_embeddings: bool = True,
     ) -> None:
@@ -88,6 +89,7 @@ class ChronicleSynthesizer:
         self._arcs = LifeArcRepo(clock_ms=clock_ms)
         self._retrieval = retrieval
         self._maintenance = maintenance
+        self._media_store = media_store
         self._auto_daily_backup = auto_daily_backup
         self._auto_index_embeddings = auto_index_embeddings
 
@@ -293,6 +295,13 @@ class ChronicleSynthesizer:
 
         await self._db.run(_maintain)
         await self._maybe_run_daily_backup(current_day)
+        # 顺带清理超过 TTL 的跨端临时中转图片，防止磁盘堆积
+        prune_fn = getattr(self._media_store, "prune_expired", None)
+        if callable(prune_fn):
+            try:
+                await asyncio.to_thread(prune_fn)
+            except Exception as exc:
+                logger.warning(f"空闲清理过期临时媒体失败（忽略）: {exc}")
 
     async def _retry_rule_fallback_slots(self, *, now: int, current_day: str, limit: int = 2) -> int:
         """将此前因模型超时降级为 rule 的近期时段重新用 LLM 润色重写，解除永久锁死。"""

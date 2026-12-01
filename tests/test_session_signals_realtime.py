@@ -298,7 +298,230 @@ async def test_v3_to_v4_migration_preserves_sessions_and_adds_signals(tmp_path: 
         return ver, live_json, sig_cnt
 
     ver, live_json, sig_cnt = await db.run(_check)
-    assert ver == SCHEMA_VERSION == 4
+    assert ver == SCHEMA_VERSION == 5
     assert live_json == "{}"
     assert sig_cnt == 0
+    await db.close()
+
+
+def test_temp_media_transfer_idea_signal_and_photo_receipt(tmp_path: Path) -> None:
+    """验证临时媒体上传/拉取/过期清理、群友轻想法（idea）不转正约定以及晒图与回执附凭证图闭环。"""
+    import base64
+
+    from maigo.config import MediaConfig, SynthesizerConfig
+
+    clock = _Clock(1_795_900_000_000)
+    cfg = MaiGOConfig(
+        db_path=str(tmp_path / "media_idea.sqlite3"),
+        media=MediaConfig(dir=str(tmp_path / "media"), max_bytes=4096, ttl_hours=1),
+        synthesizer=SynthesizerConfig(auto_background=False),
+    )
+    app = create_app(cfg, clock_ms=clock)
+    fake_jpeg = b"\xff\xd8\xff\xe0\x00\x10JFIF" + b"\x11" * 128
+
+    with TestClient(app) as client:
+        # 1. 非法格式与超体积上传均被准确拦截
+        bad_fmt = client.post(
+            "/api/v1/media",
+            json={"image_base64": base64.b64encode(b"not-an-image-bytes").decode()},
+        )
+        assert bad_fmt.status_code == 400
+        too_big = client.post(
+            "/api/v1/media",
+            json={"image_base64": base64.b64encode(b"\xff\xd8\xff" + b"\x00" * 5000).decode()},
+        )
+        assert too_big.status_code == 413
+
+        # 2. 合法 JPEG 上传成功并可按 media_id 拉取原字节
+        up = client.post(
+            "/api/v1/media",
+            json={"image_base64": base64.b64encode(fake_jpeg).decode()},
+        )
+        assert up.status_code == 200
+        media_id = up.json()["media_id"]
+        dl = client.get(f"/api/v1/media/{media_id}")
+        assert dl.status_code == 200
+        assert dl.headers["content-type"] == "image/jpeg"
+        assert dl.content == fake_jpeg
+
+        # 3. 离线投递 kind=idea 不落为待兑现约定
+        off_idea = client.post(
+            "/api/v1/sessions/active/signals",
+            json={
+                "direction": "to_live",
+                "kind": "idea",
+                "source_branch": "maibot",
+                "content": "下次可以试着搭个风车",
+            },
+        )
+        assert off_idea.status_code == 200
+        assert off_idea.json()["saved_as_promise"] is False
+        assert off_idea.json()["reason"] == "no_active_session"
+
+        # 4. 开播后同时投递 idea 与 action，并测试晒图与回执附凭证图
+        chk = client.post(
+            "/api/v1/sessions/checkout",
+            json={
+                "branch_id": "amaidesu",
+                "external_session_id": "live-photo-1",
+                "kind": "live",
+                "title": "航空学试飞",
+                "platform": "bilibili",
+            },
+        ).json()
+        checkout_id = chk["checkout_id"]
+
+        idea_res = client.post(
+            "/api/v1/sessions/active/signals",
+            json={
+                "direction": "to_live",
+                "kind": "idea",
+                "source_branch": "maibot",
+                "source_scope": "group:demo-group-1",
+                "requester": "群友丁",
+                "content": "群里聊到飞艇机头装探照灯会很帅",
+            },
+        )
+        assert idea_res.status_code == 200
+        assert idea_res.json()["signal"]["kind"] == "idea"
+        assert idea_res.json()["signal"]["reply_back"] is False
+
+        # 直播端主动发图到群
+        post_res = client.post(
+            f"/api/v1/sessions/{checkout_id}/signals",
+            json={
+                "direction": "from_live",
+                "kind": "post",
+                "source_branch": "amaidesu",
+                "target_branch": "maibot",
+                "target_scope": "开发群",
+                "content": "刚切航空学视角拍了张飞艇全景，给你们看看！",
+                "media_id": media_id,
+                "reply_back": False,
+            },
+        )
+        assert post_res.status_code == 200
+        assert post_res.json()["signal"]["media_id"] == media_id
+
+        # 行动托付在结案时也可以补挂交付凭证图 media_id
+        act = client.post(
+            "/api/v1/sessions/active/signals",
+            json={
+                "direction": "to_live",
+                "kind": "action",
+                "source_branch": "maibot",
+                "source_scope": "group:demo-group-1",
+                "content": "往终端存一桶水",
+            },
+        ).json()
+        act_id = act["signal"]["id"]
+        done_res = client.patch(
+            f"/api/v1/sessions/{checkout_id}/signals/{act_id}",
+            json={"status": "done", "reply_note": "水放好啦，截了终端图", "media_id": media_id},
+        )
+        assert done_res.status_code == 200
+        assert done_res.json()["media_id"] == media_id
+
+        ctx_view = client.get(
+            "/api/v1/views/context", params={"branch_id": "maibot", "target_visibility": "group"}
+        ).json()
+        out_sigs = ctx_view["pending_outbound_signals"]
+        assert len(out_sigs) == 2
+        assert all(s["media_id"] == media_id for s in out_sigs)
+        # idea 不应混入群聊 live_context 的「答应要办的实时事项」
+        assert "装探照灯" not in ctx_view["live_context"]
+
+        # 5. 下播签入：未结案的 idea 绝不转正为 open promise
+        clock.advance(30_000)
+        ci = client.post(
+            f"/api/v1/sessions/{checkout_id}/checkin",
+            json={"ended_at_ms": clock(), "overview": "本场试飞顺利。"},
+        )
+        assert ci.status_code == 200
+        after = client.get(
+            "/api/v1/views/context", params={"branch_id": "maibot", "target_visibility": "group"}
+        ).json()
+        assert all("装探照灯" not in p["content"] for p in after["open_promises"])
+
+        # 6. 超过 TTL 后自动失效并被清理
+        clock.advance(3_700_000)
+        assert client.get(f"/api/v1/media/{media_id}").status_code == 404
+
+
+async def test_v4_to_v5_migration_preserves_signals_and_enables_idea_media(tmp_path: Path) -> None:
+    """回归：旧版 v4 数据库无损升级至 v5，保留既有实时信令并放开 kind='idea' 与 media_id 列。"""
+    db_file = tmp_path / "legacy_v4.sqlite3"
+    conn = sqlite3.connect(str(db_file))
+    conn.executescript(
+        """
+        CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at_ms INTEGER NOT NULL);
+        INSERT INTO schema_migrations VALUES (1, 1000), (2, 1000), (3, 1000), (4, 1000);
+        CREATE TABLE checkout_sessions (
+            checkout_id TEXT PRIMARY KEY,
+            branch_id TEXT NOT NULL,
+            external_session_id TEXT NOT NULL,
+            kind TEXT NOT NULL DEFAULT 'live',
+            title TEXT NOT NULL DEFAULT '',
+            platform TEXT NOT NULL DEFAULT '',
+            room_id TEXT NOT NULL DEFAULT '',
+            segment_title TEXT NOT NULL DEFAULT '',
+            save_id TEXT,
+            visibility TEXT NOT NULL DEFAULT 'public',
+            active INTEGER NOT NULL DEFAULT 1,
+            started_at_ms INTEGER NOT NULL,
+            last_heartbeat_ms INTEGER NOT NULL,
+            ended_at_ms INTEGER,
+            live_status_json TEXT NOT NULL DEFAULT '{}'
+        );
+        INSERT INTO checkout_sessions VALUES (
+            'v4-chk-1', 'amaidesu', 'ep-4', 'live', '旧v4场', 'bilibili', '', '', NULL, 'public', 1, 1000, 2000, NULL, '{}'
+        );
+        CREATE TABLE session_signals (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            checkout_id TEXT NOT NULL REFERENCES checkout_sessions(checkout_id) ON DELETE CASCADE,
+            direction TEXT NOT NULL CHECK (direction IN ('to_live', 'from_live')),
+            kind TEXT NOT NULL CHECK (kind IN ('action', 'note', 'post')),
+            source_branch TEXT NOT NULL,
+            source_scope TEXT NOT NULL DEFAULT '',
+            target_branch TEXT NOT NULL DEFAULT '',
+            target_scope TEXT NOT NULL DEFAULT '',
+            visibility TEXT NOT NULL DEFAULT 'group',
+            requester TEXT NOT NULL DEFAULT '',
+            content TEXT NOT NULL,
+            reply_back INTEGER NOT NULL DEFAULT 1,
+            status TEXT NOT NULL DEFAULT 'pending',
+            reply_note TEXT NOT NULL DEFAULT '',
+            idempotency_key TEXT NOT NULL DEFAULT '',
+            notified_at_ms INTEGER,
+            created_at_ms INTEGER NOT NULL,
+            updated_at_ms INTEGER NOT NULL
+        );
+        INSERT INTO session_signals (
+            checkout_id, direction, kind, source_branch, content, created_at_ms, updated_at_ms
+        ) VALUES ('v4-chk-1', 'to_live', 'action', 'maibot', '旧托付事项', 1000, 1000);
+        """
+    )
+    conn.commit()
+    conn.close()
+
+    db = MaiGODatabase(db_file)
+    await db.initialize()
+
+    def _verify(c: sqlite3.Connection) -> tuple[int, str, str]:
+        ver = int(c.execute("SELECT MAX(version) FROM schema_migrations").fetchone()[0])
+        old_row = c.execute("SELECT content, media_id FROM session_signals WHERE checkout_id='v4-chk-1'").fetchone()
+        c.execute(
+            """
+            INSERT INTO session_signals (
+                checkout_id, direction, kind, source_branch, content, media_id, created_at_ms, updated_at_ms
+            ) VALUES ('v4-chk-1', 'to_live', 'idea', 'maibot', '新轻想法', '1795900000000-abcdef123456.jpg', 2000, 2000)
+            """
+        )
+        c.commit()
+        return ver, str(old_row[0]), str(old_row[1])
+
+    ver, old_content, old_media = await db.run(_verify)
+    assert ver == SCHEMA_VERSION == 5
+    assert old_content == "旧托付事项"
+    assert old_media == ""
     await db.close()

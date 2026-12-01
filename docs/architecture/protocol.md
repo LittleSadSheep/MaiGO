@@ -5,7 +5,7 @@
 ## 1. 传输约定
 
 - 基础协议：HTTP/1.1 JSON REST API（默认监听 `127.0.0.1:8768`）、同端口 Streamable HTTP MCP 入口（`/mcp`）以及 SSE 通知流（`/api/v1/stream/notifications`）。
-- 健康检查：`GET /health`（免鉴权）返回 `{"ok": true, "service": "maigo", "schema_version": 4, "synthesizer_mode": "llm|rule", "retrieval_mode": "hybrid|sparse"}`，用于探活与运行模式确认。
+- 健康检查：`GET /health`（免鉴权）返回 `{"ok": true, "service": "maigo", "schema_version": 5, "synthesizer_mode": "llm|rule", "retrieval_mode": "hybrid|sparse"}`，用于探活与运行模式确认。
 - 鉴权：当 `auth_token` 非空时，除 `/health` 与看板静态资源外的所有接口校验 `Authorization: Bearer <token>`。
 - 时间与幂等：时间字段统一为 Unix epoch 毫秒整数（`*_ms`）；事件写入支持 `idempotency_key`，服务端按 `(branch_id, idempotency_key)` 幂等去重。
 - 分支标识（`branch_id`）：各接入方使用稳定小写标识区分来源（例如 `maibot`、`amaidesu`、`bilibili_ops`、`x_ops`、`rss_collector`）。
@@ -102,10 +102,11 @@ sequenceDiagram
    更新在播状态、当前环节、当前 `save_id`、实时动态快照（`live_activity`）并批量回写本轮选用的 `consumed_seed_ids`；同时按 `last_signal_id` 游标增量返回未送达的 `pending_signals` 作为 SSE 断连兜底；`rehearsal` 彩排场次不向其他分支广播正式开播状态。
 3. 会话签入：`POST /api/v1/sessions/{checkout_id}/checkin`
    提交本场概览、档案摘要（`archive_lines`）、细粒度原件（`archive_records`）、约定更新（`promises`）、人物互动（`interactions`，支持 `kind` / `fact`）、实体社交事实（`social_facts`）及已聊话题 ID。互动与社交事实进入 L2 实体关系图谱而非 L1 原始事件，避免污染日内时间线；本场尚未完成的 `to_live` 行动托付会在签入时自动转正为待兑现约定（`open promise`）；若 `discarded=true` 或属于彩排场，仅结束会话而不污染当日时间线；正式场入库后立即执行一轮封存整理。
-4. 场次双向实时信令（`session_signals`）：
-   - `POST /api/v1/sessions/active/signals` / `POST /api/v1/sessions/{checkout_id}/signals`：常驻端向当前活跃场次投递 `to_live` 行动托付/口信（无活跃场次时可自动落为待兑现约定），或直播端投递 `from_live` 主动群发消息；写入后立即通过 SSE 广播 `session_signal`。
+4. 场次双向实时信令（`session_signals`）与临时媒体中转（`/api/v1/media`）：
+   - `POST /api/v1/media` / `GET /api/v1/media/{media_id}`：短期跨端图片中转（仅限 JPEG/PNG，单张默认上限 512KB，落盘至独立 `data/media/` 目录，不进 SQLite 主库与稳定背景，后台空闲维护按 TTL 自动过期清理）。
+   - `POST /api/v1/sessions/active/signals` / `POST /api/v1/sessions/{checkout_id}/signals`：常驻端向当前活跃场次投递 `to_live` 行动托付（`kind="action"`，无活跃场次时可自动落为待兑现约定）或轻量点子（`kind="idea"`，不占行动上限、离线不落约定、下播不转正），或直播端投递 `from_live` 主动群发/晒图（支持附带可选 `media_id`）；写入后立即通过 SSE 广播 `session_signal`。
    - `GET /api/v1/sessions/{checkout_id}/signals`：按 `direction`、`after_id`、`statuses` 增量拉取脱敏信令列表。
-   - `PATCH /api/v1/sessions/{checkout_id}/signals/{signal_id}`：推进信令状态（`delivered` / `accepted` / `done` / `deferred` / `expired`）、写入 `reply_note` 或标记 `mark_notified=true`；状态进入 `accepted` / `done` / `deferred` 时通过 SSE 广播 `signal_updated`，`done` 时顺带写入场次实时进展。
+   - `PATCH /api/v1/sessions/{checkout_id}/signals/{signal_id}`：推进信令状态（`delivered` / `accepted` / `done` / `deferred` / `expired`）、写入 `reply_note`、附带可选凭证图 `media_id` 或标记 `mark_notified=true`；状态进入 `accepted` / `done` / `deferred` 时通过 SSE 广播 `signal_updated`，`done` 时顺带写入场次实时进展。
 
 ### 3.3 MCP 工具接口（`/mcp`）
 

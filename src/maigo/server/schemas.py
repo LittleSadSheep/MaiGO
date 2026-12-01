@@ -118,13 +118,30 @@ class LiveActivityIn(BaseModel):
     updated_at_ms: Optional[int] = Field(default=None, ge=0)
 
 
+class MediaUploadIn(BaseModel):
+    """上传跨端临时中转图片请求体（Base64 编码 JPEG/PNG）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    image_base64: str = Field(..., min_length=16, max_length=6_000_000)
+
+
+class MediaUploadOut(BaseModel):
+    """临时中转图片上传响应。"""
+
+    ok: bool = True
+    media_id: str
+    mime_type: str
+    size_bytes: int
+
+
 class SessionSignalIn(BaseModel):
-    """投递一条场次级双向实时信令（常驻端托付事项或直播端主动群发）。"""
+    """投递一条场次级双向实时信令（常驻端托付/轻想法或直播端主动群发/晒图）。"""
 
     model_config = ConfigDict(extra="forbid")
 
     direction: Literal["to_live", "from_live"] = "to_live"
-    kind: Literal["action", "note", "post"] = "action"
+    kind: Literal["action", "idea", "note", "post"] = "action"
     source_branch: str = Field(..., min_length=1, max_length=64)
     source_scope: str = Field(default="", max_length=256)
     target_branch: str = Field(default="", max_length=64)
@@ -132,6 +149,7 @@ class SessionSignalIn(BaseModel):
     visibility: Literal["public", "group", "private"] = "group"
     requester: str = Field(default="", max_length=128)
     content: str = Field(..., min_length=1, max_length=1000)
+    media_id: str = Field(default="", max_length=128)
     reply_back: bool = True
     fallback_to_promise: bool = True
     idempotency_key: str = Field(default="", max_length=256)
@@ -151,6 +169,7 @@ class SessionSignalOut(BaseModel):
     visibility: str = "group"
     requester: str = ""
     content: str
+    media_id: str = ""
     reply_back: bool = True
     status: str
     reply_note: str = ""
@@ -174,12 +193,13 @@ class RelaySignalResponse(BaseModel):
 
 
 class SessionSignalPatchIn(BaseModel):
-    """更新场次实时信令状态、回执内容或外发确认标记。"""
+    """更新场次实时信令状态、回执内容与附带凭证图或外发确认标记。"""
 
     model_config = ConfigDict(extra="forbid")
 
     status: Optional[Literal["delivered", "accepted", "done", "deferred", "expired"]] = None
     reply_note: Optional[str] = Field(default=None, max_length=600)
+    media_id: Optional[str] = Field(default=None, max_length=128)
     mark_notified: bool = False
 
 

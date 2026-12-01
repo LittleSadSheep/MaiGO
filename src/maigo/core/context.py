@@ -475,9 +475,10 @@ class ViewProjector:
                     if clean_hl:
                         parts.append("刚才直播实时进展：" + "；".join(clean_hl))
                 sigs = sig_map.get(sess.checkout_id) or []
-                if sigs:
+                action_sigs = [s for s in sigs if s.kind == "action"]
+                if action_sigs:
                     sig_lines = ["【刚才答应要在直播里办的实时事项】"]
-                    for sig in sigs:
+                    for sig in action_sigs:
                         st_word = status_labels.get(sig.status, sig.status)
                         clean_c = sanitize_for_model(sig.content, known_external_ids)
                         req_part = (
@@ -504,7 +505,9 @@ class ViewProjector:
         if own_active:
             for sess in own_active:
                 open_sigs = [
-                    s for s in (sig_map.get(sess.checkout_id) or []) if s.status in ("pending", "delivered", "accepted")
+                    s
+                    for s in (sig_map.get(sess.checkout_id) or [])
+                    if s.kind == "action" and s.status in ("pending", "delivered", "accepted")
                 ]
                 if open_sigs:
                     sig_lines = ["【你刚才在群里答应、还没结案的事】"]

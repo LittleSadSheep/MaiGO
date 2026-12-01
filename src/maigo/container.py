@@ -21,7 +21,7 @@ from maigo.core.ingest import EventIngestService
 from maigo.core.sessions import SessionUseCases
 from maigo.core.digest_rules import SynthesisLLMClient
 from maigo.runtime import ClockMs, get_logger, now_ms
-from maigo.storage import MaiGODatabase
+from maigo.storage import MaiGODatabase, TempMediaStore
 from maigo.storage.repos import (
     DailyChronicleRepo,
     EmbeddingRepo,
@@ -81,6 +81,7 @@ class MaiGOContext:
     synthesizer: ChronicleSynthesizer
     bg_synthesizer: BackgroundSynthesizer
     projector: ViewProjector
+    media_store: TempMediaStore
     broker: NotificationBroker = field(default_factory=NotificationBroker)
     events_repo: ExperienceEventRepo = field(init=False)
     chronicle_repo: DailyChronicleRepo = field(init=False)
@@ -160,6 +161,12 @@ def build_context(
         clock_ms=clock_ms,
     )
     maintenance = MaintenanceService(db, config=config, clock_ms=clock_ms)
+    media_store = TempMediaStore(
+        config.media.dir,
+        max_bytes=config.media.max_bytes,
+        ttl_hours=config.media.ttl_hours,
+        clock_ms=clock_ms,
+    )
     synthesizer = ChronicleSynthesizer(
         db,
         identity=identity,
@@ -170,6 +177,7 @@ def build_context(
         llm_client=llm_client,
         retrieval=retrieval,
         maintenance=maintenance,
+        media_store=media_store,
         auto_daily_backup=config.backup.auto_daily,
         auto_index_embeddings=config.embedding.auto_index,
     )
@@ -205,5 +213,6 @@ def build_context(
         synthesizer=synthesizer,
         bg_synthesizer=bg_synthesizer,
         projector=projector,
+        media_store=media_store,
         broker=broker,
     )

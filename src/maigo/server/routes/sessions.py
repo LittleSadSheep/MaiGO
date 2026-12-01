@@ -28,6 +28,7 @@ from maigo.core.models import (
 )
 from maigo.core.sessions import (
     EVENT_PRESENCE_UPDATED,
+    InvalidMediaIdError,
     SessionNotFoundError,
     SessionSignalNotFoundError,
     SessionUseCases,
@@ -69,6 +70,7 @@ def _signal_row_to_out(sig: SessionSignalRow) -> SessionSignalOut:
         visibility=sig.visibility,
         requester=sig.requester,
         content=sig.content,
+        media_id=sig.media_id,
         reply_back=sig.reply_back,
         status=sig.status,
         reply_note=sig.reply_note,
@@ -245,6 +247,7 @@ def _signal_input_to_case(payload: SessionSignalIn, explicit_checkout_id: Option
         visibility=payload.visibility,
         requester=payload.requester,
         content=payload.content,
+        media_id=payload.media_id,
         reply_back=payload.reply_back,
         fallback_to_promise=payload.fallback_to_promise,
         idempotency_key=payload.idempotency_key,
@@ -255,7 +258,10 @@ def _signal_input_to_case(payload: SessionSignalIn, explicit_checkout_id: Option
 @router.post("/api/v1/sessions/active/signals", response_model=RelaySignalResponse)
 async def relay_signal_to_active_session(payload: SessionSignalIn, ctx: CtxDep) -> RelaySignalResponse:
     """向当前活跃的跨端场次实时投递事项（无活跃场次时可自动转记为待兑现约定）。"""
-    result = await _use_cases(ctx).relay_signal(_signal_input_to_case(payload, None))
+    try:
+        result = await _use_cases(ctx).relay_signal(_signal_input_to_case(payload, None))
+    except InvalidMediaIdError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
     return _relay_response(result)
 
 
@@ -265,11 +271,13 @@ async def create_session_signal(
     payload: SessionSignalIn,
     ctx: CtxDep,
 ) -> RelaySignalResponse:
-    """向指定签出场次投递实时信令（支持 ``to_live`` 托付与 ``from_live`` 主动发群）。"""
+    """向指定签出场次投递实时信令（支持 ``to_live`` 托付/轻想法与 ``from_live`` 主动发群/晒图）。"""
     try:
         result = await _use_cases(ctx).relay_signal(_signal_input_to_case(payload, checkout_id))
     except SessionNotFoundError:
         raise HTTPException(status_code=404, detail=f"签出场次不存在: {checkout_id}") from None
+    except InvalidMediaIdError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
     return _relay_response(result)
 
 
@@ -310,10 +318,17 @@ async def patch_session_signal(
         updated = await _use_cases(ctx).patch_signal(
             checkout_id,
             signal_id,
-            SignalPatchInput(status=payload.status, reply_note=payload.reply_note, mark_notified=payload.mark_notified),
+            SignalPatchInput(
+                status=payload.status,
+                reply_note=payload.reply_note,
+                media_id=payload.media_id,
+                mark_notified=payload.mark_notified,
+            ),
         )
     except SessionSignalNotFoundError:
         raise HTTPException(status_code=404, detail=f"场次实时信令不存在: {signal_id}") from None
+    except InvalidMediaIdError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
     return _signal_row_to_out(updated)
 
 

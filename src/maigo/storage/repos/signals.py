@@ -22,6 +22,7 @@ def _row_to_signal(row: sqlite3.Row) -> SessionSignalRow:
         visibility=str(row["visibility"]),
         requester=str(row["requester"]),
         content=str(row["content"]),
+        media_id=str(row["media_id"]) if "media_id" in row.keys() and row["media_id"] is not None else "",
         reply_back=bool(row["reply_back"]),
         status=str(row["status"]),
         reply_note=str(row["reply_note"]),
@@ -56,6 +57,7 @@ class SessionSignalRepo:
         target_scope: str = "",
         visibility: str = "group",
         requester: str = "",
+        media_id: str = "",
         reply_back: bool = True,
         idempotency_key: str = "",
     ) -> Tuple[SessionSignalRow, bool]:
@@ -79,10 +81,10 @@ class SessionSignalRepo:
             """
             INSERT INTO session_signals (
                 checkout_id, direction, kind, source_branch, source_scope,
-                target_branch, target_scope, visibility, requester, content,
+                target_branch, target_scope, visibility, requester, content, media_id,
                 reply_back, status, reply_note, idempotency_key, notified_at_ms,
                 created_at_ms, updated_at_ms
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', '', ?, NULL, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', '', ?, NULL, ?, ?)
             """,
             (
                 checkout_id,
@@ -95,6 +97,7 @@ class SessionSignalRepo:
                 visibility,
                 requester.strip(),
                 content.strip(),
+                media_id.strip(),
                 1 if reply_back else 0,
                 clean_idem,
                 now,
@@ -184,23 +187,25 @@ class SessionSignalRepo:
         *,
         status: Optional[str] = None,
         reply_note: Optional[str] = None,
+        media_id: Optional[str] = None,
         mark_notified: bool = False,
     ) -> Optional[SessionSignalRow]:
-        """推进信令状态、记录回执说明或标记常驻端已完成外发通知。"""
+        """推进信令状态、记录回执说明与附带凭证图或标记常驻端已完成外发通知。"""
         existing = self.get_signal(conn, signal_id)
         if existing is None:
             return None
         now = int(self._clock_ms())
         new_status = status if status is not None else existing.status
         new_note = reply_note.strip() if reply_note is not None else existing.reply_note
+        new_media = media_id.strip() if media_id is not None else existing.media_id
         new_notified = now if mark_notified else existing.notified_at_ms
         conn.execute(
             """
             UPDATE session_signals
-            SET status = ?, reply_note = ?, notified_at_ms = ?, updated_at_ms = ?
+            SET status = ?, reply_note = ?, media_id = ?, notified_at_ms = ?, updated_at_ms = ?
             WHERE id = ?
             """,
-            (new_status, new_note, new_notified, now, int(signal_id)),
+            (new_status, new_note, new_media, new_notified, now, int(signal_id)),
         )
         return self.get_signal(conn, signal_id)
 
@@ -211,6 +216,18 @@ class SessionSignalRepo:
             SELECT COUNT(*) FROM session_signals
             WHERE checkout_id = ? AND direction = 'to_live' AND kind = 'action'
               AND status IN ('pending', 'delivered', 'accepted')
+            """,
+            (checkout_id,),
+        ).fetchone()
+        return int(row[0]) if row is not None else 0
+
+    def count_pending_ideas(self, conn: sqlite3.Connection, *, checkout_id: str) -> int:
+        """统计指定活跃场次下尚未送达的 ``to_live`` 轻量想法数（避免群里短时间堆积刷屏）。"""
+        row = conn.execute(
+            """
+            SELECT COUNT(*) FROM session_signals
+            WHERE checkout_id = ? AND direction = 'to_live' AND kind = 'idea'
+              AND status = 'pending'
             """,
             (checkout_id,),
         ).fetchone()

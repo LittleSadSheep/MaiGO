@@ -55,6 +55,16 @@ class BackupConfig(BaseModel):
     auto_daily: bool = Field(default=True, description="跨作息日切分时是否自动执行一次 VACUUM INTO 热备份")
 
 
+class MediaConfig(BaseModel):
+    """跨端临时图片中转存储配置（不进 SQLite 主库，按 TTL 自动回收）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    dir: str = Field(default="data/media", description="短期跨端中转图片存放目录")
+    max_bytes: int = Field(default=524_288, ge=1024, le=4_194_304, description="单张中转图片最大字节数（默认 512KB）")
+    ttl_hours: int = Field(default=24, ge=1, le=168, description="临时图片保留小时数，超期自动清理")
+
+
 class MaiGOConfig(BaseModel):
     """MaiGO 服务根配置。"""
 
@@ -72,6 +82,7 @@ class MaiGOConfig(BaseModel):
     synthesizer: SynthesizerConfig = Field(default_factory=SynthesizerConfig, description="整理引擎配置")
     embedding: EmbeddingConfig = Field(default_factory=EmbeddingConfig, description="语义向量检索配置")
     backup: BackupConfig = Field(default_factory=BackupConfig, description="在线热备份配置")
+    media: MediaConfig = Field(default_factory=MediaConfig, description="跨端临时图片中转配置")
 
 
 def _resolve_relative_path(raw_path: str, *, base_dir: Path) -> str:
@@ -108,11 +119,13 @@ def load_config(
     )
     resolved_dist = _resolve_relative_path(cfg.dashboard_dist_dir, base_dir=base_dir)
     resolved_backup_dir = _resolve_relative_path(cfg.backup.dir, base_dir=base_dir)
+    resolved_media_dir = _resolve_relative_path(cfg.media.dir, base_dir=base_dir)
     return cfg.model_copy(
         update={
             "db_path": resolved_db,
             "dashboard_dist_dir": resolved_dist,
             "backup": cfg.backup.model_copy(update={"dir": resolved_backup_dir}),
+            "media": cfg.media.model_copy(update={"dir": resolved_media_dir}),
         }
     )
 
@@ -207,3 +220,13 @@ def _apply_env_overrides(raw: dict[str, Any], env_map: Mapping[str, str]) -> Non
     )
     if backup:
         raw["backup"] = backup
+
+    media = dict(raw.get("media") or {})
+    _apply_section_env(
+        media,
+        env_map,
+        str_keys={"MAIGO_MEDIA_DIR": "dir"},
+        int_keys={"MAIGO_MEDIA_MAX_BYTES": "max_bytes", "MAIGO_MEDIA_TTL_HOURS": "ttl_hours"},
+    )
+    if media:
+        raw["media"] = media

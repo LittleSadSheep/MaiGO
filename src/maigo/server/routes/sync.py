@@ -200,6 +200,7 @@ async def get_context_view(
                 visibility=sig.visibility,
                 requester=sanitize_for_model(sig.requester),
                 content=sanitize_for_model(sig.content),
+                media_id=sig.media_id,
                 reply_back=sig.reply_back,
                 status=sig.status,
                 reply_note=sanitize_for_model(sig.reply_note),

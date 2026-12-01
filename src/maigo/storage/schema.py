@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-SCHEMA_VERSION: int = 4
+SCHEMA_VERSION: int = 5
 
 EXPECTED_TABLES: tuple[str, ...] = (
     "schema_migrations",
@@ -299,12 +299,12 @@ CREATE TABLE IF NOT EXISTS checkout_sessions (
 
 CREATE INDEX IF NOT EXISTS idx_checkout_active ON checkout_sessions (active, last_heartbeat_ms DESC);
 
--- 场次级双向实时信令表：承载常驻社交端与进行中直播/游戏场次之间的秒级事项托付、进度回执与主动发声
+-- 场次级双向实时信令表：承载常驻社交端与进行中直播/游戏场次之间的秒级事项托付、轻想法、进度回执与主动发声（含可选中转图片引用）
 CREATE TABLE IF NOT EXISTS session_signals (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     checkout_id TEXT NOT NULL REFERENCES checkout_sessions(checkout_id) ON DELETE CASCADE,
     direction TEXT NOT NULL CHECK (direction IN ('to_live', 'from_live')),
-    kind TEXT NOT NULL CHECK (kind IN ('action', 'note', 'post')),
+    kind TEXT NOT NULL CHECK (kind IN ('action', 'idea', 'note', 'post')),
     source_branch TEXT NOT NULL,
     source_scope TEXT NOT NULL DEFAULT '',
     target_branch TEXT NOT NULL DEFAULT '',
@@ -312,6 +312,7 @@ CREATE TABLE IF NOT EXISTS session_signals (
     visibility TEXT NOT NULL DEFAULT 'group' CHECK (visibility IN ('public', 'group', 'private')),
     requester TEXT NOT NULL DEFAULT '',
     content TEXT NOT NULL,
+    media_id TEXT NOT NULL DEFAULT '',
     reply_back INTEGER NOT NULL DEFAULT 1,
     status TEXT NOT NULL DEFAULT 'pending' CHECK (
         status IN ('pending', 'delivered', 'accepted', 'done', 'deferred', 'expired')

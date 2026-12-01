@@ -33,7 +33,7 @@ from maigo.core.models import (
 )
 from maigo.core.privacy import normalize_visibility, sanitize_for_model
 from maigo.runtime import ClockMs
-from maigo.storage import ActorRef, MaiGODatabase
+from maigo.storage import ActorRef, MaiGODatabase, is_valid_media_id
 from maigo.storage.repos import (
     EpisodeRepo,
     ExperienceEventRepo,
@@ -52,6 +52,7 @@ EVENT_BRIEF_UPDATED = "brief_updated"
 
 # 温和队列上限：同一活跃场次下未结案行动托付达到上限时提示稍后再递，避免把直播侧队列刷满
 _MAX_ACTIVE_ACTION_SIGNALS = 5
+_MAX_PENDING_IDEA_SIGNALS = 5
 
 # 通知回调：向 SSE 广播中心投递事件名与数据帧（容器装配时注入，非阻塞同步调用）
 Notifier = Callable[[str, Dict[str, Any]], None]
@@ -63,6 +64,10 @@ class SessionNotFoundError(Exception):
 
 class SessionSignalNotFoundError(Exception):
     """指定的场次实时信令不存在（或不属于该场次）时由用例层抛出，由路由层映射为 404。"""
+
+
+class InvalidMediaIdError(ValueError):
+    """传入的临时中转媒体编号格式非法时抛出，由路由层映射为 400。"""
 
 
 
@@ -324,7 +329,7 @@ class SessionUseCases:
                     None,
                 )
 
-            # 温和队列上限：未结案行动托付达到上限时提示稍后再递
+            # 温和队列上限：行动托付与轻想法分别限流，互不挤占；idea 离线不落约定、下播也不转正
             if payload.direction == "to_live" and payload.kind == "action":
                 active_cnt = self._signals_repo.count_active_actions(conn, checkout_id=target_sess.checkout_id)
                 if active_cnt >= _MAX_ACTIVE_ACTION_SIGNALS:
@@ -339,9 +344,29 @@ class SessionUseCases:
                         ),
                         None,
                     )
+            elif payload.direction == "to_live" and payload.kind == "idea":
+                idea_cnt = self._signals_repo.count_pending_ideas(conn, checkout_id=target_sess.checkout_id)
+                if idea_cnt >= _MAX_PENDING_IDEA_SIGNALS:
+                    return (
+                        SignalRelayResult(
+                            ok=False,
+                            live=True,
+                            queued=False,
+                            reason="idea_queue_full",
+                            checkout_id=target_sess.checkout_id,
+                            message="直播那边刚收到不少群友点子还没看过来，稍后再递新想法。",
+                        ),
+                        None,
+                    )
+
+            clean_media = payload.media_id.strip()
+            if clean_media and not is_valid_media_id(clean_media):
+                raise InvalidMediaIdError("非法的 media_id 格式")
 
             # 隐私隔离：私聊发往公开直播时剥离具体发起人称呼，避免在公开直播间暴露私聊身份
             stored_requester = "" if (vis == "private" and target_sess.visibility == "public") else clean_requester
+            # 轻量想法（idea）不触发完成后强制回执，仅作直播侧参考灵感
+            effective_reply_back = False if payload.kind == "idea" else payload.reply_back
             sig_row, created = self._signals_repo.create_signal(
                 conn,
                 checkout_id=target_sess.checkout_id,
@@ -354,7 +379,8 @@ class SessionUseCases:
                 visibility=vis,
                 requester=stored_requester,
                 content=clean_content,
-                reply_back=payload.reply_back,
+                media_id=clean_media,
+                reply_back=effective_reply_back,
                 idempotency_key=payload.idempotency_key,
             )
             sig_out = self._sanitized_signal_row(sig_row, known_ext_ids)
@@ -432,11 +458,18 @@ class SessionUseCases:
                 if payload.reply_note is not None
                 else None
             )
+            clean_media: Optional[str] = None
+            if payload.media_id is not None:
+                candidate = payload.media_id.strip()
+                if candidate and not is_valid_media_id(candidate):
+                    raise InvalidMediaIdError("非法的 media_id 格式")
+                clean_media = candidate
             updated = self._signals_repo.update_signal(
                 conn,
                 signal_id,
                 status=payload.status,
                 reply_note=clean_note,
+                media_id=clean_media,
                 mark_notified=payload.mark_notified,
             )
             assert updated is not None

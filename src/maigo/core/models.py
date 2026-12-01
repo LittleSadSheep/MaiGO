@@ -222,6 +222,7 @@ class SessionSignalRow:
     notified_at_ms: Optional[int]
     created_at_ms: int
     updated_at_ms: int
+    media_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -508,6 +509,7 @@ class SignalRelayInput:
     visibility: str = "group"
     requester: str = ""
     content: str = ""
+    media_id: str = ""
     reply_back: bool = True
     fallback_to_promise: bool = True
     idempotency_key: str = ""
@@ -520,6 +522,7 @@ class SignalPatchInput:
 
     status: Optional[str] = None
     reply_note: Optional[str] = None
+    media_id: Optional[str] = None
     mark_notified: bool = False
 
 

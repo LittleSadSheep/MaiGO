@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 import re
-from typing import Sequence, Tuple
+from typing import List, Sequence, Tuple
 
 VALID_VISIBILITIES: Tuple[str, ...] = ("public", "group", "private")
 
@@ -98,6 +98,11 @@ _BRANCH_LABELS = {
     "rss_collector": "订阅浏览",
     "daily_feeder": "日常浏览",
 }
+
+
+def known_branch_labels() -> List[Tuple[str, str]]:
+    """按映射表定义顺序返回各接入端标识与中文名的全部条目，供看板接口透出。"""
+    return list(_BRANCH_LABELS.items())
 
 
 def branch_label(branch_id: str) -> str:

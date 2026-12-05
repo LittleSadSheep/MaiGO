@@ -253,6 +253,40 @@ class ExperienceEventRepo:
         ).fetchall()
         return [_row_to_event(row) for row in rows]
 
+    def count_range(
+        self,
+        conn: sqlite3.Connection,
+        *,
+        start_ms: int,
+        end_ms: int,
+    ) -> int:
+        """统计时间区间 ``[start_ms, end_ms)`` 内的原始事件总数，供前端展示被截断时的全量条数。"""
+        row = conn.execute(
+            "SELECT COUNT(*) AS cnt FROM experience_events WHERE occurred_at_ms >= ? AND occurred_at_ms < ?",
+            (int(start_ms), int(end_ms)),
+        ).fetchone()
+        return int(row["cnt"]) if row is not None else 0
+
+    def list_range_recent(
+        self,
+        conn: sqlite3.Connection,
+        *,
+        start_ms: int,
+        end_ms: int,
+        limit: int = 50,
+    ) -> List[ExperienceEventRow]:
+        """按时间倒序读取时间区间 ``[start_ms, end_ms)`` 内最新的事件批，方向与 ``list_recent`` 一致。"""
+        rows = conn.execute(
+            """
+            SELECT * FROM experience_events
+            WHERE occurred_at_ms >= ? AND occurred_at_ms < ?
+            ORDER BY occurred_at_ms DESC, id DESC
+            LIMIT ?
+            """,
+            (int(start_ms), int(end_ms), max(1, int(limit))),
+        ).fetchall()
+        return [_row_to_event(row) for row in rows]
+
     def search(
         self,
         conn: sqlite3.Connection,

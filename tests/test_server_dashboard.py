@@ -10,6 +10,7 @@ from typing import Dict, List, Optional, Sequence
 import httpx
 
 from maigo.config import BackupConfig, EmbeddingConfig, MaiGOConfig, SynthesizerConfig
+from maigo.core.digest_rules import compute_day_and_slot, compute_day_window_ms
 from maigo.server import create_app
 from maigo.storage.schema import SCHEMA_VERSION
 
@@ -294,3 +295,190 @@ async def test_v2_hybrid_recall_via_api_with_injected_embedding_client(tmp_path:
             assert recall.status_code == 200
             text = recall.json()["text"]
             assert "绿茵场转播" in text
+
+
+def _timeline_day_events_payload() -> list:
+    """构造跨 04:00 作息日边界的事件批（全部使用虚构占位标识）。"""
+    return [
+        {
+            "idempotency_key": "day-old",
+            "branch_id": "maibot",
+            "occurred_at_ms": _ms(2026, 11, 23, 21, 0),
+            "kind": "browsed",
+            "actor_role": "self",
+            "visibility": "public",
+            "summary": "前天晚间的浏览见闻占位记录",
+        },
+        {
+            "idempotency_key": "day-before-edge",
+            "branch_id": "maibot",
+            "occurred_at_ms": _ms(2026, 11, 25, 3, 59),
+            "kind": "browsed",
+            "actor_role": "self",
+            "visibility": "public",
+            "summary": "04:00 切日前一分钟的占位记录",
+        },
+        {
+            "idempotency_key": "day-on-edge",
+            "branch_id": "amaidesu",
+            "occurred_at_ms": _ms(2026, 11, 25, 4, 0),
+            "kind": "browsed",
+            "actor_role": "self",
+            "visibility": "public",
+            "summary": "04:00 切日整点的占位记录",
+        },
+        {
+            "idempotency_key": "day-morning",
+            "branch_id": "amaidesu",
+            "occurred_at_ms": _ms(2026, 11, 25, 8, 30),
+            "kind": "browsed",
+            "actor_role": "self",
+            "visibility": "public",
+            "summary": "当天上午的占位记录",
+        },
+    ]
+
+
+async def test_timeline_events_for_day_window_total_and_branch_labels(tmp_path: Path) -> None:
+    # 注入的时钟固定在 2026-11-25 10:00（UTC+8），作息日为 2026-11-25（默认 04:00 切日）
+    clock = MutableClock(_ms(2026, 11, 25, 10, 0))
+    cfg = MaiGOConfig(
+        db_path=str(tmp_path / "timeline_day_api.sqlite3"),
+        auth_token="day-token",
+        synthesizer=SynthesizerConfig(auto_background=False),
+        backup=BackupConfig(dir=str(tmp_path / "backups"), keep_days=3, auto_daily=False),
+    )
+    app = create_app(cfg, clock_ms=clock)
+    headers: Dict[str, str] = {"Authorization": "Bearer day-token"}
+
+    async with app.router.lifespan_context(app):
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+            # 录入跨 04:00 边界的事件，并通过签出让两个接入端出现在 branches 里
+            ev_resp = await client.post(
+                "/api/v1/events",
+                headers=headers,
+                json={"events": _timeline_day_events_payload()},
+            )
+            assert ev_resp.status_code == 200
+            checkout = await client.post(
+                "/api/v1/sessions/checkout",
+                headers=headers,
+                json={
+                    "branch_id": "amaidesu",
+                    "external_session_id": "placeholder-session-a",
+                },
+            )
+            assert checkout.status_code == 200
+
+            # 1. 切日边界：11-25 的 03:59 属前一个作息日 2026-11-24，04:00 属新作息日 2026-11-25
+            prev_day, _ = compute_day_and_slot(_ms(2026, 11, 25, 3, 59))
+            next_day, _ = compute_day_and_slot(_ms(2026, 11, 25, 4, 0))
+            assert prev_day == "2026-11-24"
+            assert next_day == "2026-11-25"
+
+            # 2. events_for_day=true 且传过去的 day_key：只返回该作息日窗口内的事件
+            old = await client.get(
+                "/api/v1/dashboard/timeline",
+                headers=headers,
+                params={"day_key": "2026-11-23", "events_for_day": True},
+            )
+            assert old.status_code == 200
+            odata = old.json()
+            old_start, old_end = compute_day_window_ms("2026-11-23")
+            assert odata["day_key"] == "2026-11-23"
+            assert odata["day_window"] == {"start_ms": old_start, "end_ms": old_end}
+            # 2026-11-23 的窗口是 11-23 04:00 到 11-24 04:00，只含前天那条
+            assert [ev["idempotency_key"] for ev in odata["events"]] == ["day-old"]
+            assert odata["events_total"] == 1
+
+            # 2b. 11-25 的 03:59 属前一个作息日 2026-11-24，按 day_key 查该天只取到它
+            edge = await client.get(
+                "/api/v1/dashboard/timeline",
+                headers=headers,
+                params={"day_key": "2026-11-24", "events_for_day": True},
+            )
+            assert edge.status_code == 200
+            edata = edge.json()
+            edge_start, edge_end = compute_day_window_ms("2026-11-24")
+            assert edata["day_window"] == {"start_ms": edge_start, "end_ms": edge_end}
+            assert [ev["idempotency_key"] for ev in edata["events"]] == ["day-before-edge"]
+            assert edata["events_total"] == 1
+
+            # 3. 当前作息日：窗口含 04:00 与 08:30 两条，不含 03:59 与前天那条
+            cur = await client.get(
+                "/api/v1/dashboard/timeline",
+                headers=headers,
+                params={"events_for_day": True},
+            )
+            assert cur.status_code == 200
+            cdata = cur.json()
+            cur_start, cur_end = compute_day_window_ms("2026-11-25")
+            assert cdata["day_window"] == {"start_ms": cur_start, "end_ms": cur_end}
+            assert [ev["idempotency_key"] for ev in cdata["events"]] == ["day-morning", "day-on-edge"]
+            assert cdata["events_total"] == 2
+            # 事件按发生时间从新到旧排列
+            assert cdata["events"][0]["occurred_at_ms"] > cdata["events"][1]["occurred_at_ms"]
+
+            # 4. 超过 limit_events 时 events 截断为上限，events_total 仍为全量
+            trunc = await client.get(
+                "/api/v1/dashboard/timeline",
+                headers=headers,
+                params={"events_for_day": True, "limit_events": 1},
+            )
+            assert trunc.status_code == 200
+            tdata = trunc.json()
+            assert len(tdata["events"]) == 1
+            assert tdata["events"][0]["idempotency_key"] == "day-morning"
+            assert tdata["events_total"] == 2
+
+            # 5. 不传 events_for_day：行为与改动前一致（全局最近事件），events_total 为 null
+            plain = await client.get("/api/v1/dashboard/timeline", headers=headers)
+            assert plain.status_code == 200
+            pdata = plain.json()
+            assert pdata["events_total"] is None
+            assert len(pdata["events"]) == 4
+            assert any(ev["idempotency_key"] == "day-before-edge" for ev in pdata["events"])
+            # day_window 不论真假都返回
+            assert pdata["day_window"] == {"start_ms": cur_start, "end_ms": cur_end}
+
+            # 6. timeline 的 branches 每项带中文名 label
+            assert any(
+                b["branch_id"] == "amaidesu" and b["label"] == "直播间" for b in cdata["branches"]
+            )
+
+            # 7. branches 接口：label 正确，known_branches 内容与映射表定义顺序一致
+            br = await client.get("/api/v1/dashboard/branches", headers=headers)
+            assert br.status_code == 200
+            bdata = br.json()
+            assert any(
+                b["branch_id"] == "amaidesu" and b["label"] == "直播间" for b in bdata["branches"]
+            )
+            known = bdata["known_branches"]
+            assert known[0] == {"branch_id": "maibot", "label": "QQ群"}
+            assert [item["branch_id"] for item in known] == [
+                "maibot",
+                "amaidesu",
+                "bilibili_ops",
+                "x_ops",
+                "mc_runner",
+                "rss_collector",
+                "daily_feeder",
+            ]
+            assert [item["label"] for item in known] == [
+                "QQ群",
+                "直播间",
+                "B站",
+                "X",
+                "Minecraft",
+                "订阅浏览",
+                "日常浏览",
+            ]
+
+            # 8. 非法的 day_key 直接返回 400，不静默回落到当前作息日
+            bad = await client.get(
+                "/api/v1/dashboard/timeline",
+                headers=headers,
+                params={"day_key": "not-a-date", "events_for_day": True},
+            )
+            assert bad.status_code == 400

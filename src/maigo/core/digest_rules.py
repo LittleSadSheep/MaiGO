@@ -376,6 +376,29 @@ def compute_day_and_slot(
     return day_key, slot_key
 
 
+def compute_day_window_ms(
+    day_key: str,
+    *,
+    day_rollover_hour: int = 4,
+    timezone_offset_hours: int = 8,
+) -> Tuple[int, int]:
+    """计算某个作息日的起止毫秒时间窗口 ``[start_ms, end_ms)``。
+
+    触发条件：看板时间线与日内整理需要按作息日圈定事件范围时调用；
+    处理顺序：与 ``compute_day_and_slot`` 共用同一套"本地时区 + 作息切日小时"的口径，
+    窗口起点即该 ``day_key`` 当地日期在切日小时整点的时刻，终点为起点加 24 小时。
+    时区偏移为固定值（无夏令时），加 24 小时即可保证与逐条事件划分口径严格一致，
+    避免两处各自推算日期导致漂移。
+    """
+    clean = (day_key or "").strip()
+    tz = timezone(timedelta(hours=timezone_offset_hours))
+    start_dt = datetime.strptime(clean, "%Y-%m-%d").replace(
+        hour=day_rollover_hour, minute=0, second=0, microsecond=0, tzinfo=tz
+    )
+    end_dt = start_dt + timedelta(hours=24)
+    return int(start_dt.timestamp() * 1000), int(end_dt.timestamp() * 1000)
+
+
 def slot_rank(slot_key: str) -> int:
     """返回作息时段顺序权重。"""
     try:

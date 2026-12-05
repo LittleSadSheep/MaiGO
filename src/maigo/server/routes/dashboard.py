@@ -11,8 +11,9 @@ from typing import Any, Dict, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from maigo.core.context import parse_active_actors
-from maigo.core.digest_rules import SLOT_LABELS, compute_day_and_slot
-from maigo.core.privacy import normalize_visibility
+from maigo.core.digest_rules import SLOT_LABELS, compute_day_and_slot, compute_day_window_ms
+from maigo.core.privacy import branch_label, known_branch_labels, normalize_visibility
+from maigo.runtime import get_logger
 from maigo.server.auth import CtxDep, require_auth
 from maigo.server.schemas import (
     AnchorCreateIn,
@@ -35,6 +36,8 @@ from maigo.storage import NewExperienceEvent
 
 router = APIRouter(prefix="/api/v1/dashboard", dependencies=[Depends(require_auth)])
 
+logger = get_logger("server.routes.dashboard")
+
 _QUICK_NOTE_KIND_MAP = {
     "browsed": "browsed",
     "note": "browsed",
@@ -48,6 +51,7 @@ async def get_timeline(
     ctx: CtxDep,
     day_key: Optional[str] = Query(default=None),
     limit_events: int = Query(default=60, ge=1, le=300),
+    events_for_day: bool = Query(default=False),
 ) -> Dict[str, Any]:
     """获取指定作息日的日内时间线各时段纪要、近期持续主线、在线场次与底层原始事件流。"""
     now = int(ctx.clock_ms())
@@ -58,10 +62,38 @@ async def get_timeline(
     )
     target_day = (day_key or "").strip() or current_day
 
+    # 作息日时间窗口与 compute_day_and_slot 共用同一套口径，避免两处日期逻辑漂移
+    try:
+        window_start_ms, window_end_ms = compute_day_window_ms(
+            target_day,
+            day_rollover_hour=ctx.config.day_rollover_hour,
+            timezone_offset_hours=ctx.config.timezone_offset_hours,
+        )
+    except ValueError as exc:
+        # 用户传入的 day_key 不是 YYYY-MM-DD 格式时直接拒绝，并记录带上下文的日志
+        logger.warning(f"看板时间线收到非法 day_key 参数: day_key={target_day!r} 错误={exc}")
+        raise HTTPException(status_code=400, detail=f"day_key 需为 YYYY-MM-DD 格式: {target_day}") from exc
+
     def _op(conn: sqlite3.Connection) -> Dict[str, Any]:
         slots = ctx.chronicle_repo.list_by_day(conn, day_key=target_day)
         arcs = ctx.arcs_repo.list_arcs(conn, statuses=("active", "paused"), limit=20)
-        events = ctx.events_repo.list_recent(conn, limit=limit_events)
+        if events_for_day:
+            # 按目标作息日窗口取最新事件（从新到旧），供前端铺开某一天完整时间线
+            events = ctx.events_repo.list_range_recent(
+                conn,
+                start_ms=window_start_ms,
+                end_ms=window_end_ms,
+                limit=limit_events,
+            )
+            events_total: Optional[int] = ctx.events_repo.count_range(
+                conn,
+                start_ms=window_start_ms,
+                end_ms=window_end_ms,
+            )
+        else:
+            # 保持既有行为：返回全局最近 limit_events 条，条数统计不适用故置空
+            events = ctx.events_repo.list_recent(conn, limit=limit_events)
+            events_total = None
         active = ctx.sessions_repo.list_active_checkouts(conn)
         branches = ctx.sessions_repo.list_branches(conn)
         days = ctx.chronicle_repo.list_recent_days(conn, limit_days=14)
@@ -69,6 +101,8 @@ async def get_timeline(
             "day_key": target_day,
             "current_day": current_day,
             "current_slot": current_slot,
+            "day_window": {"start_ms": window_start_ms, "end_ms": window_end_ms},
+            "events_total": events_total,
             "available_days": days if target_day in days else [target_day, *days],
             "slots": [
                 {
@@ -80,7 +114,14 @@ async def get_timeline(
             "arcs": [asdict(a) for a in arcs],
             "events": [asdict(ev) for ev in events],
             "active_sessions": [asdict(s) for s in active],
-            "branches": [asdict(b) for b in branches],
+            "branches": [
+                {
+                    **asdict(b),
+                    # 附带各接入端中文名，前端无需复制后端隐私模块里的映射表
+                    "label": branch_label(b.branch_id),
+                }
+                for b in branches
+            ],
         }
 
     return await ctx.db.run(_op)
@@ -542,8 +583,19 @@ async def list_branches(ctx: CtxDep) -> Dict[str, Any]:
 
     def _op(conn: sqlite3.Connection) -> Dict[str, Any]:
         return {
-            "branches": [asdict(b) for b in ctx.sessions_repo.list_branches(conn)],
+            "branches": [
+                {
+                    **asdict(b),
+                    # 附带各接入端中文名，取值口径与 timeline 接口一致
+                    "label": branch_label(b.branch_id),
+                }
+                for b in ctx.sessions_repo.list_branches(conn)
+            ],
             "recent_sessions": [asdict(s) for s in ctx.sessions_repo.list_recent_checkouts(conn, limit=10)],
+            # 透出后端维护的接入端中文名映射表全量条目，按定义顺序返回
+            "known_branches": [
+                {"branch_id": branch_id, "label": label} for branch_id, label in known_branch_labels()
+            ],
         }
 
     return await ctx.db.run(_op)

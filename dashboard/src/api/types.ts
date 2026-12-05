@@ -344,13 +344,48 @@ export interface TimelineResponse {
   events_total: number | null;
 }
 
-/** GET /dashboard/status 响应（maintenance.doctor_report，看板用到的字段）。 */
+/** 运行状况里各层记录的条数（对应 maintenance.doctor_report 的 db.counts）。 */
+export interface StatusDbCounts {
+  events: number;
+  unsynthesized_events: number;
+  chronicles: number;
+  arcs: number;
+  anchors: number;
+  topics: number;
+  persons: number;
+  episodes: number;
+  episode_records: number;
+  knowledge_entities: number;
+  knowledge_relations: number;
+  embeddings: number;
+}
+
+/** 运行状况里最近入库的场次摘要（对应 maintenance.doctor_report 的 db.recent_episodes）。 */
+export interface StatusRecentEpisode {
+  id: number;
+  branch_id: string;
+  external_episode_id: string;
+  kind: string;
+  title: string;
+  started_at_ms: number;
+  ended_at_ms: number | null;
+  record_count: number;
+}
+
+/** GET /dashboard/status 响应（对应 maintenance.doctor_report，看板用到的字段）。 */
 export interface SystemStatusResponse {
   ok: boolean;
+  service: string;
   synthesizer_mode: string;
   retrieval_mode: string;
   backup_count: number;
-  db?: { schema_version?: number };
+  dashboard_ready: boolean;
+  db?: {
+    schema_version?: number;
+    counts?: StatusDbCounts;
+    record_type_counts?: Record<string, number>;
+    recent_episodes?: StatusRecentEpisode[];
+  };
 }
 
 /** POST /dashboard/backup 响应。 */
@@ -445,8 +480,8 @@ export interface ForgetResponse {
   [key: string]: unknown;
 }
 
-/** GET /dashboard/branches 响应。
- * `label` 与 `known_branches` 是后端正在新增的字段（后端子代理同步实现）。
+/** GET /dashboard/branches 响应。`label` 是接入端中文名（后端给不出中文名时原样是分支标识）；
+ * `recent_sessions` 是最近的签出场次（含已结束的），直播与游戏场次都在内。
  */
 export interface BranchesResponse {
   branches: Array<BranchPresence & { label: string }>;

@@ -192,6 +192,34 @@ export function actorRoleLabel(role: string): string {
   return ACTOR_ROLE_LABELS[role] ?? role;
 }
 
+// ---- 人物账号的绑定方式（平台账号记录里的 bind_source） ----
+
+const BIND_SOURCE_LABELS: Record<string, string> = {
+  manual: "手动登记",
+  token: "自助口令",
+  candidate_approved: "待审候选确认",
+};
+
+export function bindSourceLabel(source: string): string {
+  return BIND_SOURCE_LABELS[source] ?? source;
+}
+
+// ---- 原件书库的记录种类（episode_records 的 record_type，取值见 schemas.EpisodeRecordIn） ----
+
+const RECORD_TYPE_LABELS: Record<string, string> = {
+  game_event: "游戏记录",
+  speech: "原话",
+  timeline_chunk: "分段实录",
+  archive_line: "场次档案",
+  work_doc: "存档笔记",
+  creature: "生物名册",
+  interaction_fact: "互动事实",
+};
+
+export function recordTypeLabel(recordType: string): string {
+  return RECORD_TYPE_LABELS[recordType] ?? recordType;
+}
+
 // ---- 事件种类（experience_events.kind，取值见 schemas.EventIn） ----
 
 const EVENT_KIND_LABELS: Record<string, string> = {

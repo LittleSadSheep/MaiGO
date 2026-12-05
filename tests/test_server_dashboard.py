@@ -475,6 +475,29 @@ async def test_timeline_events_for_day_window_total_and_branch_labels(tmp_path: 
                 "日常浏览",
             ]
 
+            # 7b. 已结束的游戏场次也在近期场次里（看板的各端时间图要画它），与直播场次并列
+            rehearsal = await client.post(
+                "/api/v1/sessions/checkout",
+                headers=headers,
+                json={
+                    "branch_id": "mc_runner",
+                    "external_session_id": "placeholder-game-a",
+                    "kind": "rehearsal",
+                },
+            )
+            assert rehearsal.status_code == 200
+            checkin = await client.post(
+                f"/api/v1/sessions/{rehearsal.json()['checkout_id']}/checkin",
+                headers=headers,
+                json={"ended_at_ms": _ms(2026, 11, 25, 9, 30), "overview": "placeholder overview"},
+            )
+            assert checkin.status_code == 200
+            br2 = await client.get("/api/v1/dashboard/branches", headers=headers)
+            assert br2.status_code == 200
+            recent_pairs = {(s["branch_id"], s["kind"]) for s in br2.json()["recent_sessions"]}
+            assert ("amaidesu", "live") in recent_pairs
+            assert ("mc_runner", "rehearsal") in recent_pairs
+
             # 8. 非法的 day_key 直接返回 400，不静默回落到当前作息日
             bad = await client.get(
                 "/api/v1/dashboard/timeline",

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence
 
 from maigo.core.models import BranchPresenceRow, CheckoutSessionRow, SaveStateRow
 from maigo.runtime import ClockMs, now_ms
@@ -206,16 +206,31 @@ class SessionRepo:
         ).fetchall()
         return [_row_to_checkout(row) for row in rows]
 
-    def list_recent_checkouts(self, conn: sqlite3.Connection, *, limit: int = 10) -> List[CheckoutSessionRow]:
-        """列出最近的正式签出场次（含已下播）。"""
+    def list_recent_checkouts(
+        self,
+        conn: sqlite3.Connection,
+        *,
+        limit: int = 10,
+        kinds: Sequence[str] = ("live",),
+    ) -> List[CheckoutSessionRow]:
+        """列出最近的签出场次（含已结束的）。
+
+        ``kinds`` 限定场次种类，缺省只取正式直播：面向模型的“刚下播”提示只能把直播说成直播，
+        所以不传时行为不变；看板要连游戏场次一起列时传 ``("live", "rehearsal")``。
+        """
+        wanted = tuple(sorted({str(kind).strip() for kind in kinds if str(kind).strip()}))
+        if not wanted:
+            return []
+        # 占位符的个数由调用方给定的种类数决定，种类值本身走参数绑定
+        placeholders = ",".join("?" for _ in wanted)
         rows = conn.execute(
-            """
+            f"""
             SELECT * FROM checkout_sessions
-            WHERE kind = 'live'
+            WHERE kind IN ({placeholders})
             ORDER BY started_at_ms DESC
             LIMIT ?
             """,
-            (max(1, int(limit)),),
+            (*wanted, max(1, int(limit))),
         ).fetchall()
         return [_row_to_checkout(row) for row in rows]
 

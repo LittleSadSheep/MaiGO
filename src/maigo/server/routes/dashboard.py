@@ -591,7 +591,11 @@ async def list_branches(ctx: CtxDep) -> Dict[str, Any]:
                 }
                 for b in ctx.sessions_repo.list_branches(conn)
             ],
-            "recent_sessions": [asdict(s) for s in ctx.sessions_repo.list_recent_checkouts(conn, limit=10)],
+            # 近期场次连已结束的游戏场次一起列：看板的各端时间图要把它画成一块，
+            # 而各端一律平等，不能只看直播。面向模型的“刚下播”提示不走这条路径，仍只认直播。
+            "recent_sessions": [
+                asdict(s) for s in ctx.sessions_repo.list_recent_checkouts(conn, limit=10, kinds=("live", "rehearsal"))
+            ],
             # 透出后端维护的接入端中文名映射表全量条目，按定义顺序返回
             "known_branches": [
                 {"branch_id": branch_id, "label": label} for branch_id, label in known_branch_labels()

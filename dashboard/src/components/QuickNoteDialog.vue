@@ -17,7 +17,13 @@
             <option value="private">私聊</option>
           </select>
         </div>
-        <input v-model="form.branch_id" placeholder="来源端（留空记为手动录入）" aria-label="来源端" />
+        <!-- 算在哪个端：缺省是手动录入；选了某个端，这条记录就画在那个端的行上 -->
+        <label class="field">
+          <span class="field-label">算在哪个端</span>
+          <select v-model="form.branch_id">
+            <option v-for="opt in branchOptions" :key="opt.id" :value="opt.id">{{ opt.label }}</option>
+          </select>
+        </label>
         <input v-model="form.save_id" placeholder="存档标识（可选）" aria-label="存档标识" />
         <input v-model="form.content" placeholder="事件内容或浏览摘要" required aria-label="内容" />
         <input v-model="form.reaction" placeholder="主观评价或备注（可选）" aria-label="主观评价" />
@@ -37,16 +43,19 @@
 </template>
 
 <script setup lang="ts">
-/** 快捷录入对话框：从旧 TimelineView 的常驻表单搬来，字段与提交到
- * /dashboard/quick-note 的请求体保持一致；由顶栏按钮打开。
- * 保存失败时不清空表单也不关闭，保留用户已填的内容以便重试。 */
+/** 快捷录入对话框：补记一条没被各端自动记下的日常，提交到 /dashboard/quick-note；由顶栏按钮打开。
+ * 端的下拉选项由顶栏传入（登记过的各端加“手动”），不用手敲分支标识。
+ * 保存失败时不清空表单也不关闭，保留已填的内容以便重试。 */
 import { reactive } from "vue";
 import { submitQuickNote } from "../api/endpoints";
 import type { QuickNoteRequest } from "../api/types";
 import { useAction } from "../composables/useAction";
+import { useEscapeClose } from "../composables/useEscapeClose";
 
-defineProps<{
+const props = defineProps<{
   visible: boolean;
+  /** “算在哪个端”的选项：id 是分支标识，label 是界面上的中文名。 */
+  branchOptions: Array<{ id: string; label: string }>;
 }>();
 
 const emit = defineEmits<{
@@ -55,10 +64,13 @@ const emit = defineEmits<{
   saved: [];
 }>();
 
+useEscapeClose(() => props.visible, close);
+
 const form = reactive({
   kind: "browsed" as QuickNoteRequest["kind"],
   visibility: "public" as QuickNoteRequest["visibility"],
-  branch_id: "",
+  // 留空的分支标识由后端记为手动录入（operator）
+  branch_id: "operator",
   save_id: "",
   content: "",
   reaction: "",
@@ -93,3 +105,16 @@ async function submit(): Promise<void> {
   close();
 }
 </script>
+
+<style scoped>
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.field-label {
+  font-size: var(--font-size-sm);
+  color: var(--ink2);
+}
+</style>

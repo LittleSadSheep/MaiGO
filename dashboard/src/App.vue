@@ -24,7 +24,11 @@
     </header>
 
     <MessageBox />
-    <QuickNoteDialog :visible="quickNoteVisible" @close="quickNoteVisible = false" />
+    <QuickNoteDialog
+      :visible="quickNoteVisible"
+      :branch-options="quickNoteBranchOptions"
+      @close="quickNoteVisible = false"
+    />
 
     <!-- keep-alive 保持页面组件不被销毁：筛选条件、滚动位置、已加载数据在切页后不丢。 -->
     <keep-alive>
@@ -35,7 +39,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, type Component } from "vue";
-import { PAGES } from "./constants/labels";
+import { PAGES, branchName } from "./constants/labels";
 import { registerBranchLabels } from "./constants/branchLabels";
 import { listBranches } from "./api/endpoints";
 import { useHashPage } from "./composables/useHashPage";
@@ -66,8 +70,11 @@ const pageComponent = computed(() => PAGE_COMPONENTS[currentPage.value]);
 
 const { total: pendingTotal } = usePendingItems();
 const quickNoteVisible = ref(false);
+/** 快捷录入里“算在哪个端”的选项：固定的“手动”打头，后面是登记过的各端。 */
+const quickNoteBranchOptions = ref<Array<{ id: string; label: string }>>([{ id: "operator", label: "手动" }]);
 
-/** 从分支列表登记各端中文名（known_branches + branches[].label，取并集）。 */
+/** 从分支列表登记各端中文名（known_branches + branches[].label，取并集），
+ * 顺带更新快捷录入的端选项。 */
 async function loadBranchLabels(): Promise<void> {
   try {
     const res = await listBranches();
@@ -78,6 +85,12 @@ async function loadBranchLabels(): Promise<void> {
       if (!byId.has(branch.branch_id)) byId.set(branch.branch_id, { branch_id: branch.branch_id, label: branch.label });
     }
     registerBranchLabels([...byId.values()]);
+    quickNoteBranchOptions.value = [
+      { id: "operator", label: branchName("operator") },
+      ...[...byId.values()]
+        .filter((entry) => entry.branch_id !== "operator")
+        .map((entry) => ({ id: entry.branch_id, label: branchName(entry.branch_id) })),
+    ];
   } catch (error) {
     // 登记失败不拖垮启动；界面会先用兜底名，后续 presence_updated 会再试。
     console.error("[App] 登记各端中文名失败", error);
@@ -98,7 +111,7 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-/* 顶栏照设计稿的 d-nav 样板：品牌 + 一行文字导航 + 右侧待处理与快捷录入。 */
+/* 顶栏：品牌 + 一行文字导航 + 右侧待处理与快捷录入。 */
 .app-shell {
   min-height: 100vh;
 }

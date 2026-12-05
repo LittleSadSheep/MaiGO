@@ -140,16 +140,18 @@ sequenceDiagram
 
 ## 5. Web 管理看板、运维接口与 CLI
 
-看板通过 `dashboard/` 构建并托管在服务端根路径下，覆盖四个核心页面：
+看板通过 `dashboard/` 构建并托管在服务端根路径下，是运营自用的后台管理面板：始终显示全部内容（含私聊可见范围的记录），当前页签写进网址的 `#` 片段。共六个页面，页面的中文名只在 `dashboard/src/constants/labels.ts` 的 `PAGES` 里定义一次：
 
-1. 今日时间线（`TimelineView.vue`）：支持按作息日切换查看各时段纪要、情绪标注与未完事项；包含**快捷录入**、**持续主线**管理（`GET/POST/PATCH/DELETE /api/v1/dashboard/arcs`）以及**记录导出** Markdown 面板（`GET /api/v1/dashboard/diary/export`）。
+1. 今天（`views/TimelineView.vue`）：各端时间图（每个端一行，事件按发生时间画成点，按场次运行的端连已结束的场次一起画）加日内时间线四个时段的纪要与原始记录；可按作息日切换，对进行中的时段立即整理或封存，并导出记录（`GET /api/v1/dashboard/diary/export`）。
    - `GET /api/v1/dashboard/timeline`：可选查询参数 `day_key`（作息日，缺省为当前作息日）、`limit_events`（原始事件条数上限）、`events_for_day`（布尔，缺省 false）。响应恒含 `day_window`（目标作息日的 `{"start_ms", "end_ms"}`，按作息切日小时与时区偏移计算，与日内整理的作息日划分口径一致）；`events_for_day=true` 时 `events` 为该作息日窗口内最新的事件（从新到旧）且 `events_total` 为窗口内事件总数（便于如实展示被上限截断后的全量条数），为 false 时 `events` 保持全局最近事件、`events_total` 为 `null`。`branches` 每项附带接入端中文名 `label`。
-   - `GET /api/v1/dashboard/branches`：`branches` 每项附带接入端中文名 `label`；`known_branches` 返回服务端维护的接入端中文名映射表全部条目（`{"branch_id", "label"}`，按定义顺序）。
-2. 观点与话题（`StancesTopicsView.vue`）：管理观点与约定（支持状态 `active`、`superseded`、`open`、`closed`、`stale`、`void` 及重新激活，`PATCH /api/v1/dashboard/anchors/{id}`）及话题池与消费轨迹。
-3. 人物与账号（`PersonsView.vue`）：维护跨端人物档案、手工绑定或签发/核销自助口令、审核疑似同人候选、按可见等级预览模型所见文本以及执行遗忘清除。
-4. 接入监控与调试（`MonitorView.vue`）：查看接入分支状态与心跳时间、三层记忆库规模（L1/L0/L2/向量计数与最近入库场次，支持 5 秒自动刷新跟踪回填进度），并投递调试事件实时预览指定分支和可见等级下的稳定背景、实时动态与在场人物摘要。
+   - `GET /api/v1/dashboard/branches`：`branches` 每项附带接入端中文名 `label`；`known_branches` 返回服务端维护的接入端中文名映射表全部条目（`{"branch_id", "label"}`，按定义顺序）；`recent_sessions` 是最近的签出场次（含已结束的），直播场次与游戏场次都在内。
+2. 言行（`views/AnchorsView.vue`）：管理本人说过的话里提取出的观点与约定（状态 `active`、`superseded`、`open`、`closed`、`stale`、`void` 及重新激活，`PATCH /api/v1/dashboard/anchors/{id}`）。
+3. 话题与主线（`views/TopicsArcsView.vue`）：待聊话题（带各端是否聊过的记录）与持续主线（`GET/POST/PATCH/DELETE /api/v1/dashboard/arcs`）。
+4. 人物（`views/PersonsView.vue`）：维护跨端人物档案、手工绑定或签发/核销自助口令、审核疑似同人候选、按可见等级预览模型所见文本以及执行遗忘清除。
+5. 各端读到的（`views/PreviewView.vue`）：只读查看某个端在某种可见范围下实际拿到的上下文文字（稳定背景、实时动态、在场人物摘要），数据来自 `GET /api/v1/dashboard/preview-view`，用来核对私聊内容没有进入公开或群聊场合。
+6. 接入（`views/monitor/`）：运行中的场次及其信令、各端在线状态与近期场次、三层记忆库规模与最近入库场次（`GET /api/v1/dashboard/status`），以及调试工具（`POST /api/v1/dashboard/simulate-event` 投递测试事件、立即整理、`POST /api/v1/dashboard/backup` 触发在线热备份、填写访问令牌）。
 
-顶栏同时对接 `GET /api/v1/dashboard/status` 展示整理/检索模式及 Schema 版本，并提供 `POST /api/v1/dashboard/backup` 触发在线热备份。
+顶栏提供快捷录入（`POST /api/v1/dashboard/quick-note`）。页面数据靠订阅 `GET /api/v1/stream/notifications` 的通知流更新，不做定时轮询。
 
 命令行工具（`uv run maigo ...`）支持四个子命令：
 
@@ -162,5 +164,5 @@ sequenceDiagram
 
 1. 存储与整理：SQLite WAL 与 FTS5 表及迁移脚本完整覆盖全部核心表；规则与可注入 LLM 整理路径均遵守非 `self` 不生成观点/约定的限制；无新封存段落时 `stable_brief` 字节一致。
 2. 接口与权限：全部同步接口、签出/签入接口、看板运维接口与 `/mcp` 具备幂等、越权拦截、`visibility` 隔离及账号脱敏测试保障。
-3. 看板构建：四个页面完成开发并可通过 `vue-tsc`、`vite build` 与静态资源托管测试。
+3. 看板构建：六个页面完成开发并可通过 `vue-tsc`、`vite build` 与静态资源托管测试。
 4. 跨端闭环：自动化跨进程联调验证“社媒浏览事件 → QQ 群聊识别与立约 → 直播签出加载上下文与在场人物摘要 → 下播签入销账 → QQ 群聊回读更新”完整通路，且服务离线时各端正常运行。

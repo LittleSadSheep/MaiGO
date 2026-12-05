@@ -1,0 +1,95 @@
+<template>
+  <div v-if="visible" class="dialog-mask" @click.self="close">
+    <div class="dialog" role="dialog" aria-modal="true" aria-label="快捷录入">
+      <h3>快捷录入</h3>
+      <p class="muted dialog-lede">补记单条日常浏览、笔记、发言或游戏高光。</p>
+      <form class="stack" @submit.prevent="submit">
+        <div class="row">
+          <select v-model="form.kind" aria-label="录入种类">
+            <option value="browsed">浏览见闻</option>
+            <option value="note">日常笔记</option>
+            <option value="speech">本人发言</option>
+            <option value="game_moment">游戏高光</option>
+          </select>
+          <select v-model="form.visibility" aria-label="可见范围">
+            <option value="public">公开</option>
+            <option value="group">群聊</option>
+            <option value="private">私聊</option>
+          </select>
+        </div>
+        <input v-model="form.branch_id" placeholder="来源端（留空记为手动录入）" aria-label="来源端" />
+        <input v-model="form.save_id" placeholder="存档标识（可选）" aria-label="存档标识" />
+        <input v-model="form.content" placeholder="事件内容或浏览摘要" required aria-label="内容" />
+        <input v-model="form.reaction" placeholder="主观评价或备注（可选）" aria-label="主观评价" />
+        <div class="row row-between">
+          <label class="row muted clickable-label">
+            <input v-model="form.synthesize_now" type="checkbox" />
+            录入后立即整理进时间线
+          </label>
+          <div class="row">
+            <button class="btn btn-quiet" type="button" @click="close">取消</button>
+            <button class="btn btn-ink" type="submit" :disabled="running">{{ running ? "写入中…" : "保存记录" }}</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+/** 快捷录入对话框：从旧 TimelineView 的常驻表单搬来，字段与提交到
+ * /dashboard/quick-note 的请求体保持一致；由顶栏按钮打开。
+ * 保存失败时不清空表单也不关闭，保留用户已填的内容以便重试。 */
+import { reactive } from "vue";
+import { submitQuickNote } from "../api/endpoints";
+import type { QuickNoteRequest } from "../api/types";
+import { useAction } from "../composables/useAction";
+
+defineProps<{
+  visible: boolean;
+}>();
+
+const emit = defineEmits<{
+  close: [];
+  /** 保存成功后通知父级（例如刷新时间线）。 */
+  saved: [];
+}>();
+
+const form = reactive({
+  kind: "browsed" as QuickNoteRequest["kind"],
+  visibility: "public" as QuickNoteRequest["visibility"],
+  branch_id: "",
+  save_id: "",
+  content: "",
+  reaction: "",
+  synthesize_now: true,
+});
+
+const { running, run } = useAction();
+
+function close(): void {
+  emit("close");
+}
+
+async function submit(): Promise<void> {
+  // run 失败时返回 undefined 且不抛错，此时不清空表单、不发 saved、不关对话框。
+  const result = await run(
+    () =>
+      submitQuickNote({
+        kind: form.kind,
+        visibility: form.visibility,
+        branch_id: form.branch_id.trim() || "operator",
+        save_id: form.save_id.trim() || null,
+        content: form.content,
+        reaction: form.reaction,
+        synthesize_now: form.synthesize_now,
+      }),
+    { actionName: "快捷录入", successMessage: "已录入" },
+  );
+  if (!result) return;
+  form.content = "";
+  form.reaction = "";
+  emit("saved");
+  close();
+}
+</script>

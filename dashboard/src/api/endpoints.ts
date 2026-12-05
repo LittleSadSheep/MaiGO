@@ -1,0 +1,272 @@
+/** 看板后端接口的薄封装：每个路由一个类型化函数，内部统一走 apiRequest。
+ * 路由清单对应 src/maigo/server/routes/dashboard.py 与 sessions.py 的信令查询。
+ */
+import { apiRequest } from "./client";
+import type {
+  AnchorCreateRequest,
+  AnchorItemResponse,
+  AnchorPatchRequest,
+  AnchorsResponse,
+  ArcItemResponse,
+  ArcsResponse,
+  BackupResponse,
+  BindTokenIssueRequest,
+  BindTokenIssueResponse,
+  BindTokenRedeemRequest,
+  BranchesResponse,
+  DiaryExportResponse,
+  ForgetIdentityRequest,
+  ForgetResponse,
+  IdentityBindRequest,
+  IdentityItemResponse,
+  IdentityUnbindRequest,
+  LifeArcCreateRequest,
+  LifeArcPatchRequest,
+  OkResponse,
+  PersonCreateRequest,
+  PersonItemResponse,
+  PersonPreviewResponse,
+  PersonsResponse,
+  PreviewViewResponse,
+  QuickNoteRequest,
+  QuickNoteResponse,
+  SessionSignalsResponse,
+  SimulateEventRequest,
+  SimulateEventResponse,
+  SynthesizeResponse,
+  SystemStatusResponse,
+  TimelineResponse,
+  TopicCreateRequest,
+  TopicItemResponse,
+  TopicPatchRequest,
+  TopicsResponse,
+} from "./types";
+
+const BASE = "/api/v1/dashboard";
+
+// ---- 今天 / 系统 ----
+
+export function getTimeline(params: { day_key?: string; limit_events?: number; events_for_day?: boolean } = {}): Promise<TimelineResponse> {
+  const q = new URLSearchParams();
+  if (params.day_key) q.set("day_key", params.day_key);
+  if (params.limit_events !== undefined) q.set("limit_events", String(params.limit_events));
+  if (params.events_for_day !== undefined) q.set("events_for_day", String(params.events_for_day));
+  const qs = q.toString();
+  return apiRequest<TimelineResponse>(`${BASE}/timeline${qs ? `?${qs}` : ""}`);
+}
+
+export function getSystemStatus(): Promise<SystemStatusResponse> {
+  return apiRequest<SystemStatusResponse>(`${BASE}/status`);
+}
+
+export function triggerBackup(): Promise<BackupResponse> {
+  return apiRequest<BackupResponse>(`${BASE}/backup`, { method: "POST" });
+}
+
+export function exportDiary(params: { day_key?: string; days: number; target_visibility: string }): Promise<DiaryExportResponse> {
+  const q = new URLSearchParams({
+    days: String(params.days),
+    target_visibility: params.target_visibility,
+  });
+  if (params.day_key) q.set("day_key", params.day_key);
+  return apiRequest<DiaryExportResponse>(`${BASE}/diary/export?${q.toString()}`);
+}
+
+export function submitQuickNote(payload: QuickNoteRequest): Promise<QuickNoteResponse> {
+  return apiRequest<QuickNoteResponse>(`${BASE}/quick-note`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function triggerSynthesize(forceSeal: boolean): Promise<SynthesizeResponse> {
+  return apiRequest<SynthesizeResponse>(`${BASE}/synthesize?force_seal=${forceSeal}`, { method: "POST" });
+}
+
+// ---- 持续主线 ----
+
+export function listArcs(status?: string): Promise<ArcsResponse> {
+  const qs = status ? `?status=${encodeURIComponent(status)}` : "";
+  return apiRequest<ArcsResponse>(`${BASE}/arcs${qs}`);
+}
+
+export function createArc(payload: LifeArcCreateRequest): Promise<ArcItemResponse> {
+  return apiRequest<ArcItemResponse>(`${BASE}/arcs`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function patchArc(arcId: number, payload: LifeArcPatchRequest): Promise<ArcItemResponse> {
+  return apiRequest<ArcItemResponse>(`${BASE}/arcs/${arcId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteArc(arcId: number): Promise<OkResponse> {
+  return apiRequest<OkResponse>(`${BASE}/arcs/${arcId}`, { method: "DELETE" });
+}
+
+// ---- 观点与约定 ----
+
+export function listAnchors(params: { anchor_type?: string; status?: string } = {}): Promise<AnchorsResponse> {
+  const q = new URLSearchParams();
+  if (params.anchor_type) q.set("anchor_type", params.anchor_type);
+  if (params.status) q.set("status", params.status);
+  const qs = q.toString();
+  return apiRequest<AnchorsResponse>(`${BASE}/anchors${qs ? `?${qs}` : ""}`);
+}
+
+export function createAnchor(payload: AnchorCreateRequest): Promise<AnchorItemResponse> {
+  return apiRequest<AnchorItemResponse>(`${BASE}/anchors`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function patchAnchor(anchorId: number, payload: AnchorPatchRequest): Promise<AnchorItemResponse> {
+  return apiRequest<AnchorItemResponse>(`${BASE}/anchors/${anchorId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteAnchor(anchorId: number): Promise<OkResponse> {
+  return apiRequest<OkResponse>(`${BASE}/anchors/${anchorId}`, { method: "DELETE" });
+}
+
+// ---- 待聊话题 ----
+
+export function listTopics(status?: string): Promise<TopicsResponse> {
+  const qs = status ? `?status=${encodeURIComponent(status)}` : "";
+  return apiRequest<TopicsResponse>(`${BASE}/topics${qs}`);
+}
+
+export function createTopic(payload: TopicCreateRequest): Promise<TopicItemResponse> {
+  return apiRequest<TopicItemResponse>(`${BASE}/topics`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function patchTopic(topicId: number, payload: TopicPatchRequest): Promise<TopicItemResponse> {
+  return apiRequest<TopicItemResponse>(`${BASE}/topics/${topicId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteTopic(topicId: number): Promise<OkResponse> {
+  return apiRequest<OkResponse>(`${BASE}/topics/${topicId}`, { method: "DELETE" });
+}
+
+// ---- 跨端人物档案 ----
+
+export function listPersons(): Promise<PersonsResponse> {
+  return apiRequest<PersonsResponse>(`${BASE}/persons`);
+}
+
+export function createPerson(payload: PersonCreateRequest): Promise<PersonItemResponse> {
+  return apiRequest<PersonItemResponse>(`${BASE}/persons`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deletePerson(personId: number): Promise<OkResponse> {
+  return apiRequest<OkResponse>(`${BASE}/persons/${personId}`, { method: "DELETE" });
+}
+
+export function bindPersonIdentity(payload: IdentityBindRequest): Promise<IdentityItemResponse> {
+  return apiRequest<IdentityItemResponse>(`${BASE}/persons/bind`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function unbindPersonIdentity(payload: IdentityUnbindRequest): Promise<OkResponse> {
+  return apiRequest<OkResponse>(`${BASE}/persons/unbind`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function issueBindToken(payload: BindTokenIssueRequest): Promise<BindTokenIssueResponse> {
+  return apiRequest<BindTokenIssueResponse>(`${BASE}/persons/bind-tokens`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function redeemBindToken(payload: BindTokenRedeemRequest): Promise<IdentityItemResponse> {
+  return apiRequest<IdentityItemResponse>(`${BASE}/persons/bind-tokens/redeem`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function approveCandidate(candidateId: number): Promise<{ candidate: Record<string, unknown> }> {
+  return apiRequest<{ candidate: Record<string, unknown> }>(
+    `${BASE}/persons/candidates/${candidateId}/approve`,
+    { method: "POST" },
+  );
+}
+
+export function rejectCandidate(candidateId: number): Promise<{ candidate: Record<string, unknown> }> {
+  return apiRequest<{ candidate: Record<string, unknown> }>(
+    `${BASE}/persons/candidates/${candidateId}/reject`,
+    { method: "POST" },
+  );
+}
+
+export function previewPerson(personId: number, targetVisibility: string): Promise<PersonPreviewResponse> {
+  return apiRequest<PersonPreviewResponse>(
+    `${BASE}/persons/${personId}/preview?target_visibility=${encodeURIComponent(targetVisibility)}`,
+  );
+}
+
+export function forgetIdentity(payload: ForgetIdentityRequest): Promise<ForgetResponse> {
+  return apiRequest<ForgetResponse>(`${BASE}/persons/forget`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+// ---- 接入监控与调试 ----
+
+export function listBranches(): Promise<BranchesResponse> {
+  return apiRequest<BranchesResponse>(`${BASE}/branches`);
+}
+
+export function simulateEvent(
+  payload: SimulateEventRequest,
+  params: { synthesize_now?: boolean; force_seal?: boolean } = {},
+): Promise<SimulateEventResponse> {
+  const q = new URLSearchParams();
+  if (params.synthesize_now !== undefined) q.set("synthesize_now", String(params.synthesize_now));
+  if (params.force_seal !== undefined) q.set("force_seal", String(params.force_seal));
+  const qs = q.toString();
+  return apiRequest<SimulateEventResponse>(`${BASE}/simulate-event${qs ? `?${qs}` : ""}`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function previewView(
+  params: { branch_id?: string; target_visibility?: string; save_id?: string; active_actors?: string } = {},
+): Promise<PreviewViewResponse> {
+  const q = new URLSearchParams();
+  if (params.branch_id) q.set("branch_id", params.branch_id);
+  if (params.target_visibility) q.set("target_visibility", params.target_visibility);
+  if (params.save_id) q.set("save_id", params.save_id);
+  if (params.active_actors) q.set("active_actors", params.active_actors);
+  const qs = q.toString();
+  return apiRequest<PreviewViewResponse>(`${BASE}/preview-view${qs ? `?${qs}` : ""}`);
+}
+
+// ---- 场次信令 ----
+
+export function listSessionSignals(checkoutId: string): Promise<SessionSignalsResponse> {
+  return apiRequest<SessionSignalsResponse>(`/api/v1/sessions/${encodeURIComponent(checkoutId)}/signals`);
+}

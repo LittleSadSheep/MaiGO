@@ -1,0 +1,235 @@
+/** 名称与状态值的中文叫法（全仓库唯一一份）。
+ * 界面文字遵循 CONTEXT.md 术语表；页面名称是暂定的，只允许在这里出现一次，别处一律引用。
+ * 映射函数遇到未知值原样返回，不抛错。
+ */
+
+// ---- 页面定义 ----
+
+export interface PageDefinition {
+  id: string;
+  label: string;
+}
+
+export const PAGES: PageDefinition[] = [
+  { id: "timeline", label: "今天" },
+  { id: "anchors", label: "言行" },
+  { id: "topics", label: "话题与主线" },
+  { id: "persons", label: "人物" },
+  { id: "preview", label: "各端读到的" },
+  { id: "monitor", label: "接入" },
+];
+
+export const FIRST_PAGE_ID = PAGES[0].id;
+
+/** 页面名：按页面 id 取中文叫法，未知 id 原样返回。 */
+export function pageLabel(pageId: string): string {
+  const found = PAGES.find((p) => p.id === pageId);
+  return found ? found.label : pageId;
+}
+
+// ---- 观点与约定（persona_anchors.status；anchor_type） ----
+
+const ANCHOR_STATUS_LABELS: Record<string, string> = {
+  active: "生效中",
+  superseded: "已取代",
+  open: "待兑现",
+  closed: "已兑现",
+  stale: "已过期",
+  void: "已作废",
+};
+
+export function anchorStatusLabel(status: string): string {
+  return ANCHOR_STATUS_LABELS[status] ?? status;
+}
+
+const ANCHOR_TYPE_LABELS: Record<string, string> = {
+  stance: "观点",
+  promise: "约定",
+};
+
+export function anchorTypeLabel(anchorType: string): string {
+  return ANCHOR_TYPE_LABELS[anchorType] ?? anchorType;
+}
+
+// ---- 持续主线（life_arcs.status） ----
+
+const ARC_STATUS_LABELS: Record<string, string> = {
+  active: "进行中",
+  paused: "已暂停",
+  completed: "已完结",
+  archived: "已归档",
+};
+
+export function arcStatusLabel(status: string): string {
+  return ARC_STATUS_LABELS[status] ?? status;
+}
+
+// ---- 待聊话题（topic_seeds.status） ----
+
+const TOPIC_STATUS_LABELS: Record<string, string> = {
+  active: "进行中",
+  archived: "已归档",
+  expired: "已过期",
+};
+
+export function topicStatusLabel(status: string): string {
+  return TOPIC_STATUS_LABELS[status] ?? status;
+}
+
+// ---- 日内时间线时段槽位与纪要状态（daily_chronicles.slot_key / status） ----
+
+const SLOT_LABELS: Record<string, string> = {
+  yesterday_carry: "昨日摘要",
+  morning: "今天上午",
+  afternoon: "今天下午",
+  evening: "今天晚上",
+  late_night: "今天深夜",
+};
+
+export function slotLabel(slotKey: string): string {
+  return SLOT_LABELS[slotKey] ?? slotKey;
+}
+
+const CHRONICLE_STATUS_LABELS: Record<string, string> = {
+  sealed: "已封存",
+  open: "进行中",
+};
+
+export function chronicleStatusLabel(status: string): string {
+  return CHRONICLE_STATUS_LABELS[status] ?? status;
+}
+
+// ---- 场次（checkout_sessions.kind / 各端接入模式 mode / 在线状态 status） ----
+
+const SESSION_KIND_LABELS: Record<string, string> = {
+  live: "直播",
+  rehearsal: "彩排",
+};
+
+export function sessionKindLabel(kind: string): string {
+  return SESSION_KIND_LABELS[kind] ?? kind;
+}
+
+const BRANCH_MODE_LABELS: Record<string, string> = {
+  streaming: "常驻",
+  session: "按场次",
+};
+
+export function branchModeLabel(mode: string): string {
+  return BRANCH_MODE_LABELS[mode] ?? mode;
+}
+
+/** 分支状态四个取值：常驻端心跳写 online/offline，场次端心跳写 live/idle
+ * （见 core/sessions.py 的 touch_branch 调用）。 */
+const BRANCH_STATUS_LABELS: Record<string, string> = {
+  online: "在线",
+  offline: "离线",
+  live: "正在运行",
+  idle: "空闲",
+};
+
+export function branchStatusLabel(status: string): string {
+  return BRANCH_STATUS_LABELS[status] ?? status;
+}
+
+// ---- 场次实时信令（direction / kind / status） ----
+
+/** 信令方向不以直播为中心：接收方是当前活跃场次，游戏宿主按存档运行时也一样。 */
+const SIGNAL_DIRECTION_LABELS: Record<string, string> = {
+  to_live: "发往运行中的场次",
+  from_live: "来自运行中的场次",
+};
+
+export function signalDirectionLabel(direction: string): string {
+  return SIGNAL_DIRECTION_LABELS[direction] ?? direction;
+}
+
+const SIGNAL_KIND_LABELS: Record<string, string> = {
+  action: "行动托付",
+  idea: "轻量点子",
+  note: "备忘",
+  post: "主动群发",
+};
+
+export function signalKindLabel(kind: string): string {
+  return SIGNAL_KIND_LABELS[kind] ?? kind;
+}
+
+const SIGNAL_STATUS_LABELS: Record<string, string> = {
+  pending: "待处理",
+  delivered: "已送达",
+  accepted: "已答应去办",
+  done: "已完成",
+  deferred: "暂缓",
+  expired: "已延至下场",
+};
+
+export function signalStatusLabel(status: string): string {
+  return SIGNAL_STATUS_LABELS[status] ?? status;
+}
+
+// ---- 可见范围（visibility） ----
+
+const VISIBILITY_LABELS: Record<string, string> = {
+  public: "公开",
+  group: "群聊",
+  private: "私聊",
+};
+
+export function visibilityLabel(visibility: string): string {
+  return VISIBILITY_LABELS[visibility] ?? visibility;
+}
+
+// ---- 行为角色（actor_role） ----
+
+const ACTOR_ROLE_LABELS: Record<string, string> = {
+  self: "本人",
+  peer: "别人",
+  system: "系统",
+};
+
+export function actorRoleLabel(role: string): string {
+  return ACTOR_ROLE_LABELS[role] ?? role;
+}
+
+// ---- 事件种类（experience_events.kind，取值见 schemas.EventIn） ----
+
+const EVENT_KIND_LABELS: Record<string, string> = {
+  speech: "发言",
+  interaction: "互动",
+  browsed: "浏览",
+  milestone: "里程碑",
+  promise_update: "约定变更",
+  forget_request: "遗忘请求",
+};
+
+export function eventKindLabel(kind: string): string {
+  return EVENT_KIND_LABELS[kind] ?? kind;
+}
+
+// ---- 接入端：中文名与来源小方标 ----
+
+/** 端的中文名来自后端登记表（constants/branchLabels.ts，由 App.vue 用
+ * /dashboard/branches 的 known_branches 登记）；后端给不出的 `operator` 在前端兜底为"手动"。 */
+import { lookupBranchLabel as branchName } from "./branchLabels";
+export { branchName };
+
+/** 按分支标识给出一个字的来源小方标文字；未知分支退回该端中文名的第一个字。 */
+const BRANCH_MARKS: Record<string, string> = {
+  maibot: "群",
+  amaidesu: "直",
+  bilibili_ops: "B",
+  x_ops: "X",
+  rss_collector: "订",
+  daily_feeder: "日",
+  mc_runner: "游",
+  operator: "手",
+};
+
+/** 来源小方标的一个字，未知分支退回中文名首字。 */
+export function branchMark(branchId: string): string {
+  const clean = branchId.trim().toLowerCase();
+  const known = BRANCH_MARKS[clean];
+  if (known) return known;
+  return branchName(branchId).charAt(0) || branchId.charAt(0);
+}

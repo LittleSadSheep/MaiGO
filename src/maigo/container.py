@@ -155,11 +155,13 @@ class MaiGOContext:
             projector=self.projector,
             notifier=self.broker.publish,
         )
-        # 留言板用例：留言被读之后要能读出附图，所以拿到长期图片存储
+        # 留言板用例：贴留言要走事件上报那套入库流程，所以拿到事件上报用例和两处图片存储
         self.board = BoardService(
             db=self.db,
             clock_ms=self.clock_ms,
             repo=self.board_repo,
+            ingest=self.event_ingest,
+            temp_store=self.media_store,
             durable_store=self.durable_media_store,
             notifier=self.broker.publish,
         )

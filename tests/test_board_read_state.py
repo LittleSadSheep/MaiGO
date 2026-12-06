@@ -294,14 +294,20 @@ async def test_dashboard_list_filters_and_material_download(tmp_path) -> None:
             unread = (await client.get("/api/v1/dashboard/board", params={"unread_only": "true"})).json()["messages"]
             assert [item["id"] for item in unread] == [other_row.id]
 
-            # 看板取回的是原来的字节和类型；取不存在的编号回 404
-            resp = await client.get(f"/api/v1/dashboard/board/materials/{material_id}")
-            assert resp.status_code == 200
-            assert resp.content == PNG_BYTES
-            assert resp.headers["content-type"].startswith("image/png")
+            # 看板和端各有一条取附图的路径，取回的都是原来的字节和类型
+            for path in (f"/api/v1/dashboard/board/materials/{material_id}", f"/api/v1/board/materials/{material_id}"):
+                resp = await client.get(path)
+                assert resp.status_code == 200
+                assert resp.content == PNG_BYTES
+                assert resp.headers["content-type"].startswith("image/png")
+            assert (await client.get("/api/v1/board/materials/999999")).status_code == 404
             assert (await client.get("/api/v1/dashboard/board/materials/999999")).status_code == 404
 
-            # 看板的读请求不记往来
+            # 端取附图在往来里记一条；取不到的那次也记，标成被拒并写明原因。看板的读请求照旧不记。
+            # 往来记录新的在前，所以被拒的那次排在前面
             entries = await interaction_entries(ctx)
-            assert not any(entry.kind == "media" for entry in entries)
+            assert [(entry.summary, entry.status, entry.detail) for entry in entries if entry.kind == "media"] == [
+                ("", "rejected", "留言附图不存在或已不是图片"),
+                ("取留言附图", "ok", ""),
+            ]
             assert not any(entry.kind == "other" for entry in entries)

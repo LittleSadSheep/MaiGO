@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Dict, List, Literal, Optional, Union
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
 
 from maigo.core.models import ActorRef, NewExperienceEvent
 
@@ -214,6 +214,62 @@ class SessionSignalsListOut(BaseModel):
     signals: List[SessionSignalOut] = Field(default_factory=list)
 
 
+class BoardMaterialIn(BaseModel):
+    """留言附带的一条材料：链接，或先用临时图片接口上传得到的图片。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["image", "link"]
+    media_id: str = Field(default="", max_length=128)
+    url: str = Field(default="", max_length=2048)
+    title: str = Field(default="", max_length=200)
+
+
+class BoardMessageIn(EventIn):
+    """贴留言的请求体：一条原始事件，加点名给谁和带了什么材料。"""
+
+    to: List[str] = Field(..., min_length=1, max_length=8)
+    materials: List[BoardMaterialIn] = Field(default_factory=list, max_length=8)
+
+    @field_validator("to")
+    @classmethod
+    def _check_targets(cls, value: List[str], info: ValidationInfo) -> List[str]:
+        """端标识统一去空白、转小写；空的、重复的、点名自己的都不收。"""
+        cleaned: List[str] = []
+        for item in value:
+            text = item.strip().lower()
+            if not text:
+                raise ValueError("点名的端不能是空串")
+            if text in cleaned:
+                raise ValueError("同一个端点名了两次")
+            cleaned.append(text)
+        own = str(info.data.get("branch_id") or "").strip().lower()
+        if own in cleaned:
+            raise ValueError("不能点名自己")
+        return cleaned
+
+    @field_validator("materials")
+    @classmethod
+    def _check_materials(cls, value: List[BoardMaterialIn]) -> List[BoardMaterialIn]:
+        """图片必须带 media_id，链接必须是网页地址；一条留言最多附 3 张图片。"""
+        image_count = 0
+        for item in value:
+            if item.kind == "image":
+                if not item.media_id.strip():
+                    raise ValueError("图片材料必须带 media_id")
+                image_count += 1
+            else:
+                url = item.url.strip().lower()
+                if not url:
+                    raise ValueError("链接材料必须带 url")
+                # 只收网页地址：别的协议（比如 javascript:）在看板上一点就会被执行
+                if not url.startswith(("http://", "https://")):
+                    raise ValueError("链接材料只支持 http 或 https 地址")
+        if image_count > 3:
+            raise ValueError("一条留言最多附 3 张图片")
+        return value
+
+
 class BoardMaterialOut(BaseModel):
     """给接入端或看板的一条留言材料。"""
 
@@ -234,6 +290,15 @@ class BoardMessageOut(BaseModel):
     reaction: str = ""
     created_at_ms: int
     materials: List[BoardMaterialOut] = Field(default_factory=list)
+
+
+class BoardPostOut(BaseModel):
+    """贴留言的响应；重复的去重编号返回已有的那条，不报错。"""
+
+    ok: bool = True
+    message_id: int
+    event_id: int
+    deduplicated: bool = False
 
 
 class BoardTargetOut(BaseModel):

@@ -76,11 +76,20 @@ class EventIngestService:
         self._notifier = notifier
         self._auto_index_embeddings = auto_index_embeddings
 
-    async def ingest_events(self, events: Sequence[NewExperienceEvent]) -> EventIngestResult:
+    async def ingest_events(
+        self,
+        events: Sequence[NewExperienceEvent],
+        after_event_insert: Optional[Callable[[sqlite3.Connection, Sequence[int]], None]] = None,
+    ) -> EventIngestResult:
         """批量幂等落库原始事件，处理遗忘请求并唤醒后台整理。
 
         执行顺序：先执行显式遗忘请求（在入库前拦截后续写入）-> 单事务写入事件、
         登记人物互动、更新存档状态与分支在线状态 -> 通知整理引擎 -> 广播 SSE。
+
+        ``after_event_insert`` 是可选回调：事件插入之后、事务提交之前，
+        在同一个事务里被调用，拿到连接与本次新插入的事件编号列表；
+        留言板用它把留言与对应的原始事件写进同一事务，避免出现事件入库了、留言没入库的中间状态。
+        回调自身不得提交或回滚事务；未传入时行为与原先完全一致。
         """
         if not events:
             return EventIngestResult()
@@ -120,6 +129,9 @@ class EventIngestService:
                 branches_seen.add(event.branch_id)
             for branch_id in branches_seen:
                 self._sessions_repo.touch_branch(conn, branch_id=branch_id, mode="streaming", status="online")
+            # 事件及其连带写入完成后再调回调：留言要引用事件编号，且必须与事件同事务提交
+            if after_event_insert is not None:
+                after_event_insert(conn, res.inserted_ids)
             pending = self._events_repo.count_unsynthesized(conn)
             return res.inserted_ids, res.deduplicated_count, pending
 

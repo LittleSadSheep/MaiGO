@@ -1,21 +1,33 @@
-"""留言板用例：把留言记成已读、读留言板与取附图。"""
+"""留言板用例：贴留言、把留言记成已读、读留言板与取附图。"""
 
 from __future__ import annotations
 
 import asyncio
+import sqlite3
 from dataclasses import dataclass
-from typing import Callable, Dict, List, Optional, Sequence, Tuple
+from typing import TYPE_CHECKING, Callable, Dict, List, Optional, Sequence, Tuple
 
-from maigo.core.models import BoardMaterialRow, BoardMessageRow
+from maigo.core.models import (
+    BoardMaterialDraft,
+    BoardMaterialRow,
+    BoardMessageRow,
+    BoardPostResult,
+    NewBoardMaterial,
+    NewExperienceEvent,
+)
 from maigo.core.privacy import branch_label, sanitize_for_model
 from maigo.runtime import ClockMs, get_logger
 from maigo.storage.db import MaiGODatabase
-from maigo.storage.media import DurableMediaStore
+from maigo.storage.media import DurableMediaStore, MediaStore, StoredMedia
 from maigo.storage.repos import BoardRepo
+
+if TYPE_CHECKING:
+    from maigo.core.ingest import EventIngestService
 
 logger = get_logger("core.board")
 
-# 留言被读之后广播的通知事件名（SSE 帧格式由 NotificationBroker 统一拼装）
+# 贴留言、留言被读之后广播的通知事件名（SSE 帧格式由 NotificationBroker 统一拼装）
+EVENT_BOARD_MESSAGE = "board_message"
 EVENT_BOARD_READ = "board_read"
 
 # 一次响应最多返回几条点名给本端、它还没读的留言；更早的仍留在板上，看板上看得到
@@ -106,6 +118,18 @@ def render_live_lines(rows: Sequence[BoardMessageRow], known_external_ids: Seque
     return lines
 
 
+class BoardPostRejected(Exception):
+    """贴留言被业务规则拒绝：字段定位与一句话原因由路由翻译成 HTTP 响应。
+
+    core 层不抛 fastapi 的异常；被拒时往来记录的原因由服务入口的 HTTP 异常处理器记下。
+    """
+
+    def __init__(self, field: str, reason: str) -> None:
+        super().__init__(f"{field}：{reason}")
+        self.field = field
+        self.reason = reason
+
+
 class BoardService:
     """留言板的读写用例。"""
 
@@ -115,14 +139,19 @@ class BoardService:
         db: MaiGODatabase,
         clock_ms: ClockMs,
         repo: BoardRepo,
+        ingest: EventIngestService,
+        temp_store: MediaStore,
         durable_store: DurableMediaStore,
         notifier: Callable[[str, Dict[str, object]], None],
     ) -> None:
         self._db = db
         self._clock_ms = clock_ms
         self._repo = repo
+        self._ingest = ingest
+        self._temp_store = temp_store
         self._durable_store = durable_store
         self._notifier = notifier
+        self._post_lock = asyncio.Lock()
 
     async def mark_read(
         self,
@@ -184,3 +213,135 @@ class BoardService:
             return None
         return row, found[0]
 
+    async def post_message(
+        self,
+        event: NewExperienceEvent,
+        *,
+        targets: Sequence[str],
+        materials: Sequence[BoardMaterialDraft],
+    ) -> BoardPostResult:
+        """贴一条留言：收图片、在同一个事务里写原始事件与留言、提交后广播。
+
+        原始事件的入库复用 ``EventIngestService.ingest_events``，登记人物互动、更新存档状态、
+        刷新端在线状态、唤醒整理引擎这些副作用一个不少；留言靠它提供的同事务回调与事件一起落库，
+        不会出现“事件入库了、留言没入库”的中间状态。
+
+        处理顺序固定为：先查重 -> 收图片 -> 事务写库 -> 失败退图 -> 提交后广播。
+        """
+        # 贴留言一律排队进行。同一个去重编号的两次提交同时到达时（比如端等超时后重试），
+        # 后到的要等先到的整条写完再查重，才能按重复提交返回已有的那条；
+        # 不排队的话，后到的会去临时目录收一张已经被先到的收走的图，被误报成“图片不存在”。
+        targets = [item.strip().lower() for item in targets if item.strip()]
+        if not targets:
+            raise BoardPostRejected(field="to", reason="至少要点名一个端")
+        async with self._post_lock:
+            return await self._post(event, targets, materials)
+
+    async def _post(
+        self,
+        event: NewExperienceEvent,
+        targets: List[str],
+        materials: Sequence[BoardMaterialDraft],
+    ) -> BoardPostResult:
+        """排队之后的单次贴留言，步骤见 ``post_message``。"""
+        # 第一步先查重：同一个端用同一个去重编号已经贴过留言的，直接返回那一条。
+        # 必须在任何文件操作之前做——第二次提交时图片已被第一次收进长期目录，
+        # 再去临时目录收一遍会误报“图片不存在”。
+        existing = await self._find_posted(event)
+        if existing is not None:
+            return BoardPostResult(message=existing, deduplicated=True)
+
+        # 第二步收图片：把每张临时图片从临时目录挪进长期目录。挪文件是磁盘读写，
+        # 放进线程里做，不在事件循环里阻塞其他请求。逐张按请求里的顺序收，
+        # 任何一张收不到（文件不存在或已过期）就把前面已收下的都退回去，整条按被拒处理。
+        adopted: List[StoredMedia] = []
+        rows: List[NewBoardMaterial] = []
+        image_ordinal = 0
+        for index, item in enumerate(materials):
+            if item.kind == "link":
+                # 链接材料只记地址与标题，不涉及文件
+                rows.append(NewBoardMaterial(kind="link", url=item.url.strip(), title=item.title))
+                continue
+            image_ordinal += 1
+            stored = await asyncio.to_thread(self._durable_store.adopt_from, self._temp_store, item.media_id.strip())
+            if stored is None:
+                # 收不下的都退回临时目录：请求没被接受，图片不能留在长期目录里没人引用
+                await self._give_back_all(adopted)
+                raise BoardPostRejected(
+                    field=f"materials[{index}].media_id",
+                    reason=f"第 {image_ordinal} 张图片不存在或已过期，整条留言没有贴上去",
+                )
+            adopted.append(stored)
+            rows.append(
+                NewBoardMaterial(
+                    kind="image",
+                    mime_type=stored.mime_type,
+                    size_bytes=stored.size_bytes,
+                    file_id=stored.media_id,
+                )
+            )
+
+        # 第三步在同一个事务里写完原始事件和留言：留言行引用事件编号，两者必须同生同灭。
+        # 贴的端照事件入库的写法记，和事件那一行一致。
+        created: List[BoardMessageRow] = []
+
+        def _write_board_in_tx(conn: sqlite3.Connection, inserted_ids: Sequence[int]) -> None:
+            # 没有新插入说明去重编号已被别的普通事件占用：此时不写留言，
+            # 由事务外的分支把图片退回并按被拒处理
+            if not inserted_ids:
+                return
+            created.append(
+                self._repo.create_message(
+                    conn,
+                    source_event_id=inserted_ids[0],
+                    source_branch=event.branch_id,
+                    visibility=event.visibility,
+                    targets=targets,
+                    materials=rows,
+                    created_at_ms=int(self._clock_ms()),
+                )
+            )
+
+        try:
+            await self._ingest.ingest_events([event], after_event_insert=_write_board_in_tx)
+        except BaseException:
+            # 写库失败（事务已回滚），或者处理到一半请求被取消（比如服务停机）：
+            # 把刚收进长期目录的图片退回临时目录，免得留下谁也不引用的文件；异常照常往上抛
+            await self._give_back_all(adopted)
+            raise
+
+        if not created:
+            # 去重编号已被一条普通事件占用，这条留言没有对应的原始事件：整条按被拒处理，图片退回
+            await self._give_back_all(adopted)
+            raise BoardPostRejected(
+                field="idempotency_key",
+                reason="去重编号已被别的事件用过，这条留言没有贴上去",
+            )
+
+        message = created[0]
+        # 提交之后才广播：订阅方收到通知时库里一定已经能查到这条留言
+        self._notifier(
+            EVENT_BOARD_MESSAGE,
+            {
+                "message_id": message.id,
+                "source_branch": message.source_branch,
+                "targets": list(targets),
+                "ts_ms": message.created_at_ms,
+            },
+        )
+        return BoardPostResult(message=message, deduplicated=False)
+
+    async def _find_posted(self, event: NewExperienceEvent) -> Optional[BoardMessageRow]:
+        """按（端，去重编号）找这条事件已经贴过的留言。"""
+        return await self._db.run(
+            lambda conn: self._repo.find_by_event_key(
+                conn,
+                branch_id=event.branch_id,
+                idempotency_key=event.idempotency_key,
+            )
+        )
+
+    async def _give_back_all(self, adopted: Sequence[StoredMedia]) -> None:
+        """把这次刚收进长期目录的图片都退回临时目录。"""
+        for item in adopted:
+            await asyncio.to_thread(self._durable_store.give_back, self._temp_store, item.media_id)

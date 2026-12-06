@@ -556,13 +556,13 @@ async def test_mcp_entry_and_tool_calls_recorded(tmp_path) -> None:
         blob = json.dumps([e.__dict__ for e in entries], ensure_ascii=False)
         assert "绝密检索词" not in blob
 
-        # 返回错误文字的工具调用记被拒；调用不存在的工具时不回写它传来的工具名
+        # 返回错误文字的工具调用记被拒；调用不存在的工具时要点写明，原因不重复，也不回写它传来的工具名
         text, is_error = await _dispatch_tool(ctx, name="maigo_unknown_tool", args={})
         assert is_error is True
         entries = await watcher.new_entries()
         assert entries[-1].status == "rejected"
         assert entries[-1].summary == "没有这个工具"
-        assert entries[-1].detail == "没有这个工具"
+        assert entries[-1].detail == ""
 
         # 查跨端人物档案不写外部账号
         text, is_error = await _dispatch_tool(

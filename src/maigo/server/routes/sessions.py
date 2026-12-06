@@ -513,8 +513,9 @@ async def resolve_promise(
     ctx: CtxDep,
 ) -> PromiseResolveResponse:
     """独立结案或作废一条跨端约定，立即生效并广播简报刷新，不依赖下播批签入。"""
-    # 往来要点：“约#编号 · 已兑现/已作废”；查不到或不是约定抛 HTTPException 时原因由异常处理器记录
-    verb_label = "已兑现" if payload.status == "closed" else "已作废"
+    # 往来要点：“约#编号 · 标记兑现/标记作废”，写的是这次请求要做的事，不写成“已作废”那种像是办成了的说法——
+    # 被拒时结果一栏会写明。查不到或不是约定抛 HTTPException 时，原因由异常处理器记录
+    verb_label = "标记兑现" if payload.status == "closed" else "标记作废"
     note_interaction(kind=KIND_PROMISE, branch_id=payload.branch_id, summary=f"约#{anchor_id} · {verb_label}")
 
     def _op(conn):

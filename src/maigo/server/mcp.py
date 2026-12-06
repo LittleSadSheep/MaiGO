@@ -172,7 +172,7 @@ async def _dispatch_tool(ctx: MaiGOContext, *, name: str, args: Dict[str, Any]) 
         if anchor_id is not None:
             summary += f" · 约#{anchor_id}"
         if status in ("closed", "void"):
-            summary += " · 已兑现" if status == "closed" else " · 已作废"
+            summary += " · 标记兑现" if status == "closed" else " · 标记作废"
         branch_id = ""
     else:
         summary = "没有这个工具"
@@ -189,8 +189,9 @@ async def _dispatch_tool(ctx: MaiGOContext, *, name: str, args: Dict[str, Any]) 
         )
         raise
     if is_error:
-        # 工具返回了错误文字：记被拒。原因用服务端自己的话；调用了一个不存在的工具时不回写它传来的名字
-        detail = "没有这个工具" if summary == "没有这个工具" else text[:200]
+        # 工具返回了错误文字：记被拒，原因用服务端自己的话。调用了一个不存在的工具时
+        # 要点里已经写了“没有这个工具”，原因留空不重复，也不回写它传来的工具名
+        detail = "" if summary == "没有这个工具" else text[:200]
         _record_mcp_entry(
             ctx, started_ms, kind_summary=summary, branch_id=branch_id, scope=vis,
             status=STATUS_REJECTED, detail=detail,

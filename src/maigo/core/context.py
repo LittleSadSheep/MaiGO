@@ -39,6 +39,7 @@ from maigo.core.models import (
     ExperienceEventRow,
     LifeArcRow,
     PersonaAnchorRow,
+    ScheduleOccurrence,
     SessionSignalRow,
 )
 from maigo.core.privacy import (
@@ -47,6 +48,12 @@ from maigo.core.privacy import (
     describe_visibility_scope,
     normalize_visibility,
     sanitize_for_model,
+)
+from maigo.core.schedule import (
+    expand_upcoming_for_context,
+    format_cn_date,
+    format_time_label,
+    render_schedule_brief_section,
 )
 from maigo.runtime import ClockMs, now_ms
 from maigo.storage.db import MaiGODatabase
@@ -58,6 +65,7 @@ from maigo.storage.repos import (
     LifeArcRepo,
     PersonaAnchorRepo,
     PersonRepo,
+    ScheduleRepo,
     SessionRepo,
     SessionSignalRepo,
     TopicSeedRepo,
@@ -93,6 +101,21 @@ class AnchorProjection:
 
 
 @dataclass(frozen=True)
+class ScheduleProjection:
+    """投影给接入端的脱敏日程安排条目（用于回复器精简注入与结构化消费）。"""
+
+    item_id: int
+    date_key: str
+    date_label: str
+    time_label: str
+    category: str
+    certainty: str
+    title: str
+    notes: str
+    is_pinned_preview: bool = False
+
+
+@dataclass(frozen=True)
 class ContextProjection:
     """统一上下文投影结果（供流式视图与签出视图复用）。"""
 
@@ -109,6 +132,10 @@ class ContextProjection:
     pending_outbound_signals: List[SessionSignalRow] = field(default_factory=list)
     # 提及请求方、它还没读的留言；只是读取，真正记成已读由调用它的路由决定
     board_messages: List[BoardMessageProjection] = field(default_factory=list)
+    # 近期窗口内及远期预告的脱敏日程实例（与稳定背景中的排期段严格同源）
+    upcoming_schedule: List[ScheduleProjection] = field(default_factory=list)
+    schedule_window_start: str = ""
+    schedule_window_end: str = ""
 
 
 _THIRD_PERSON_LEAD_RE = re.compile(r"^(?:这|本)场直播中?[，,、\s]*主播")
@@ -181,6 +208,7 @@ class ViewProjector:
         self._arcs = LifeArcRepo(clock_ms=clock_ms)
         self._episodes = EpisodeRepo(clock_ms=clock_ms)
         self._board = BoardRepo(clock_ms=clock_ms)
+        self._schedule = ScheduleRepo(clock_ms=clock_ms)
 
     async def build_context(
         self,
@@ -215,6 +243,20 @@ class ViewProjector:
             promises = self._anchors.list_anchors(
                 conn, anchor_type="promise", statuses=["open"], visibilities=vis_allowed, save_id=save_id, limit=12
             )
+            # 拉取当前场合可见的近期排期与远期预告（按当前作息日展开，同日无增改时稳定背景逐字节一致）
+            schedule_items = self._schedule.list_items(
+                conn, statuses=("planned",), visibilities=vis_allowed, limit=200
+            )
+            schedule_excs = (
+                self._schedule.list_exceptions(conn, item_ids=[item.id for item in schedule_items])
+                if schedule_items
+                else []
+            )
+            sched_start, sched_end, upcoming_occs = expand_upcoming_for_context(
+                schedule_items,
+                schedule_excs,
+                current_day=current_day,
+            )
             wake_hint = self._build_morning_wake_hint(
                 conn,
                 current_day=current_day,
@@ -228,6 +270,9 @@ class ViewProjector:
                 wake_hint=wake_hint,
                 stances=stances,
                 promises=promises,
+                upcoming_schedule=upcoming_occs,
+                schedule_window_start=sched_start,
+                schedule_window_end=sched_end,
                 target_visibility=vis_level,
                 known_external_ids=all_ext_ids,
             )
@@ -343,6 +388,21 @@ class ViewProjector:
                     src_label = branch_label(save_row.last_branch_id) if save_row.last_branch_id else "此前"
                     save_brief = f"当前存档最近记录（来自{src_label}）：{clean_save}"
 
+            schedule_projs = [
+                ScheduleProjection(
+                    item_id=occ.item_id,
+                    date_key=occ.date_key,
+                    date_label=format_cn_date(occ.date_key),
+                    time_label=format_time_label(occ.time_mode, occ.slot_key, occ.start_time, occ.end_time),
+                    category=occ.category,
+                    certainty=occ.certainty,
+                    title=sanitize_for_model(occ.title, all_ext_ids),
+                    notes=sanitize_for_model(occ.notes, all_ext_ids),
+                    is_pinned_preview=occ.is_pinned_preview,
+                )
+                for occ in upcoming_occs[:20]
+            ]
+
             return ContextProjection(
                 brief_etag=etag,
                 stable_brief=None if unchanged else stable_text,
@@ -356,6 +416,9 @@ class ViewProjector:
                 person_directory=directory,
                 pending_outbound_signals=pending_outbound,
                 board_messages=[to_projection(row, all_ext_ids) for row in board_rows],
+                upcoming_schedule=schedule_projs,
+                schedule_window_start=sched_start,
+                schedule_window_end=sched_end,
             )
 
         return await self._db.run(_op)
@@ -397,6 +460,9 @@ class ViewProjector:
         wake_hint: str,
         stances: Sequence[PersonaAnchorRow],
         promises: Sequence[PersonaAnchorRow],
+        upcoming_schedule: Sequence[ScheduleOccurrence],
+        schedule_window_start: str,
+        schedule_window_end: str,
         target_visibility: str,
         known_external_ids: Sequence[str],
     ) -> str:
@@ -454,6 +520,17 @@ class ViewProjector:
                 for item in promises
             ]
             sections.append("【跨端还惦记的约定】\n" + "\n".join(promise_lines))
+
+        # 无论窗口内有无排期都输出显式排期段，明确区分已定档与尚未排定
+        if schedule_window_start and schedule_window_end:
+            sections.append(
+                render_schedule_brief_section(
+                    upcoming_schedule,
+                    window_start=schedule_window_start,
+                    window_end=schedule_window_end,
+                    known_external_ids=known_external_ids,
+                )
+            )
 
         return "\n\n".join(sections)
 

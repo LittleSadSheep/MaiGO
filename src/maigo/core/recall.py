@@ -35,6 +35,8 @@ from maigo.core.models import (
     KnowledgeRelationRow,
     LifeArcRow,
     PersonaAnchorRow,
+    ScheduleExceptionRow,
+    ScheduleItemRow,
 )
 from maigo.core.privacy import (
     allowed_visibilities,
@@ -42,6 +44,11 @@ from maigo.core.privacy import (
     describe_visibility_scope,
     normalize_visibility,
     sanitize_for_model,
+)
+from maigo.core.schedule import (
+    SCHEDULE_CATEGORY_LABELS,
+    SCHEDULE_CERTAINTY_LABELS,
+    next_occurrence_label,
 )
 from maigo.runtime import ClockMs, get_logger, now_ms
 from maigo.storage.db import MaiGODatabase
@@ -53,6 +60,7 @@ from maigo.storage.repos import (
     LifeArcRepo,
     PersonaAnchorRepo,
     PersonRepo,
+    ScheduleRepo,
 )
 from maigo.storage.repos._text import count_term_hits, extract_query_terms
 
@@ -340,6 +348,7 @@ class HybridRecallService:
         self._persons = PersonRepo(clock_ms=clock_ms)
         self._episodes = EpisodeRepo(clock_ms=clock_ms)
         self._knowledge = KnowledgeGraphRepo(clock_ms=clock_ms)
+        self._schedule = ScheduleRepo(clock_ms=clock_ms)
 
         if embedding_client is not None:
             self._client: Optional[EmbeddingClient] = embedding_client
@@ -615,6 +624,27 @@ class HybridRecallService:
                 item = self._format_arc(arc, target_visibility=vis_level, all_ext_ids=all_ext_ids, terms=terms, sparse_rank=rank)
                 cands[item.key] = item
                 rank += 1
+
+            # 4.5 远期/近期日程规划（方便群友询问下周/下月活动时直接查出排期）
+            sched_hits = self._schedule.search(conn, query=query, visibilities=vis_allowed, limit=cap)
+            if sched_hits:
+                sched_excs = self._schedule.list_exceptions(conn, item_ids=[s.id for s in sched_hits])
+                exc_by_item: Dict[int, List[ScheduleExceptionRow]] = {}
+                for exc in sched_excs:
+                    exc_by_item.setdefault(exc.item_id, []).append(exc)
+                today_key = datetime.fromtimestamp(now / 1000.0, tz=self._tz).date().isoformat()
+                for srow in sched_hits:
+                    item = self._format_schedule(
+                        srow,
+                        exc_by_item.get(srow.id, ()),
+                        current_day=today_key,
+                        now_ms_val=now,
+                        all_ext_ids=all_ext_ids,
+                        terms=terms,
+                        sparse_rank=rank,
+                    )
+                    cands[item.key] = item
+                    rank += 1
 
             # 5. L1 原始事件（空壳互动、遗忘请求、遗忘名单与同端回声规则统一走共用排除函数）
             for ev in self._events.search(conn, query=query, since_ms=since_ms, visibilities=vis_allowed, limit=cap * 2):
@@ -968,6 +998,34 @@ class HybridRecallService:
             weight=1.15,
             sparse_rank=sparse_rank,
             term_hits=count_term_hits(f"{arc.title} {raw_body}", terms),
+        )
+
+    def _format_schedule(
+        self,
+        item: ScheduleItemRow,
+        exceptions: Sequence[ScheduleExceptionRow],
+        *,
+        current_day: str,
+        now_ms_val: int,
+        all_ext_ids: Sequence[str],
+        terms: List[str],
+        sparse_rank: Optional[int] = None,
+    ) -> _CandidateItem:
+        """将命中的未来规划格式化为带下次发生日期的召回项，便于回答远期排期提问。"""
+        next_label = next_occurrence_label(item, exceptions, current_day=current_day)
+        cat_label = SCHEDULE_CATEGORY_LABELS.get(item.category, item.category)
+        cert_label = SCHEDULE_CERTAINTY_LABELS.get(item.certainty, item.certainty)
+        clean_title = sanitize_for_model(item.title, all_ext_ids)
+        clean_notes = sanitize_for_model(item.notes, all_ext_ids)
+        note_part = f"：{clean_notes}" if clean_notes else ""
+        return _CandidateItem(
+            key=("schedule", item.id),
+            text=f"[日程规划·{next_label}·{cert_label}·{cat_label}] {clean_title}{note_part}",
+            raw_text=f"{clean_title} {clean_notes}".strip(),
+            occurred_at_ms=now_ms_val,
+            weight=1.32,
+            sparse_rank=sparse_rank,
+            term_hits=count_term_hits(f"{item.title} {item.notes}", terms),
         )
 
     def _format_event(

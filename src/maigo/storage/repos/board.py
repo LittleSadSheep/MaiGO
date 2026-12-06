@@ -182,12 +182,16 @@ class BoardRepo:
         unread_only: bool,
         before_id: Optional[int],
         limit: int,
+        since_ms: Optional[int] = None,
+        until_ms: Optional[int] = None,
     ) -> List[BoardMessageRow]:
-        """按时间倒序取留言，新的在前；可按贴的端、被提及的端筛，可只看还有端没读的。"""
+        """按时间倒序取留言，新的在前；可按贴的端、被提及的端、留言时间段筛，可只看还有端没读的。"""
         rows = conn.execute(
             _MESSAGE_SELECT
             + """
             WHERE (:before_id IS NULL OR m.id < :before_id)
+              AND (:since IS NULL OR m.created_at_ms >= :since)
+              AND (:until IS NULL OR m.created_at_ms < :until)
               AND (:source IS NULL OR m.source_branch = :source COLLATE NOCASE)
               AND (
                 :target IS NULL
@@ -207,6 +211,8 @@ class BoardRepo:
                 "source": source_branch,
                 "target": target_branch,
                 "unread": 1 if unread_only else 0,
+                "since": since_ms,
+                "until": until_ms,
                 "limit": limit,
             },
         ).fetchall()

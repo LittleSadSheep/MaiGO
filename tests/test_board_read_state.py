@@ -240,6 +240,32 @@ async def test_link_is_passed_intact_but_not_written_into_live_context(tmp_path)
             assert "123456789" not in body["live_context"]
 
 
+async def test_dashboard_board_filters_by_time(tmp_path) -> None:
+    app = create_app(make_config(tmp_path))
+    ctx: MaiGOContext = app.state.maigo_ctx
+    async with app.router.lifespan_context(app):
+        await seed_message(ctx, key="t-1", branch="bilibili_ops", targets=["amaidesu"], summary="早的", created_ms=1_000)
+        middle = await seed_message(ctx, key="t-2", branch="amaidesu", targets=["maibot"], summary="中间的", created_ms=2_000)
+        late = await seed_message(ctx, key="t-3", branch="bilibili_ops", targets=["amaidesu"], summary="晚的", created_ms=3_000)
+        async with make_client(app) as client:
+            # 起止之间（含头、不含尾）：只有中间那条
+            body = (await client.get("/api/v1/dashboard/board", params={"since_ms": 1_500, "until_ms": 2_500})).json()
+            assert [item["id"] for item in body["messages"]] == [middle.id]
+            # 只给起点：等于时间戳的那条在内，新的在前
+            body = (await client.get("/api/v1/dashboard/board", params={"since_ms": 2_000})).json()
+            assert [item["id"] for item in body["messages"]] == [late.id, middle.id]
+            # 时间段和按端筛叠加
+            body = (
+                await client.get("/api/v1/dashboard/board", params={"since_ms": 1_500, "source_branch": "bilibili_ops"})
+            ).json()
+            assert [item["id"] for item in body["messages"]] == [late.id]
+            # 时间段和翻页叠加：只取窗口里编号更小的
+            body = (
+                await client.get("/api/v1/dashboard/board", params={"since_ms": 1_500, "before_id": late.id})
+            ).json()
+            assert [item["id"] for item in body["messages"]] == [middle.id]
+
+
 async def test_dashboard_list_filters_and_material_download(tmp_path) -> None:
     app = create_app(make_config(tmp_path))
     ctx: MaiGOContext = app.state.maigo_ctx

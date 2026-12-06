@@ -309,6 +309,8 @@ export function listBoard(query: BoardListQuery = {}): Promise<BoardListResponse
   if (query.source_branch) q.set("source_branch", query.source_branch);
   if (query.target_branch) q.set("target_branch", query.target_branch);
   if (query.unread_only) q.set("unread_only", "true");
+  if (query.since_ms !== undefined) q.set("since_ms", String(query.since_ms));
+  if (query.until_ms !== undefined) q.set("until_ms", String(query.until_ms));
   if (query.limit !== undefined) q.set("limit", String(query.limit));
   if (query.before_id !== undefined) q.set("before_id", String(query.before_id));
   const qs = q.toString();

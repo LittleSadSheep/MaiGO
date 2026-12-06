@@ -214,8 +214,8 @@ sequenceDiagram
 3. 话题与主线（`views/TopicsArcsView.vue`）：待聊话题（带各端是否聊过的记录）与持续主线（`GET/POST/PATCH/DELETE /api/v1/dashboard/arcs`）。
 4. 人物（`views/PersonsView.vue`）：维护跨端人物档案、手工绑定或签发/核销自助口令、审核疑似同人候选、按可见等级预览模型所见文本以及执行遗忘清除。
 5. 各端读到的（`views/PreviewView.vue`）：只读查看某个端在某种可见范围下实际拿到的上下文文字（稳定背景、实时动态、在场人物摘要），数据来自 `GET /api/v1/dashboard/preview-view`，用来核对私聊内容没有进入公开或群聊场合。
-6. 留言板（`views/BoardView.vue`）：各端贴在留言板上的留言，新的在前，每条写明谁贴的、提及了谁、谁读了、谁还没读；可按贴留言的端、被提及的端筛选，或只看还有端没读的。附图在展开时才取回（`GET /api/v1/dashboard/board/materials/{material_id}`）。
-   - `GET /api/v1/dashboard/board`：可选查询参数 `source_branch`、`target_branch`、`unread_only`（布尔，缺省 false）、`limit`（缺省 50，上限 200）、`before_id`（只取编号比它小的，用来加载更早的留言）。响应为 `{"messages", "now_ms"}`，`messages` 新的在前。看板给运营看全部内容：每条带可见范围、原话、对应的原始事件编号 `event_id`，以及每个被提及的端 `targets`（`target_branch`、读的时间 `read_at_ms`、读的时候是哪一场 `checkout_id`）。
+6. 留言板（`views/BoardView.vue`）：各端贴在留言板上的留言，按聊天气泡流排（旧的在上、新的在下，打开停在最底部，有新留言自动往下滚），每条写明谁贴的、提及了谁、谁读了、谁还没读；可按贴留言的端、被提及的端、贴留言的时间段筛选，或只看未读的。附图滚到跟前才取回，点缩略图看原图（`GET /api/v1/dashboard/board/materials/{material_id}`）。
+   - `GET /api/v1/dashboard/board`：可选查询参数 `source_branch`、`target_branch`、`unread_only`（布尔，缺省 false）、`since_ms` / `until_ms`（按贴留言时间筛，含头不含尾）、`limit`（缺省 50，上限 200）、`before_id`（只取编号比它小的，用来加载更早的留言）。响应为 `{"messages", "now_ms"}`，`messages` 新的在前。看板给运营看全部内容：每条带可见范围、原话、对应的原始事件编号 `event_id`，以及每个被提及的端 `targets`（`target_branch`、读的时间 `read_at_ms`、读的时候是哪一场 `checkout_id`）。
    - 新留言贴上来、某个端读到留言后，通过通知流的 `board_message` 与 `board_read` 更新这一页。
 7. 接入（`views/monitor/`）：运行中的场次及其信令、各端在线状态与近期场次、三层记忆库规模与最近入库场次（`GET /api/v1/dashboard/status`），以及调试工具（`POST /api/v1/dashboard/simulate-event` 投递测试事件、立即整理、`POST /api/v1/dashboard/backup` 触发在线热备份、填写访问令牌）。
 8. 往来（`views/InteractionsView.vue`）：按时间查看各接入端、运营与 MaiGO 之间的每一次往来——哪个端、几点、做了什么、结果怎样，用来排障（直播时没带上群里的约定、某个端好像不动了、MaiGO 刚才在干什么）。同一种类的连续往来折成一行，旁边是各端概况，另有把这些往来演一遍的动画回放。

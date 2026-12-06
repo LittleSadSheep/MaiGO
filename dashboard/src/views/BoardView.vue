@@ -23,11 +23,19 @@
           <option v-for="branch in branchOptions" :key="branch.id" :value="branch.id">{{ branch.label }}</option>
         </select>
       </label>
+      <label class="filter">
+        <span class="hint">贴留言时间 从</span>
+        <input v-model="sinceDay" type="date" />
+      </label>
+      <label class="filter">
+        <span class="hint">到（不含当天）</span>
+        <input v-model="untilDay" type="date" />
+      </label>
       <button class="btn" type="button" :class="{ 'btn-ink': unreadOnly }" @click="unreadOnly = !unreadOnly">
         只看未读的
       </button>
       <button
-        v-if="sourceBranch || targetBranch || unreadOnly"
+        v-if="sourceBranch || targetBranch || unreadOnly || sinceDay || untilDay"
         class="btn btn-quiet"
         type="button"
         @click="clearFilters"
@@ -64,6 +72,11 @@
       <div v-if="newBelow" class="new-below">
         <button class="btn btn-ink" type="button" @click="jumpToNew">有新留言，跳到最新 ↓</button>
       </div>
+      <!-- 快速回顶 / 回到底：离两端远了才出现 -->
+      <div v-if="showTop || showBottom" class="jump">
+        <button v-if="showTop" class="jump-btn" type="button" title="回到顶部" @click="toTop">↑</button>
+        <button v-if="showBottom" class="jump-btn" type="button" title="跳到最新" @click="toBottom">↓</button>
+      </div>
     </div>
 
     <!-- 原图放大层：点遮罩任意处关闭；地址归缩略图组件所有，这里只借用渲染 -->
@@ -93,6 +106,9 @@ const PAGE_SIZE = 30;
 const sourceBranch = ref<string>("");
 const targetBranch = ref<string>("");
 const unreadOnly = ref<boolean>(false);
+/** 按贴留言时间筛选：两个日期输入（YYYY-MM-DD），"到"那天不含。空串是不限。 */
+const sinceDay = ref<string>("");
+const untilDay = ref<string>("");
 
 /** 端下拉的选项：来自 /dashboard/branches 的登记端（known_branches 与在线端取并集）。 */
 const branchOptions = ref<Array<{ id: string; label: string }>>([]);
@@ -122,8 +138,18 @@ function buildQuery(): BoardListQuery {
     source_branch: sourceBranch.value || undefined,
     target_branch: targetBranch.value || undefined,
     unread_only: unreadOnly.value || undefined,
+    since_ms: dayToMs(sinceDay.value),
+    until_ms: dayToMs(untilDay.value, true),
     limit: PAGE_SIZE,
   };
+}
+
+/** 日期输入转毫秒：从=当天零点，到=次天零点（接口含头不含尾）。空串或无效值返回 undefined。 */
+function dayToMs(value: string, endOfDay = false): number | undefined {
+  if (!value) return undefined;
+  const day = new Date(`${value}T00:00:00`);
+  if (Number.isNaN(day.getTime())) return undefined;
+  return endOfDay ? day.getTime() + 86_400_000 : day.getTime();
 }
 
 // ---- 聊天流的行：日期分隔条 + 气泡 ----
@@ -161,6 +187,9 @@ const chatEl = ref<HTMLElement | null>(null);
 const newBelow = ref<boolean>(false);
 /** 吸底：程序滚到底之后置真；用户自己往上翻就解除。解除前，图片加载把内容撑高时要贴回底部。 */
 const stickBottom = ref<boolean>(true);
+/** 离顶部/底部远了吗：决定两个快速跳转按钮显不显示。 */
+const showTop = ref<boolean>(false);
+const showBottom = ref<boolean>(false);
 
 function isNearBottom(): boolean {
   const el = chatEl.value;
@@ -174,12 +203,36 @@ function scrollToBottom(): void {
 }
 
 function onScroll(): void {
+  const el = chatEl.value;
+  if (el) {
+    showTop.value = el.scrollTop > 300 && el.scrollHeight > el.clientHeight + 600;
+    showBottom.value = !isNearBottom();
+  }
   if (isNearBottom()) {
     stickBottom.value = true;
     if (newBelow.value) void jumpToNew();
   } else {
     stickBottom.value = false;
   }
+}
+
+/** 直接跳到顶部 / 底部（不用平滑滚动：动画途中懒加载的图片会触发吸底，把滚动打断）。
+ * 跳完立刻手动刷新一次按钮显隐：滚动事件要等下一帧才派发，点完当帧就该是最终样子。 */
+function toTop(): void {
+  const el = chatEl.value;
+  if (!el) return;
+  stickBottom.value = false;
+  el.scrollTop = 0;
+  onScroll();
+}
+
+function toBottom(): void {
+  const el = chatEl.value;
+  if (!el) return;
+  stickBottom.value = true;
+  newBelow.value = false;
+  el.scrollTop = el.scrollHeight;
+  onScroll();
 }
 
 /** 气泡里的图片加载完会把已经排好的内容撑高，人就被顶离底部了；
@@ -253,15 +306,17 @@ async function loadOlder(): Promise<void> {
 
 // ---- 筛选变化：翻页作废，重新取第一页并停到底部 ----
 
-watch([sourceBranch, targetBranch, unreadOnly], () => {
+watch([sourceBranch, targetBranch, unreadOnly, sinceDay, untilDay], () => {
   void reloadFirstPage(true);
 });
 
-/** 清空筛选：三个条件一起回到"不限"。 */
+/** 清空筛选：端、日期、未读一起回到"不限"。 */
 function clearFilters(): void {
   sourceBranch.value = "";
   targetBranch.value = "";
   unreadOnly.value = false;
+  sinceDay.value = "";
+  untilDay.value = "";
 }
 
 // ---- 端下拉选项 ----
@@ -407,6 +462,33 @@ onUnmounted(() => {
 
 .new-below .btn {
   pointer-events: auto;
+}
+
+/* 快速回顶/回底的圆钮：浮在聊天区右下角 */
+.jump {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.jump-btn {
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--rule);
+  border-radius: 50%;
+  background: var(--white);
+  color: var(--ink);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 1px 4px rgba(22, 24, 29, 0.14);
+}
+
+.jump-btn:hover {
+  background: var(--soft);
 }
 
 .load-error {

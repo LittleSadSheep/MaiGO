@@ -671,6 +671,9 @@ export interface BoardListQuery {
   target_branch?: string;
   /** 只看还有端没读的。 */
   unread_only?: boolean;
+  /** 只看这段时间贴的（毫秒时间戳，含头不含尾）。 */
+  since_ms?: number;
+  until_ms?: number;
   limit?: number;
   /** 只取编号比它小的留言，用来加载更早的一段。 */
   before_id?: number;

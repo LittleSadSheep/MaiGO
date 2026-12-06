@@ -189,6 +189,8 @@ class BoardService:
         unread_only: bool = False,
         before_id: Optional[int] = None,
         limit: int = 50,
+        since_ms: Optional[int] = None,
+        until_ms: Optional[int] = None,
     ) -> List[BoardMessageRow]:
         """看板读留言板：按时间倒序，带每条的提及记录与材料。"""
         return await self._db.run(
@@ -199,6 +201,8 @@ class BoardService:
                 unread_only=unread_only,
                 before_id=before_id,
                 limit=limit,
+                since_ms=since_ms,
+                until_ms=until_ms,
             )
         )
 

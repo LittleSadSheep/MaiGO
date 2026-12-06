@@ -848,14 +848,18 @@ async def list_board(
     unread_only: bool = Query(default=False),
     limit: int = Query(default=50, ge=1, le=200),
     before_id: Optional[int] = Query(default=None, ge=1),
+    since_ms: Optional[int] = Query(default=None, ge=0),
+    until_ms: Optional[int] = Query(default=None, ge=0),
 ) -> BoardListOut:
-    """按时间倒序读留言板（新的在前），给看板的“留言板”页；可按贴的端、被提及的端筛。"""
+    """按时间倒序读留言板（新的在前），给看板的“留言板”页；可按贴的端、被提及的端、留言时间段筛。"""
     rows = await ctx.board.list_messages(
         source_branch=(source_branch or "").strip().lower() or None,
         target_branch=(target_branch or "").strip().lower() or None,
         unread_only=unread_only,
         before_id=before_id,
         limit=limit,
+        since_ms=since_ms,
+        until_ms=until_ms,
     )
     return BoardListOut(messages=[_board_detail_out(row) for row in rows], now_ms=int(ctx.clock_ms()))
 

@@ -99,14 +99,14 @@
   --z-toast: 60;
 }
 
-/* 深色：纸面 #1b1b1b，往上每一层按同一档灰阶分层，不掺蓝。
+/* 深色：纸面 #121212，往上每一层按同一档灰阶分层，不掺蓝。
    走 data-theme 而不直接用媒体查询：index.html 的内联脚本在样式生效前就按“用户选的档位或系统外观”
    把 data-theme 写好了，这里只有一套规则；用户选了“浅色”就不会被系统外观带着变。
    三种有含义的颜色（墨色、红、黄）语义不变，只是调亮到在暗底上读得清。 */
 :root[data-theme="dark"] {
   color-scheme: dark;
 
-  --paper: #1b1b1b;
+  --paper: #121212;
   --white: #242424;
   --ink: #e8e8e8;
   --ink2: #a3a3a3;
@@ -114,8 +114,9 @@
   --rule-strong: #4a4a4a;
   --soft: #2a2a2a;
   --row-hover: #262626;
-  --on-ink: #1b1b1b;
-  --on-ink-muted: rgba(27, 27, 27, 0.7);
+  /* 反白按钮上的字取纸面同色，深色下就是 #121212。 */
+  --on-ink: #121212;
+  --on-ink-muted: rgba(18, 18, 18, 0.7);
   --ink-hover: #d6d6d6;
 
   --red: #ef5a4f;
@@ -143,7 +144,7 @@
 
   --focus-ring: rgba(232, 232, 232, 0.16);
   --mask: rgba(0, 0, 0, 0.62);
-  --topbar-bg: rgba(27, 27, 27, 0.88);
+  --topbar-bg: rgba(18, 18, 18, 0.88);
   --topbar-shadow:
     0 1px 2px rgba(0, 0, 0, 0.4),
     0 8px 24px rgba(0, 0, 0, 0.35);

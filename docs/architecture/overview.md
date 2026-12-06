@@ -70,6 +70,7 @@ src/maigo/
 │   ├── identity.py          # 跨端人物档案、显式绑定、口令与遗忘逻辑
 │   ├── ingest.py            # 原始事件上报与实体关系图谱写入用例
 │   ├── sessions.py          # 会话签出/心跳/实时信令/签入用例编排
+│   ├── board.py             # 留言板用例：贴留言、记已读、看板读取与取附图
 │   ├── digest.py            # 日内整理引擎与后台调度器
 │   ├── digest_rules.py      # 时段划分规则、规则抽取器与可选 LLM 客户端
 │   ├── recall.py            # 全文 + 向量双路混合检索
@@ -80,7 +81,7 @@ src/maigo/
 │   ├── db.py                # 单写锁调度器与 WAL 连接管理
 │   ├── schema.py            # 表结构、FTS5 索引与触发器定义
 │   ├── migrations.py        # Schema 版本升级脚本
-│   └── repos/               # events / timeline / arcs / anchors / topics / persons / sessions / embeddings / interactions
+│   └── repos/               # events / timeline / arcs / anchors / topics / persons / sessions / embeddings / interactions / board
 └── server/                  # HTTP、SSE、MCP 与 Web 看板托管层
     ├── app.py               # FastAPI 装配与生命周期管理
     ├── auth.py              # Bearer 鉴权与请求上下文注入
@@ -91,6 +92,7 @@ src/maigo/
         ├── sync.py          # /health、事件上报、上下文视图、回忆检索、话题消费、SSE
         ├── sessions.py      # 会话签出、心跳、信令与签入
         ├── media.py         # 临时图片上传与读取
+        ├── board.py         # 贴留言与取留言附图
         └── dashboard.py     # Web 看板管理接口
 ```
 
@@ -118,6 +120,9 @@ src/maigo/
 | 话题池 | `topic_seeds` | 携带摘要、主观评价和消费分支记录 `consumed_branches` 的待聊话题 | 为直播和群聊提供日常谈资，避免在不同分支机械复读 |
 | 人物档案与存档状态 | `persons`、`save_states` | 显式绑定的跨平台人物记录及按 `save_id` 汇总的游戏世界近况 | 跨端识别联系人并延续跨宿主游戏进度 |
 | 往来记录 | `interaction_log` | 各接入端、运营与 MaiGO 之间每一次往来的时间、端、种类、要点与结果；只追加，不设保留期，不进入任何上下文输出 | 排障时按时间查是哪个端、哪一步出了问题；看板“往来”页的唯一数据来源 |
+| 留言板 | `board_messages`、`board_targets`、`board_materials` | 每条留言指向它作为原始事件入库的那一行，点名记录按被点名的端各一行，材料是链接或附图；留言本身不过期 | 各端之间点名留通知；看板“留言板”页的数据来源 |
+
+留言板（术语见 [`CONTEXT.md`](../../CONTEXT.md)）不新增一种记忆内容：一条留言就是贴留言那个端的一条原始事件，整理引擎照常把它归纳成待聊话题、持续主线或观点与约定。`board_messages` 只记下这条事件点名给了谁。被点名的端在签出或拉取上下文时读到点名给它、它还没读过的留言——放进响应的 `board_messages` 字段，同时写进实时动态的文字——读到就算已读，对每个被点名的端各记一次。附图存成文件（临时图片目录旁边的 `board_media`，不过期），与按时间清理的临时中转图片分开。留言板与场次实时信令并存，互不改动。
 
 ### 3.2 后台整理节奏与校验规则
 

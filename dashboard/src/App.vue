@@ -54,6 +54,7 @@ import PersonsView from "./views/PersonsView.vue";
 import PreviewView from "./views/PreviewView.vue";
 import MonitorView from "./views/MonitorView.vue";
 import InteractionsView from "./views/InteractionsView.vue";
+import BoardView from "./views/BoardView.vue";
 
 /** 页面 id 与组件的对应关系（唯一一处）。 */
 const PAGE_COMPONENTS: Record<string, Component> = {
@@ -63,6 +64,7 @@ const PAGE_COMPONENTS: Record<string, Component> = {
   persons: PersonsView,
   preview: PreviewView,
   monitor: MonitorView,
+  board: BoardView,
   interactions: InteractionsView,
 };
 

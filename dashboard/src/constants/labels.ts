@@ -16,6 +16,7 @@ export const PAGES: PageDefinition[] = [
   { id: "topics", label: "话题与主线" },
   { id: "persons", label: "人物" },
   { id: "preview", label: "各端读到的" },
+  { id: "board", label: "留言板" },
   { id: "monitor", label: "接入" },
   { id: "interactions", label: "往来" },
 ];
@@ -275,6 +276,7 @@ const INTERACTION_KIND_LABELS: Record<string, string> = {
   checkout: "签出",
   checkin: "签入",
   signal: "收发信令",
+  board: "贴留言",
   promise: "约定结案",
   recall: "回忆检索",
   mcp: "MCP 工具调用",

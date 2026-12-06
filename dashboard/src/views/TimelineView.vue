@@ -94,7 +94,7 @@
               :is-today="isViewingToday"
               @select-slot="onSelectSlot"
             />
-            <section ref="digestSection">
+            <section>
               <!-- 换时段时整块纪要换一次，方向跟着点击走：点了右边的时段，新内容从右边进来。 -->
               <Transition :name="digestSwap" mode="out-in">
                 <SlotDigest
@@ -128,7 +128,7 @@
 /** “今天”页：各端时间图、时段纪要、待处理面板、持续主线摘要与记录导出。
  * 数据来自 getTimeline（带 events_for_day）与 listBranches；没有刷新按钮和轮询，
  * 更新靠实时通知流（events_ingested / brief_updated 重取时间线，presence_updated 重取分支列表）。 */
-import { computed, nextTick, onActivated, onDeactivated, onMounted, onUnmounted, ref } from "vue";
+import { computed, onActivated, onDeactivated, onMounted, onUnmounted, ref } from "vue";
 import { getTimeline, listBranches, triggerSynthesize } from "../api/endpoints";
 import type { BranchesResponse, ChronicleSlot, ExperienceEvent, TimelineResponse } from "../api/types";
 import { branchModeLabel, branchName } from "../constants/labels";
@@ -425,8 +425,6 @@ function defaultSlotKey(data: TimelineResponse): string {
   return "afternoon";
 }
 
-const digestSection = ref<HTMLElement | null>(null);
-
 function onSelectSlot(slotKey: string): void {
   // 点的时段在当前时段的哪一侧，纪要就往哪一侧换：右边来的从右边进，左边来的从左边进。
   const from = (SLOT_KEYS as readonly string[]).indexOf(selectedSlot.value);
@@ -434,11 +432,6 @@ function onSelectSlot(slotKey: string): void {
   digestSwap.value = to >= from ? "swap-next" : "swap-prev";
   slotTouched.value = true;
   selectedSlot.value = slotKey;
-  // 点时段块后把纪要滚进视野（在下一帧等选中内容渲染完再滚）；关掉了动效的人直接跳过去，不做平滑滚动。
-  void nextTick(() => {
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    digestSection.value?.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
-  });
 }
 
 // ---- 选中时段的纪要数据 ----

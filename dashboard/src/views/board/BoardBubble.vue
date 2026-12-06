@@ -9,9 +9,12 @@
       <!-- 黄色标签只给"要你处理"的事：还有端没读的留言正属于此 -->
       <span v-if="unreadCount > 0" class="tag tag-amber">{{ unreadCount }} 个端未读</span>
     </div>
-    <!-- 气泡：还有端没读的留言带一条黄色侧线 -->
+    <!-- 气泡：还有端没读的留言带一条黄色侧线。被提及的端以 @ 开头写在正文最前面，
+         聊天软件的惯例：这条在喊谁，一眼可见 -->
     <div class="bubble" :class="{ 'bubble-unread': unreadCount > 0 }">
-      <p class="summary">{{ message.summary }}</p>
+      <p class="summary">
+        <span v-for="target in message.targets" :key="target.target_branch" class="mention">@{{ branchName(target.target_branch) }}</span>{{ message.summary }}
+      </p>
       <!-- 想法与原话有才显示；原话用楷体引用在气泡里 -->
       <p v-if="message.reaction" class="reaction">{{ message.reaction }}</p>
       <p v-if="message.verbatim" class="speech verbatim">「{{ message.verbatim }}」</p>
@@ -33,11 +36,10 @@
         />
       </div>
     </div>
-    <!-- 气泡下面一行：@了谁、读没读 -->
+    <!-- 气泡下面一行：每个被提及的端各带 @，配上读没读 -->
     <div class="foot">
-      <span class="hint at-label">@</span>
       <span v-for="target in message.targets" :key="target.target_branch" class="target">
-        <span class="target-name">{{ branchName(target.target_branch) }}</span>
+        <span class="target-name">@{{ branchName(target.target_branch) }}</span>
         <span
           v-if="target.read_at_ms !== null"
           class="hint"
@@ -135,6 +137,16 @@ function isWebLink(url: string): boolean {
   margin: 0;
 }
 
+/* 正文开头的 @端名：白底小名牌，在灰气泡里一眼可见；一个端一个 @ */
+.mention {
+  display: inline-block;
+  background: var(--white);
+  border-radius: 3px;
+  padding: 0 4px;
+  margin-right: 5px;
+  font-weight: 650;
+}
+
 .reaction {
   margin: 4px 0 0;
   color: var(--ink2);
@@ -177,10 +189,6 @@ function isWebLink(url: string): boolean {
   gap: 4px 12px;
   margin-top: 5px;
   font-size: var(--font-size-xs);
-}
-
-.at-label {
-  margin-right: -8px;
 }
 
 .target {

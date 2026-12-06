@@ -7,39 +7,42 @@
     </div>
     <p v-else-if="!sessions.length" class="muted">现在没有正在运行的场次。</p>
 
-    <div v-for="session in sessions" :key="session.checkout_id" class="session-block">
-      <div class="session-head">
-        <b class="session-name">{{ branchName(session.branch_id) }}</b>
-        <span v-if="session.save_id" class="muted">存档 {{ session.save_id }}</span>
-        <!-- 红色标签只给正在进行的事：按存档运行和直播/彩排中都用它 -->
-        <span class="tag tag-red">{{ runningLabel(session) }}</span>
-        <span class="muted">{{ elapsedPrefix(session) }} {{ elapsedText(session) }}</span>
-        <span v-if="pendingCount(session.checkout_id) > 0" class="muted">信令 {{ pendingCount(session.checkout_id) }} 条待处理</span>
-      </div>
+    <!-- 场次开播、结束时不凭空出现或消失：新场次落进来，结束的淡出，其余平滑补位。 -->
+    <TransitionGroup name="list" tag="div" class="sessions">
+      <div v-for="session in sessions" :key="session.checkout_id" class="session-block">
+        <div class="session-head">
+          <b class="session-name">{{ branchName(session.branch_id) }}</b>
+          <span v-if="session.save_id" class="muted">存档 {{ session.save_id }}</span>
+          <!-- 红色标签只给正在进行的事：按存档运行和直播/彩排中都用它 -->
+          <span class="tag tag-red">{{ runningLabel(session) }}</span>
+          <span class="muted">{{ elapsedPrefix(session) }} {{ elapsedText(session) }}</span>
+          <span v-if="pendingCount(session.checkout_id) > 0" class="muted">信令 {{ pendingCount(session.checkout_id) }} 条待处理</span>
+        </div>
 
-      <div v-if="signalError" class="error-line">
-        <span class="muted">{{ signalError }}</span>
-        <button class="btn btn-quiet" type="button" @click="reloadSignals">重试</button>
-      </div>
-      <p v-else-if="!signalsOf(session.checkout_id).length" class="muted">这一场还没有信令。</p>
-      <ul v-else class="sig-list">
-        <li v-for="sig in signalsOf(session.checkout_id)" :key="sig.id" class="sig-row">
-          <time class="sig-time">{{ formatClock(sig.created_at_ms) }}</time>
-          <span><SourceMark :branch-id="sig.source_branch" /></span>
-          <!-- 箭头与去向两格始终渲染，保证各列对齐；去向为空时留空 -->
-          <span class="arr">{{ sig.target_branch ? "→" : "" }}</span>
-          <span><SourceMark v-if="sig.target_branch" :branch-id="sig.target_branch" /></span>
-          <span><span class="tag">{{ signalStatusLabel(sig.status) }}</span></span>
-          <span class="sig-body">
-            <span class="sig-meta">
-              {{ sig.requester ? `${sig.requester}拜托` : signalKindLabel(sig.kind) }}
-              <template v-if="sig.requester">（{{ signalKindLabel(sig.kind) }}）</template>
+        <div v-if="signalError" class="error-line">
+          <span class="muted">{{ signalError }}</span>
+          <button class="btn btn-quiet" type="button" @click="reloadSignals">重试</button>
+        </div>
+        <p v-else-if="!signalsOf(session.checkout_id).length" class="muted">这一场还没有信令。</p>
+        <ul v-else class="sig-list">
+          <li v-for="sig in signalsOf(session.checkout_id)" :key="sig.id" class="sig-row">
+            <time class="sig-time">{{ formatClock(sig.created_at_ms) }}</time>
+            <span><SourceMark :branch-id="sig.source_branch" /></span>
+            <!-- 箭头与去向两格始终渲染，保证各列对齐；去向为空时留空 -->
+            <span class="arr">{{ sig.target_branch ? "→" : "" }}</span>
+            <span><SourceMark v-if="sig.target_branch" :branch-id="sig.target_branch" /></span>
+            <span><span class="tag">{{ signalStatusLabel(sig.status) }}</span></span>
+            <span class="sig-body">
+              <span class="sig-meta">
+                {{ sig.requester ? `${sig.requester}拜托` : signalKindLabel(sig.kind) }}
+                <template v-if="sig.requester">（{{ signalKindLabel(sig.kind) }}）</template>
+              </span>
+              <span class="speech sig-content">{{ sig.content }}</span>
             </span>
-            <span class="speech sig-content">{{ sig.content }}</span>
-          </span>
-        </li>
-      </ul>
-    </div>
+          </li>
+        </ul>
+      </div>
+    </TransitionGroup>
   </div>
 </template>
 
@@ -171,6 +174,11 @@ onUnmounted(deactivate);
 </script>
 
 <style scoped>
+.sessions {
+  /* 离开列表的场次要脱离文档流（见 .list-leave-active），容器得是定位参考。 */
+  position: relative;
+}
+
 .session-block {
   padding: 10px 0 4px;
 }

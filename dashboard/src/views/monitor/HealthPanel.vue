@@ -127,6 +127,14 @@ onUnmounted(offIngested);
   display: flex;
   flex-direction: column;
   gap: 4px;
+  transition:
+    border-color var(--dur-1) var(--ease-std),
+    box-shadow var(--dur-2) var(--ease-std);
+}
+
+.stat-box:hover {
+  border-color: var(--rule-strong);
+  box-shadow: var(--shadow-1);
 }
 
 .type-badges {

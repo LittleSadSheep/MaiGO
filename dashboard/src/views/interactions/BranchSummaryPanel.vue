@@ -118,6 +118,19 @@ function kindStatsParts(byKind: Record<string, number>): string[] {
   text-align: left;
   font-family: inherit;
   cursor: pointer;
+  transition:
+    border-color var(--dur-1) var(--ease-std),
+    box-shadow var(--dur-2) var(--ease-std),
+    transform var(--dur-1) var(--ease-std);
+}
+
+.ep-card:hover {
+  border-color: var(--rule-strong);
+  box-shadow: var(--shadow-2);
+}
+
+.ep-card:active {
+  transform: translateY(1px);
 }
 
 .ep-card.on {

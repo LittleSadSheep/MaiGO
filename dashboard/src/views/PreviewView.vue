@@ -53,7 +53,10 @@
           <span class="meta">{{ currentBranchLabel }}，{{ visibilityLabel(visibility) }} · 版本 {{ etagShort }}</span>
           <button class="btn btn-quiet copy-btn" type="button" :disabled="!preview" @click="copyBrief">复制</button>
         </div>
-        <pre>{{ preview?.stable_brief || "（空）" }}</pre>
+        <!-- 取回新数据时整段文字换一次：旧内容淡掉，新内容浮上来；取数途中旧文字压淡等着。 -->
+        <Transition name="swap" mode="out-in">
+          <pre :key="`brief-${previewVersion}`" :class="{ 'is-busy': previewLoading }">{{ preview?.stable_brief || "（空）" }}</pre>
+        </Transition>
         <div class="prompt-foot">
           <span class="meta">
             稳定背景在各端读的时候一字不变，为了让模型的前缀缓存一直能用；它只收已经封存的时段，还在进行的时段在实时动态里。
@@ -68,7 +71,9 @@
             <b>实时动态</b>
             <span class="meta">每次请求时现算，跟着当下变</span>
           </div>
-          <pre>{{ preview?.live_context || "（空）" }}</pre>
+          <Transition name="swap" mode="out-in">
+            <pre :key="`live-${previewVersion}`" :class="{ 'is-busy': previewLoading }">{{ preview?.live_context || "（空）" }}</pre>
+          </Transition>
           <div class="prompt-foot">
             <span class="meta">
               别的端有场次在运行时，这一段的最前面会写明“你此刻正在××开直播……”并带上那场的实时事项；
@@ -100,8 +105,10 @@
             <input v-model="activeActors" class="actor-input" placeholder="平台:账号，例如 qq:placeholder-user-a；多个用逗号隔开" @keydown.enter="applyActors" />
             <button class="btn" type="button" :disabled="previewLoading" @click="applyActors">查看</button>
           </div>
-          <pre v-if="actorHints" class="actor-box">{{ actorHints }}</pre>
-          <p v-else class="hint">没有命中。填了在场账号并命中已绑定的档案时，这里显示各端模型会拿到的人物摘要。</p>
+          <Transition name="fade">
+            <pre v-if="actorHints" class="actor-box">{{ actorHints }}</pre>
+            <p v-else class="hint">没有命中。填了在场账号并命中已绑定的档案时，这里显示各端模型会拿到的人物摘要。</p>
+          </Transition>
         </div>
       </div>
     </div>
@@ -167,6 +174,9 @@ const visibility = ref<string>("group");
 
 const preview = ref<PreviewViewResponse | null>(null);
 const previewLoading = ref(false);
+/** 每取回一次上下文就加一：两段文字用它做 key，取回新数据时一起换一次。
+ * 不用端和场合做 key，是因为点了切换以后数据还没回来，旧文字要留着（压淡）而不是先消失。 */
+const previewVersion = ref(0);
 const loadError = ref("");
 const activeActors = ref("");
 /** 点“查看”时实际交给后端的在场账号。收到通知自动重取时也用它，不把还没提交的输入带进去。 */
@@ -255,6 +265,7 @@ async function fetchPreview(): Promise<void> {
       target_visibility: visibility.value,
       active_actors: appliedActors.value,
     });
+    previewVersion.value += 1;
     loadError.value = "";
   } catch (error) {
     loadError.value = error instanceof Error ? error.message : String(error);
@@ -362,29 +373,6 @@ onUnmounted(() => {
   font-size: 13px;
   color: var(--ink2);
 }
-.seg {
-  display: inline-flex;
-  border: 1px solid var(--rule);
-  border-radius: 6px;
-  overflow: hidden;
-  background: var(--white);
-}
-.seg button {
-  padding: 3px 10px;
-  font-size: 13px;
-  color: var(--ink2);
-  background: none;
-  border: 0;
-  border-left: 1px solid var(--rule);
-  cursor: pointer;
-}
-.seg button:first-child {
-  border-left: 0;
-}
-.seg button.on {
-  background: var(--ink);
-  color: #fff;
-}
 
 /* 读取失败的一行说明加重试入口 */
 .load-error {
@@ -441,6 +429,11 @@ onUnmounted(() => {
   font-size: 14px;
   line-height: 1.85;
   color: var(--ink);
+  transition: opacity var(--dur-2) var(--ease-std);
+}
+/* 正在重新取数：旧文字先压淡，取回来再换上新文字。 */
+.prompt-card pre.is-busy {
+  opacity: 0.5;
 }
 .prompt-foot {
   padding: 10px 16px 12px;

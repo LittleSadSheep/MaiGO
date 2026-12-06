@@ -8,14 +8,15 @@
         <button v-if="hasNewPending" class="btn btn-xs live-btn" type="button" @click="emit('refresh')">
           有新往来，点这里刷新
         </button>
-        <template v-else><i></i>有新往来会自动出现</template>
+        <template v-else><i class="is-live"></i>有新往来会自动出现</template>
       </span>
     </div>
 
     <p v-if="entries.length === 0" class="muted empty-line">这段时间没有往来。</p>
 
-    <div v-else>
-      <template v-for="row in rows" :key="row.key">
+    <!-- 新往来从上面落进列表，筛掉或折掉的行淡出，其余行平滑补位（过渡类在 styles.css 的 .list-*）。 -->
+    <TransitionGroup v-else name="list" tag="div" class="rows">
+      <div v-for="row in rows" :key="row.key" class="lgroup">
         <!-- 组头行：单条的组就是这条往来本身；多条的组显示这一段的合计 -->
         <div class="lrow" :class="{ fail: row.problem !== null }">
           <time>{{ row.time }}</time>
@@ -40,33 +41,43 @@
         </div>
         <!-- 被拒或失败的行下面展开一块红色说明：原因、状态码、耗时；成功时不出现。
              没记下原因时不印“原因”这一行，免得出现一句空话 -->
-        <div v-if="row.problem" class="ldetail">
-          <div v-if="row.problem.detail"><b>原因</b>　{{ row.problem.detail }}</div>
-          <div><b>结果</b>　{{ problemResultText(row.problem) }}</div>
-          <div class="hint">只记下是哪个字段、什么原因；上报的原文不记。</div>
-        </div>
+        <Transition name="collapse">
+          <div v-if="row.problem" class="collapse-wrap">
+            <div class="collapse-inner">
+              <div class="ldetail">
+                <div v-if="row.problem.detail"><b>原因</b>　{{ row.problem.detail }}</div>
+                <div><b>结果</b>　{{ problemResultText(row.problem) }}</div>
+                <div class="hint">只记下是哪个字段、什么原因；上报的原文不记。</div>
+              </div>
+            </div>
+          </div>
+        </Transition>
         <!-- 展开后的组：组里每条往来各占一行，显示口径与单条的组一致 -->
-        <template v-if="row.expanded">
-          <template v-for="entry in row.entries" :key="entry.id">
-            <div class="lrow sub" :class="{ fail: entry.status !== 'ok' }">
-              <time>{{ formatHHMMSS(entry.occurred_ms) }}</time>
-              <span class="source-mark" :title="interactionSourceName(entry)">{{ interactionSourceMark(entry) }}</span>
-              <span class="lkind">{{ interactionKindLabel(entry.kind) }}</span>
-              <span class="lsum">{{ entrySummary(entry) }}</span>
-              <span class="lres">
-                <span v-if="entry.status !== 'ok'" class="tag tag-red">{{ problemTagText(entry) }}</span>
-                <span v-else>{{ formatDuration(entry.duration_ms) }}</span>
-              </span>
+        <Transition name="collapse">
+          <div v-if="row.expanded" class="collapse-wrap">
+            <div class="collapse-inner">
+              <template v-for="entry in row.entries" :key="entry.id">
+                <div class="lrow sub" :class="{ fail: entry.status !== 'ok' }">
+                  <time>{{ formatHHMMSS(entry.occurred_ms) }}</time>
+                  <span class="source-mark" :title="interactionSourceName(entry)">{{ interactionSourceMark(entry) }}</span>
+                  <span class="lkind">{{ interactionKindLabel(entry.kind) }}</span>
+                  <span class="lsum">{{ entrySummary(entry) }}</span>
+                  <span class="lres">
+                    <span v-if="entry.status !== 'ok'" class="tag tag-red">{{ problemTagText(entry) }}</span>
+                    <span v-else>{{ formatDuration(entry.duration_ms) }}</span>
+                  </span>
+                </div>
+                <div v-if="entry.status !== 'ok'" class="ldetail">
+                  <div v-if="entry.detail"><b>原因</b>　{{ entry.detail }}</div>
+                  <div><b>结果</b>　{{ problemResultText(entry) }}</div>
+                  <div class="hint">只记下是哪个字段、什么原因；上报的原文不记。</div>
+                </div>
+              </template>
             </div>
-            <div v-if="entry.status !== 'ok'" class="ldetail">
-              <div v-if="entry.detail"><b>原因</b>　{{ entry.detail }}</div>
-              <div><b>结果</b>　{{ problemResultText(entry) }}</div>
-              <div class="hint">只记下是哪个字段、什么原因；上报的原文不记。</div>
-            </div>
-          </template>
-        </template>
-      </template>
-    </div>
+          </div>
+        </Transition>
+      </div>
+    </TransitionGroup>
 
     <div class="lfoot">
       <button
@@ -223,6 +234,11 @@ function problemResultText(entry: InteractionEntry): string {
 }
 
 /* 往来行：时刻 / 端方标 / 种类 / 要点 / 结果 五列对齐 */
+.rows {
+  /* 离开列表的行要脱离文档流（见 .list-leave-active），容器得是定位参考。 */
+  position: relative;
+}
+
 .lrow {
   display: grid;
   grid-template-columns: 64px 22px 116px minmax(0, 1fr) auto;
@@ -230,6 +246,14 @@ function problemResultText(entry: InteractionEntry): string {
   align-items: baseline;
   padding: 8px 0;
   border-top: 1px solid var(--rule);
+  transition:
+    background-color var(--dur-1) var(--ease-std),
+    box-shadow var(--dur-1) var(--ease-std);
+}
+
+/* 鼠标落在哪一行，哪一行底色变浅；被拒或失败的行保持红底不动。 */
+.lrow:not(.fail):hover {
+  background: var(--paper);
 }
 
 .lrow time {

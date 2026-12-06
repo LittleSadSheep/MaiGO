@@ -486,6 +486,7 @@ onUnmounted(stopLoop);
 .rp-svg .edge {
   stroke: var(--rule);
   stroke-width: 1.5;
+  transition: stroke var(--dur-1) var(--ease-std);
 }
 .rp-svg .edge.hot {
   stroke: var(--ink);
@@ -494,6 +495,9 @@ onUnmounted(stopLoop);
   fill: var(--white);
   stroke: var(--rule);
   stroke-width: 1.5;
+  transition:
+    fill var(--dur-1) var(--ease-std),
+    stroke var(--dur-1) var(--ease-std);
 }
 .rp-svg .node.hot rect {
   stroke: var(--ink);

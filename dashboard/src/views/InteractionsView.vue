@@ -44,7 +44,8 @@
         </button>
       </div>
 
-      <div v-show="viewMode === 'list'" class="log-grid">
+      <!-- 两个视图都用 v-show 保活（回放的进度不丢），切回来时各播一次入场动画。 -->
+      <div v-show="viewMode === 'list'" class="log-grid enter-fade-up">
         <InteractionList
           :entries="entries"
           :total="listTotal"
@@ -68,12 +69,12 @@
 
       <!-- 动画视图：切过来时按当前时间范围取一次数据，不受种类和结果筛选影响。
            ReplayPanel 自带面板外观，这里不再套一层面板；取数失败和读取中各占一块 -->
-      <div v-show="viewMode === 'replay'">
+      <div v-show="viewMode === 'replay'" class="enter-fade-up">
         <section v-if="replayError" class="panel">
           <p class="replay-error">没能取到回放的数据：{{ replayError }}</p>
         </section>
         <section v-else-if="replayLoading" class="panel">
-          <p class="muted">正在读取回放的数据…</p>
+          <p class="muted is-loading">正在读取回放的数据…</p>
         </section>
         <ReplayPanel
           v-else
@@ -86,7 +87,7 @@
       </div>
     </template>
 
-    <p v-else class="muted">正在读取往来的数据…</p>
+    <p v-else class="muted is-loading">正在读取往来的数据…</p>
   </div>
 </template>
 
@@ -359,44 +360,9 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.seg {
-  display: inline-flex;
-  border: 1px solid var(--rule);
-  border-radius: var(--radius);
-  overflow: hidden;
-  background: var(--white);
-}
-
-.seg button {
-  border: 0;
-  background: none;
-  padding: 3px 10px;
-  font-size: 13px;
-  color: var(--ink2);
-  font-family: inherit;
-  cursor: pointer;
-}
-
-.seg button + button {
-  border-left: 1px solid var(--rule);
-}
-
-.seg button.on {
-  background: var(--ink);
-  color: #fff;
-}
-
-.load-error,
+/* 回放取数失败：只在这一页出现的一行红字（读取失败的整行样式用全局 .load-error）。 */
 .replay-error {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 16px;
-  margin-bottom: 14px;
-  border: 1px solid #f3c4bf;
-  border-radius: var(--radius);
-  background: var(--red-soft);
+  margin: 0;
   color: var(--red);
   font-size: var(--font-size-sm);
 }
@@ -412,6 +378,20 @@ onUnmounted(() => {
 .kchip {
   cursor: pointer;
   font-variant-numeric: tabular-nums;
+  transition:
+    background-color var(--dur-1) var(--ease-std),
+    border-color var(--dur-1) var(--ease-std),
+    color var(--dur-1) var(--ease-std),
+    transform var(--dur-1) var(--ease-std);
+}
+
+.kchip:hover {
+  border-color: var(--rule-strong);
+  color: var(--ink);
+}
+
+.kchip:active {
+  transform: translateY(1px);
 }
 
 .kchip.on {

@@ -9,7 +9,7 @@
 
     <ul v-else class="branch-list">
       <li v-for="branch in orderedBranches" :key="branch.branch_id" class="branch-row">
-        <span :class="dotClass(branch.status)" :title="branchStatusLabel(branch.status)"></span>
+        <span :class="[dotClass(branch.status), { 'is-live': branch.status === 'live' }]" :title="branchStatusLabel(branch.status)"></span>
         <b>{{ branchName(branch.branch_id) }}</b>
         <span class="tag">{{ branchModeLabel(branch.mode) }}</span>
         <span>{{ branchStatusLabel(branch.status) }}</span>
@@ -118,6 +118,13 @@ onUnmounted(offPresence);
   padding: 7px 0;
   border-top: 1px solid var(--rule);
   font-size: var(--font-size-base);
+  transition: background-color var(--dur-1) var(--ease-std);
+}
+
+/* 鼠标落在哪一行，哪一行底色变浅。 */
+.branch-row:hover,
+.session-row:hover {
+  background: var(--paper);
 }
 
 .branch-row:first-child {
@@ -161,6 +168,7 @@ onUnmounted(offPresence);
   padding: 7px 0;
   border-top: 1px solid var(--rule);
   font-size: var(--font-size-base);
+  transition: background-color var(--dur-1) var(--ease-std);
 }
 
 .session-row:first-child {

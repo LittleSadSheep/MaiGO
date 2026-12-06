@@ -1,11 +1,12 @@
 <template>
   <div class="app-shell">
     <header class="topbar" :class="{ 'is-scrolled': topbarScrolled }">
-      <!-- 当前页的下划线由 v-slide-indicator 画：从上一个页签滑到这一个，方向跟着点击走。 -->
+      <!-- 当前页的下划线由 v-slide-indicator 画：鼠标在哪个页签上就滑到哪个（浅色），
+           鼠标离开导航就滑回当前页（墨色）；点下去以后它就是当前页的线。 -->
       <nav
         class="topbar-nav"
         aria-label="页面导航"
-        v-slide-indicator="{ variant: 'underline', selector: '.nav-link.on' }"
+        v-slide-indicator="{ variant: 'underline', selector: '.nav-link.on', hoverSelector: '.nav-link:hover' }"
       >
         <span class="brand">MaiGO</span>
         <button
@@ -218,9 +219,9 @@ onUnmounted(() => {
     border-color var(--dur-1) var(--ease-std);
 }
 
+/* 悬停只换字色；下划线由指示器整条滑过来，不在每一格下面各亮一条。 */
 .nav-link:hover {
   color: var(--ink);
-  border-bottom-color: var(--rule-strong);
 }
 
 .nav-link.on {

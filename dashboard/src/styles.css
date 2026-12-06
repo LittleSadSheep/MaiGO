@@ -1061,13 +1061,19 @@ textarea {
   stroke-width: 2;
 }
 
+/* 指示器停在鼠标所在的那一项（不是当前项）时换成浅色。 */
+.slide-ind--underline.is-hover rect {
+  fill: var(--rule-strong);
+}
+
 /* 首帧直接摆到位（见指令里的 is-live），之后每次换目标项都滑过去。 */
 .slide-ind.is-live rect {
   transition:
     x var(--dur-3) var(--ease-out),
     y var(--dur-3) var(--ease-out),
     width var(--dur-3) var(--ease-out),
-    height var(--dur-3) var(--ease-out);
+    height var(--dur-3) var(--ease-out),
+    fill var(--dur-2) var(--ease-std);
 }
 
 /* ---- 读取中的占位：和内容同形的灰块加一道扫光，数据回来时整块淡入 ---- */

@@ -17,6 +17,7 @@ export const PAGES: PageDefinition[] = [
   { id: "persons", label: "人物" },
   { id: "preview", label: "各端读到的" },
   { id: "monitor", label: "接入" },
+  { id: "interactions", label: "往来" },
 ];
 
 export const FIRST_PAGE_ID = PAGES[0].id;

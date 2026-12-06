@@ -53,6 +53,7 @@ import TopicsArcsView from "./views/TopicsArcsView.vue";
 import PersonsView from "./views/PersonsView.vue";
 import PreviewView from "./views/PreviewView.vue";
 import MonitorView from "./views/MonitorView.vue";
+import InteractionsView from "./views/InteractionsView.vue";
 
 /** 页面 id 与组件的对应关系（唯一一处）。 */
 const PAGE_COMPONENTS: Record<string, Component> = {
@@ -62,6 +63,7 @@ const PAGE_COMPONENTS: Record<string, Component> = {
   persons: PersonsView,
   preview: PreviewView,
   monitor: MonitorView,
+  interactions: InteractionsView,
 };
 
 const validPageIds = new Set(PAGES.map((p) => p.id));
@@ -161,5 +163,18 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 14px;
+}
+
+/* 窄屏：页面导航自己换行以后，右侧的待处理与快捷录入另起一行靠右，不去挤导航 */
+@media (max-width: 720px) {
+  .topbar {
+    flex-wrap: wrap;
+    gap: 0 16px;
+  }
+
+  .topbar-right {
+    flex-basis: 100%;
+    justify-content: flex-end;
+  }
 }
 </style>

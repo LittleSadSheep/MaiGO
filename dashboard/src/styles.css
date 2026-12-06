@@ -219,6 +219,8 @@ body {
   color: var(--amber);
   font-weight: 650;
   font-size: var(--font-size-sm);
+  /* 窄屏下顶栏空间不够时整句换到下一行，不被挤成一字一行 */
+  white-space: nowrap;
 }
 
 .attention-dot {

@@ -66,6 +66,9 @@ body {
   font-size: var(--font-size-base);
   line-height: 1.75;
   font-variant-numeric: tabular-nums;
+  /* 换页时整页会横向滑出几像素：裁掉超出的那一条，不让页面闪出横向滚动条。
+     clip 不生成滚动容器，顶栏的吸顶不受影响。 */
+  overflow-x: clip;
 }
 
 :focus-visible {
@@ -150,6 +153,9 @@ body {
 
 /* ---- 分段开关：几个互斥选项挤在一格里，选中的那格反白 ---- */
 .seg {
+  /* 选中块由 v-slide-indicator 画在按钮底下：容器做定位参考并自成一个层叠上下文。 */
+  position: relative;
+  isolation: isolate;
   display: inline-flex;
   border: 1px solid var(--rule);
   border-radius: var(--radius);
@@ -183,6 +189,12 @@ body {
 .seg button.on {
   background: var(--ink);
   color: #fff;
+}
+
+/* 指示器量到位置以后，选中格自己的底色与左边线让给指示器。 */
+.seg.has-ind button.on {
+  background: none;
+  border-left-color: transparent;
 }
 
 .seg button[disabled] {
@@ -456,6 +468,8 @@ textarea {
 }
 
 .message-item {
+  position: relative;
+  overflow: hidden;
   display: flex;
   align-items: baseline;
   gap: 10px;
@@ -466,6 +480,20 @@ textarea {
   border: 1px solid var(--rule);
   background: var(--white);
   box-shadow: var(--shadow-2);
+}
+
+/* 成功提示底下一条走完就消失的细线：让人看得出它还剩多久（与 useMessages 的 4 秒一致）。 */
+.message-item.success::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: 2px;
+  background: var(--ink2);
+  opacity: 0.35;
+  transform-origin: left center;
+  animation: toast-timer 4s linear forwards;
 }
 
 .message-item.error {
@@ -539,7 +567,92 @@ textarea {
   }
 }
 
-/* 读取中：整块内容轻轻明暗交替，不换骨架屏（数据回来时直接淡入）。 */
+/* 内容块依次浮上来（对话框里的标题、正文、表单）。 */
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* 图上的事件标记：新取到的数据从一个小点弹出来。 */
+@keyframes mark-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.2);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* 场次块：从开场的时刻往右伸到结束。 */
+@keyframes sess-grow {
+  from {
+    opacity: 0;
+    transform: scaleX(0);
+  }
+
+  to {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+}
+
+/* 筛选标签被选中时轻轻弹一下。 */
+@keyframes chip-pop {
+  from {
+    transform: scale(0.92);
+  }
+
+  to {
+    transform: scale(1);
+  }
+}
+
+/* 成功提示底下的细线从满到空。 */
+@keyframes toast-timer {
+  from {
+    transform: scaleX(1);
+  }
+
+  to {
+    transform: scaleX(0);
+  }
+}
+
+/* 读取中的占位块：一道扫光从左到右。 */
+@keyframes shimmer {
+  from {
+    transform: translateX(-100%);
+  }
+
+  to {
+    transform: translateX(100%);
+  }
+}
+
+/* 面板被指给用户看：一圈黄晕从面板边缘扩开再消失。 */
+@keyframes panel-ping {
+  from {
+    border-color: var(--amber-dot);
+    box-shadow: 0 0 0 0 rgba(227, 169, 58, 0.55);
+  }
+
+  to {
+    border-color: var(--rule);
+    box-shadow: 0 0 0 14px rgba(227, 169, 58, 0);
+  }
+}
+
+/* 读取中：整块内容轻轻明暗交替。页面上有同形占位（.skeleton）时用那个，没有时用这个。 */
 .is-loading {
   animation: loading-pulse 1.4s var(--ease-std) infinite;
 }
@@ -554,7 +667,7 @@ textarea {
   animation: fade-up var(--dur-3) var(--ease-out) both;
 }
 
-/* ---- 内容替换：同一位置换了一批内容 ---- */
+/* ---- 内容替换：同一位置换了一批内容（上下方向） ---- */
 .swap-enter-active {
   transition:
     opacity var(--dur-2) var(--ease-std),
@@ -574,6 +687,43 @@ textarea {
   opacity: 0;
 }
 
+/* ---- 内容替换：按点击方向左右换 ----
+   点的是右边的时段或后一天，新内容从右边进来、旧内容往左边走；点左边反过来。
+   方向由组件按“这一项在上一项的哪一侧”选 name，不是固定的。 */
+.swap-next-enter-active,
+.swap-prev-enter-active {
+  transition:
+    opacity var(--dur-2) var(--ease-std),
+    transform var(--dur-3) var(--ease-out);
+}
+
+.swap-next-leave-active,
+.swap-prev-leave-active {
+  transition:
+    opacity var(--dur-1) var(--ease-in),
+    transform var(--dur-2) var(--ease-in);
+}
+
+.swap-next-enter-from {
+  opacity: 0;
+  transform: translateX(28px);
+}
+
+.swap-next-leave-to {
+  opacity: 0;
+  transform: translateX(-28px);
+}
+
+.swap-prev-enter-from {
+  opacity: 0;
+  transform: translateX(-28px);
+}
+
+.swap-prev-leave-to {
+  opacity: 0;
+  transform: translateX(28px);
+}
+
 /* ---- 淡入淡出：只换不透明度，用于小块的显隐 ---- */
 .fade-enter-active,
 .fade-leave-active {
@@ -585,37 +735,61 @@ textarea {
   opacity: 0;
 }
 
-/* ---- 页面切换：旧页先淡掉，新页从下面几像素浮上来 ---- */
-.page-enter-active {
+/* ---- 页面切换：按导航里的左右顺序滑 ----
+   新页面在导航里更靠右：旧页往左让出去，新页从右边进来；更靠左则反过来。
+   方向由 App.vue 按页面在导航里的先后选 name。 */
+.page-next-enter-active,
+.page-prev-enter-active {
   transition:
     opacity var(--dur-3) var(--ease-std),
     transform var(--dur-3) var(--ease-out);
 }
 
-.page-leave-active {
-  transition: opacity var(--dur-2) var(--ease-in);
+.page-next-leave-active,
+.page-prev-leave-active {
+  transition:
+    opacity var(--dur-2) var(--ease-in),
+    transform var(--dur-2) var(--ease-in);
 }
 
-.page-enter-from {
+.page-next-enter-from {
   opacity: 0;
-  transform: translateY(8px);
+  transform: translateX(40px);
 }
 
-.page-leave-to {
+.page-next-leave-to {
   opacity: 0;
+  transform: translateX(-40px);
 }
 
-/* ---- 对话框：遮罩淡入淡出，面板从下面浮起并略微放大到位 ---- */
+.page-prev-enter-from {
+  opacity: 0;
+  transform: translateX(-40px);
+}
+
+.page-prev-leave-to {
+  opacity: 0;
+  transform: translateX(40px);
+}
+
+/* ---- 对话框：遮罩淡入淡出，面板从“来处”长出来、退场时回到来处 ----
+   来处（--from-x / --from-y / --from-s）由 DialogTransition 在入场前算好写进面板：
+   入场时面板缩在触发它的那一点上，到位时铺开；退场时原路缩回去。 */
 .dialog-enter-active,
 .dialog-leave-active {
   transition: opacity var(--dur-2) var(--ease-std);
 }
 
-.dialog-enter-active .dialog,
-.dialog-leave-active .dialog {
+.dialog-enter-active .dialog {
   transition:
     opacity var(--dur-2) var(--ease-std),
     transform var(--dur-3) var(--ease-out);
+}
+
+.dialog-leave-active .dialog {
+  transition:
+    opacity var(--dur-1) var(--ease-in),
+    transform var(--dur-2) var(--ease-in);
 }
 
 .dialog-enter-from,
@@ -625,12 +799,39 @@ textarea {
 
 .dialog-enter-from .dialog {
   opacity: 0;
-  transform: translateY(12px) scale(0.98);
+  transform: translate(var(--from-x, 0px), var(--from-y, 12px)) scale(var(--from-s, 0.98));
 }
 
 .dialog-leave-to .dialog {
   opacity: 0;
-  transform: translateY(6px) scale(0.99);
+  transform: translate(var(--from-x, 0px), var(--from-y, 6px)) scale(var(--from-s, 0.99));
+}
+
+/* 面板里的内容跟着面板落位后依次浮上来，层次从标题往下排开。
+   is-entering 由 DialogTransition 在入场前挂上并保留：Vue 的入场类在遮罩过渡结束（200ms）时就被摘掉，
+   挂在面板自己身上，排队才不会被截断。 */
+.dialog.is-entering > * {
+  animation: rise-in 360ms var(--ease-out) both;
+}
+
+.dialog.is-entering > :nth-child(2) {
+  animation-delay: 40ms;
+}
+
+.dialog.is-entering > :nth-child(3) {
+  animation-delay: 80ms;
+}
+
+.dialog.is-entering > :nth-child(4) {
+  animation-delay: 120ms;
+}
+
+.dialog.is-entering > :nth-child(5) {
+  animation-delay: 160ms;
+}
+
+.dialog.is-entering > :nth-child(6) {
+  animation-delay: 200ms;
 }
 
 /* ---- 弹出菜单：从触发它的按钮一侧长出来 ---- */
@@ -730,6 +931,62 @@ textarea {
 .count-leave-to {
   opacity: 0;
   transform: translateY(-6px);
+}
+
+/* ---- 滑动指示器：跟着“当前项”走的一块底、一条线或一个框 ----
+   位置由 v-slide-indicator 指令量出来写进 <rect> 的属性，这里只管画成什么样、怎么滑。
+   铺底的两种放在按钮底下（z-index: -1，容器要 isolation: isolate），描边的框盖在上面。 */
+.slide-ind {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.slide-ind--thumb,
+.slide-ind--underline {
+  z-index: -1;
+}
+
+.slide-ind--ring {
+  z-index: 1;
+}
+
+.slide-ind rect {
+  fill: var(--ink);
+}
+
+.slide-ind--ring rect {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2;
+}
+
+/* 首帧直接摆到位（见指令里的 is-live），之后每次换当前项都滑过去。 */
+.slide-ind.is-live rect {
+  transition:
+    x var(--dur-3) var(--ease-out),
+    y var(--dur-3) var(--ease-out),
+    width var(--dur-3) var(--ease-out),
+    height var(--dur-3) var(--ease-out);
+}
+
+/* ---- 读取中的占位：和内容同形的灰块加一道扫光，数据回来时整块淡入 ---- */
+.skeleton {
+  position: relative;
+  overflow: hidden;
+  background: var(--soft);
+  border-radius: var(--radius-lg);
+}
+
+.skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.65), transparent);
+  animation: shimmer 1.5s var(--ease-std) infinite;
 }
 
 /* ---- 关掉了动效：只留状态变化本身，不做位移与明暗过渡 ---- */

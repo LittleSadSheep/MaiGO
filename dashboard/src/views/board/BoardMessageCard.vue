@@ -16,9 +16,9 @@
     <p v-if="message.reaction" class="msg-reaction">{{ message.reaction }}</p>
     <p v-if="message.verbatim" class="speech msg-verbatim">{{ message.verbatim }}</p>
 
-    <!-- 点名与已读：每个被点名的端一格，读没读一眼可见 -->
+    <!-- 提及与已读：每个被提及的端一格，读没读一眼可见 -->
     <div v-if="message.targets.length" class="msg-targets">
-      <span class="hint targets-title">点名</span>
+      <span class="hint targets-title">@</span>
       <span v-for="target in message.targets" :key="target.target_branch" class="target">
         <SourceMark :branch-id="target.target_branch" />
         <span class="target-name">{{ branchName(target.target_branch) }}</span>
@@ -55,7 +55,7 @@
 </template>
 
 <script setup lang="ts">
-/** 一条留言的卡片：谁贴的、几点、内容、点名了谁、谁读了、材料。
+/** 一条留言的卡片：谁贴的、几点、内容、提及了谁、谁读了、材料。
  * 附图的取回与释放收在 BoardImageThumb 里，展开才挂载、折起即卸载。 */
 import { computed, ref } from "vue";
 import type { BoardMessage, BoardMaterial } from "../../api/types";

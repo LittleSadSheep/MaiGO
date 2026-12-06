@@ -16,7 +16,7 @@ router = APIRouter(dependencies=[Depends(require_auth)])
 
 @router.post("/api/v1/board/messages", response_model=BoardPostOut)
 async def post_board_message(payload: BoardMessageIn, ctx: CtxDep) -> BoardPostOut:
-    """贴一条留言：写成一条原始事件并常驻留言板，点名给别的端。"""
+    """贴一条留言：写成一条原始事件并常驻留言板，提及别的端。"""
     # 往来先补种类和贴留言的端；被拒时原因由异常处理器按抛出的说明记录，留言正文不入往来记录
     note_interaction(kind=KIND_BOARD, branch_id=payload.branch_id.strip())
     try:
@@ -32,10 +32,10 @@ async def post_board_message(payload: BoardMessageIn, ctx: CtxDep) -> BoardPostO
     except BoardPostRejected as exc:
         # 业务规则拒绝回 400：原因带上字段位置与一句话说明，往来记录同享这段文字
         raise HTTPException(status_code=400, detail=f"{exc.field}：{exc.reason}") from exc
-    # 往来要点只记编号与点名了哪些端，绝不出现留言正文、链接地址与图片内容。
+    # 往来要点只记编号与提及了哪些端，绝不出现留言正文、链接地址与图片内容。
     # 重复提交时在末尾写明返回的是已有的那条，排障时才分得清是重试还是又贴了一条
     targets = "、".join(branch_label(target) for target in payload.to)
-    summary = f"贴留言 #{result.message.id} · 点名 {targets}"
+    summary = f"贴留言 #{result.message.id} · 提及 {targets}"
     if result.deduplicated:
         summary += " · 重复提交"
     note_interaction(kind=KIND_BOARD, summary=summary)

@@ -30,7 +30,7 @@ logger = get_logger("core.board")
 EVENT_BOARD_MESSAGE = "board_message"
 EVENT_BOARD_READ = "board_read"
 
-# 一次响应最多返回几条点名给本端、它还没读的留言；更早的仍留在板上，看板上看得到
+# 一次响应最多返回几条提及本端、它还没读的留言；更早的仍留在板上，看板上看得到
 BOARD_UNREAD_LIMIT = 8
 # 实时动态的文字里最多写出几条留言，免得挤占单轮请求
 BOARD_LIVE_LINE_LIMIT = 5
@@ -90,7 +90,7 @@ def to_projection(row: BoardMessageRow, known_external_ids: Sequence[str]) -> Bo
 
 
 def render_live_lines(rows: Sequence[BoardMessageRow], known_external_ids: Sequence[str]) -> List[str]:
-    """把点名给本端、还没读的留言写成实时动态里的几行。
+    """把提及本端、还没读的留言写成实时动态里的几行。
 
     只写是谁、说了什么、有没有材料，不写链接地址：这段文字会进模型提示词，
     地址里可能带着平台账号，留给接入端从结构化字段里取。留言只是通知，
@@ -98,7 +98,7 @@ def render_live_lines(rows: Sequence[BoardMessageRow], known_external_ids: Seque
     """
     if not rows:
         return []
-    lines = ["【点名给本端的留言（只是通知，做不做自己定）】"]
+    lines = ["【提及本端的留言（只是通知，做不做自己定）】"]
     for row in rows[:BOARD_LIVE_LINE_LIMIT]:
         parts = [sanitize_for_model(row.summary, known_external_ids)[:_LIVE_SUMMARY_CHARS]]
         reaction = sanitize_for_model(row.reaction, known_external_ids).strip()
@@ -190,7 +190,7 @@ class BoardService:
         before_id: Optional[int] = None,
         limit: int = 50,
     ) -> List[BoardMessageRow]:
-        """看板读留言板：按时间倒序，带每条的点名记录与材料。"""
+        """看板读留言板：按时间倒序，带每条的提及记录与材料。"""
         return await self._db.run(
             lambda conn: self._repo.list_messages(
                 conn,
@@ -233,7 +233,7 @@ class BoardService:
         # 不排队的话，后到的会去临时目录收一张已经被先到的收走的图，被误报成“图片不存在”。
         targets = [item.strip().lower() for item in targets if item.strip()]
         if not targets:
-            raise BoardPostRejected(field="to", reason="至少要点名一个端")
+            raise BoardPostRejected(field="to", reason="至少要提及一个端")
         async with self._post_lock:
             return await self._post(event, targets, materials)
 

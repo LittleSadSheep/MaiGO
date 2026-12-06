@@ -226,7 +226,7 @@ class BoardMaterialIn(BaseModel):
 
 
 class BoardMessageIn(EventIn):
-    """贴留言的请求体：一条原始事件，加点名给谁和带了什么材料。"""
+    """贴留言的请求体：一条原始事件，加提及对象和带了什么材料。"""
 
     to: List[str] = Field(..., min_length=1, max_length=8)
     materials: List[BoardMaterialIn] = Field(default_factory=list, max_length=8)
@@ -234,18 +234,18 @@ class BoardMessageIn(EventIn):
     @field_validator("to")
     @classmethod
     def _check_targets(cls, value: List[str], info: ValidationInfo) -> List[str]:
-        """端标识统一去空白、转小写；空的、重复的、点名自己的都不收。"""
+        """端标识统一去空白、转小写；空的、重复的、提及自己的都不收。"""
         cleaned: List[str] = []
         for item in value:
             text = item.strip().lower()
             if not text:
-                raise ValueError("点名的端不能是空串")
+                raise ValueError("提及的端不能是空串")
             if text in cleaned:
-                raise ValueError("同一个端点名了两次")
+                raise ValueError("同一个端提及了两次")
             cleaned.append(text)
         own = str(info.data.get("branch_id") or "").strip().lower()
         if own in cleaned:
-            raise ValueError("不能点名自己")
+            raise ValueError("不能提及自己")
         return cleaned
 
     @field_validator("materials")
@@ -302,7 +302,7 @@ class BoardPostOut(BaseModel):
 
 
 class BoardTargetOut(BaseModel):
-    """某个被点名的端读没读这条留言。"""
+    """某个被提及的端读没读这条留言。"""
 
     target_branch: str
     read_at_ms: Optional[int] = None

@@ -125,23 +125,23 @@ async def test_unread_messages_follow_visibility_and_get_marked_read(tmp_path) -
             assert [item["id"] for item in first["board_messages"]] == [public_row.id]
             assert first["board_messages"][0]["source_branch"] == "bilibili_ops"
             assert first["board_messages"][0]["materials"] == []
-            assert "点名给本端的留言" in first["live_context"]
+            assert "提及本端的留言" in first["live_context"]
             assert f"[留言 #{public_row.id} · B站] 刷到了一个简易飞艇教程；想法：做法不难" in first["live_context"]
             assert "私聊里的一句托付" not in first["live_context"]
 
             # 放进响应就算已读：同一个端再拉一次不再返回它，实时动态里也不再写
             second = (await client.get("/api/v1/views/context", params=live_params)).json()
             assert second["board_messages"] == []
-            assert "点名给本端的留言" not in second["live_context"]
+            assert "提及本端的留言" not in second["live_context"]
             # 已经读过的再标记一次不生效
             assert await ctx.board.mark_read(message_ids=[public_row.id], target_branch="amaidesu") == 0
 
-            # 另一个被点名的端（群聊端，按群聊场合）拿得到公开的和群聊的那条
+            # 另一个被提及的端（群聊端，按群聊场合）拿得到公开的和群聊的那条
             third = (
                 await client.get("/api/v1/views/context", params={"branch_id": "maibot", "target_visibility": "group"})
             ).json()
             assert [item["id"] for item in third["board_messages"]] == [public_row.id, group_row.id]
-            # 私聊那条没有点名群聊端，就算按私聊场合拉也轮不到它
+            # 私聊那条没有提及群聊端，就算按私聊场合拉也轮不到它
             fourth = (
                 await client.get("/api/v1/views/context", params={"branch_id": "maibot", "target_visibility": "private"})
             ).json()
@@ -159,12 +159,12 @@ async def test_unread_messages_follow_visibility_and_get_marked_read(tmp_path) -
             assert {item["target_branch"] for item in by_id[public_row.id]["targets"]} == {"amaidesu", "maibot"}
             assert all(item["read_at_ms"] for item in by_id[public_row.id]["targets"])
             assert by_id[group_row.id]["targets"][0]["read_at_ms"] is not None
-            # 私聊那条还在等：点名它的直播端按公开场合读不到它
+            # 私聊那条还在等：提及它的直播端按公开场合读不到它
             assert by_id[private_row.id]["targets"] == [
                 {"target_branch": "amaidesu", "read_at_ms": None, "checkout_id": ""}
             ]
 
-        # 按去重编号能找回已经贴过的留言，点名记录一起带回
+        # 按去重编号能找回已经贴过的留言，提及记录一起带回
         found = await ctx.db.run(
             lambda conn: ctx.board_repo.find_by_event_key(conn, branch_id="bilibili_ops", idempotency_key="b-1")
         )
@@ -193,9 +193,9 @@ async def test_checkout_reads_messages_and_records_the_session(tmp_path) -> None
                     },
                 )
             ).json()
-            # 签出快照里带上了点名给直播端的留言，实时动态的文字里也写了
+            # 签出快照里带上了提及直播端的留言，实时动态的文字里也写了
             assert [item["id"] for item in checkout["board_messages"]] == [row.id]
-            assert "点名给本端的留言" in checkout["live_context"]
+            assert "提及本端的留言" in checkout["live_context"]
 
             listed = (await client.get("/api/v1/dashboard/board")).json()
             target = listed["messages"][0]["targets"][0]
@@ -275,7 +275,7 @@ async def test_dashboard_list_filters_and_material_download(tmp_path) -> None:
             material_id: Optional[int] = detail["materials"][0]["material_id"]
             assert material_id is not None
 
-            # 按贴的端、被点名的端筛
+            # 按贴的端、被提及的端筛
             by_source = (await client.get("/api/v1/dashboard/board", params={"source_branch": "amaidesu"})).json()
             assert [item["id"] for item in by_source["messages"]] == [image_row.id]
             by_target = (await client.get("/api/v1/dashboard/board", params={"target_branch": "mc_runner"})).json()

@@ -3,11 +3,11 @@
     <div class="page-head">
       <div>
         <h1>留言板</h1>
-        <p>各个端点名留给别的端的通知：谁贴了什么、点名了谁、谁读了、谁还没读。留言只是通知，不是命令。</p>
+        <p>各个端留给别的端的通知：谁贴了什么、@了谁、谁读了、谁还没读。留言只是通知，不是命令。</p>
       </div>
     </div>
 
-    <!-- 筛选：贴留言的端、被点名的端、只看未读的 -->
+    <!-- 筛选：贴留言的端、被提及的端、只看未读的 -->
     <div class="filter-row">
       <label class="filter">
         <span class="hint">贴留言的端</span>
@@ -17,7 +17,7 @@
         </select>
       </label>
       <label class="filter">
-        <span class="hint">被点名的端</span>
+        <span class="hint">被@的端</span>
         <select v-model="targetBranch">
           <option value="">全部</option>
           <option v-for="branch in branchOptions" :key="branch.id" :value="branch.id">{{ branch.label }}</option>
@@ -43,7 +43,7 @@
 
     <section v-else-if="messages.length" class="panel board-panel">
       <div class="board-head">
-        <span class="hint">留言新的在前。被点名的端在会话签出（比如开播）或拉取上下文时读到点名给它的留言，读到就算已读。</span>
+        <span class="hint">留言新的在前。被@的端在会话签出（比如开播）或拉取上下文时读到@它的留言，读到就算已读。</span>
       </div>
       <BoardMessageCard
         v-for="message in messages"
@@ -61,7 +61,7 @@
     </section>
 
     <p v-else-if="loaded" class="muted empty-line">
-      留言板上还没有留言。各端想说给别的端听的事，会作为一条留言贴在这里，点名留给对方；对方在会话签出或拉取上下文时读到它。
+      留言板上还没有留言。各端想说给别的端听的事，会作为一条留言贴在这里，@给对方；对方在会话签出或拉取上下文时读到它。
     </p>
     <p v-else class="muted">正在读取留言板的数据…</p>
 
@@ -73,7 +73,7 @@
 </template>
 
 <script setup lang="ts">
-/** 留言板页：各端贴出的留言列表，新的在前。支持按贴留言的端、被点名的端筛选，
+/** 留言板页：各端贴出的留言列表，新的在前。支持按贴留言的端、被提及的端筛选，
  * 以及"只看未读的"；附图只在展开详情时按条取回。
  * 更新靠实时通知流（board_message / board_read），页面被 keep-alive 保活，
  * 不在前台时不取数，回到前台补一次。 */
@@ -88,7 +88,7 @@ const PAGE_SIZE = 30;
 
 // ---- 筛选状态 ----
 
-/** 贴留言的端与被点名的端；空串是不限。 */
+/** 贴留言的端与被提及的端；空串是不限。 */
 const sourceBranch = ref<string>("");
 const targetBranch = ref<string>("");
 const unreadOnly = ref<boolean>(false);

@@ -107,7 +107,7 @@ class ContextProjection:
     save_brief: str = ""
     person_directory: List[PersonDirectoryEntry] = field(default_factory=list)
     pending_outbound_signals: List[SessionSignalRow] = field(default_factory=list)
-    # 点名给请求方、它还没读的留言；只是读取，真正记成已读由调用它的路由决定
+    # 提及请求方、它还没读的留言；只是读取，真正记成已读由调用它的路由决定
     board_messages: List[BoardMessageProjection] = field(default_factory=list)
 
 
@@ -268,8 +268,8 @@ class ViewProjector:
                 if sigs:
                     session_signals_map[sess.checkout_id] = sigs[-8:]
             pending_outbound = self._signals.list_pending_outbound(conn, branch_id=branch_id, limit=15)
-            # 点名给请求方的留言同样按它的目标场合过滤：私聊场合的留言不进公开的端。
-            # 点名时端标识统一存成小写，这里也照样归一，大小写不同的写法才对得上
+            # 提及请求方的留言同样按它的目标场合过滤：私聊场合的留言不进公开的端。
+            # 提及时端标识统一存成小写，这里也照样归一，大小写不同的写法才对得上
             board_rows = self._board.list_unread_for_branch(
                 conn,
                 target_branch=branch_id.strip().lower(),
@@ -470,7 +470,7 @@ class ViewProjector:
         target_visibility: str,
         known_external_ids: Sequence[str],
     ) -> str:
-        """渲染面向请求尾部的实时动态（含在播态与实时游戏近况、待办回执、点名给本端的留言、刚下播态与高信号近期事件）。"""
+        """渲染面向请求尾部的实时动态（含在播态与实时游戏近况、待办回执、提及本端的留言、刚下播态与高信号近期事件）。"""
         parts: List[str] = []
         sig_map = session_signals_map or {}
         status_labels = {

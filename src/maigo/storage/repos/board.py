@@ -9,7 +9,7 @@ from typing import Dict, List, Optional, Sequence
 from maigo.core.models import BoardMaterialRow, BoardMessageRow, BoardTargetRow, NewBoardMaterial
 from maigo.runtime import ClockMs, now_ms
 
-# 留言和它对应的原始事件连表取：种类与文字都在事件那一行，留言这一行只有指向与点名信息
+# 留言和它对应的原始事件连表取：种类与文字都在事件那一行，留言这一行只有指向与提及信息
 _MESSAGE_SELECT = """
 SELECT m.id, m.source_event_id, m.source_branch, m.visibility, m.created_at_ms,
        e.kind, e.summary, e.reaction, e.verbatim
@@ -59,7 +59,7 @@ class BoardRepo:
     """留言板的读写。
 
     触发条件：端贴留言、端在签出或拉取上下文时读到留言、看板读留言板时使用；
-    执行顺序：写入在一个事务里完成（留言、点名记录、材料）；读取先取留言，再按编号补上点名记录与材料。
+    执行顺序：写入在一个事务里完成（留言、提及记录、材料）；读取先取留言，再按编号补上提及记录与材料。
     """
 
     def __init__(self, *, clock_ms: ClockMs = now_ms) -> None:
@@ -76,7 +76,7 @@ class BoardRepo:
         materials: Sequence[NewBoardMaterial],
         created_at_ms: int,
     ) -> BoardMessageRow:
-        """写入一条留言和它的点名记录、材料；调用方负责在同一事务里先写好对应的原始事件。"""
+        """写入一条留言和它的提及记录、材料；调用方负责在同一事务里先写好对应的原始事件。"""
         cur = conn.execute(
             "INSERT INTO board_messages (source_event_id, source_branch, visibility, created_at_ms) VALUES (?, ?, ?, ?)",
             (source_event_id, source_branch, visibility, created_at_ms),
@@ -102,7 +102,7 @@ class BoardRepo:
         return found
 
     def get_message(self, conn: sqlite3.Connection, message_id: int) -> Optional[BoardMessageRow]:
-        """按编号取一条留言，带它的点名记录与材料；没有返回空。"""
+        """按编号取一条留言，带它的提及记录与材料；没有返回空。"""
         row = conn.execute(_MESSAGE_SELECT + " WHERE m.id = ?", (message_id,)).fetchone()
         if row is None:
             return None
@@ -132,7 +132,7 @@ class BoardRepo:
         visibilities: Sequence[str],
         limit: int,
     ) -> List[BoardMessageRow]:
-        """点名给某个端、那个端还没读的留言，旧的在前；只取这个端的目标场合看得见的。"""
+        """提及某个端、那个端还没读的留言，旧的在前；只取这个端的目标场合看得见的。"""
         if not visibilities:
             return []
         placeholders = ", ".join("?" for _ in visibilities)
@@ -183,7 +183,7 @@ class BoardRepo:
         before_id: Optional[int],
         limit: int,
     ) -> List[BoardMessageRow]:
-        """按时间倒序取留言，新的在前；可按贴的端、被点名的端筛，可只看还有端没读的。"""
+        """按时间倒序取留言，新的在前；可按贴的端、被提及的端筛，可只看还有端没读的。"""
         rows = conn.execute(
             _MESSAGE_SELECT
             + """
@@ -218,7 +218,7 @@ class BoardRepo:
         conn: sqlite3.Connection,
         message_ids: Sequence[int],
     ) -> Dict[int, List[BoardTargetRow]]:
-        """按留言编号批量取点名记录。"""
+        """按留言编号批量取提及记录。"""
         if not message_ids:
             return {}
         placeholders = ", ".join("?" for _ in message_ids)
@@ -269,7 +269,7 @@ class BoardRepo:
         return _row_to_material(row) if row is not None else None
 
     def _with_children(self, conn: sqlite3.Connection, message: BoardMessageRow) -> BoardMessageRow:
-        """给一条留言补上点名记录与材料。"""
+        """给一条留言补上提及记录与材料。"""
         return self._attach(conn, [message], with_targets=True)[0]
 
     def _attach(
@@ -279,7 +279,7 @@ class BoardRepo:
         *,
         with_targets: bool,
     ) -> List[BoardMessageRow]:
-        """一次取齐这批留言的点名记录与材料再拼回去，免得逐条再查。"""
+        """一次取齐这批留言的提及记录与材料再拼回去，免得逐条再查。"""
         if not messages:
             return []
         ids = [item.id for item in messages]

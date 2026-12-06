@@ -808,7 +808,7 @@ async def interactions_summary(
 
 
 def _board_detail_out(row: BoardMessageRow) -> BoardMessageDetailOut:
-    """把一条留言连同它的点名记录和材料转成给看板的输出；看板给运营看全部内容，文字不脱敏。"""
+    """把一条留言连同它的提及记录和材料转成给看板的输出；看板给运营看全部内容，文字不脱敏。"""
     return BoardMessageDetailOut(
         id=row.id,
         source_branch=row.source_branch,
@@ -849,7 +849,7 @@ async def list_board(
     limit: int = Query(default=50, ge=1, le=200),
     before_id: Optional[int] = Query(default=None, ge=1),
 ) -> BoardListOut:
-    """按时间倒序读留言板（新的在前），给看板的“留言板”页；可按贴的端、被点名的端筛。"""
+    """按时间倒序读留言板（新的在前），给看板的“留言板”页；可按贴的端、被提及的端筛。"""
     rows = await ctx.board.list_messages(
         source_branch=(source_branch or "").strip().lower() or None,
         target_branch=(target_branch or "").strip().lower() or None,

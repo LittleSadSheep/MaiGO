@@ -635,7 +635,7 @@ export interface BoardMaterial {
   mime_type: string;
 }
 
-/** 某条留言点名的一个端读没读它。 */
+/** 某条留言提及的一个端读没读它。 */
 export interface BoardTarget {
   target_branch: string;
   /** 读的时间（毫秒时间戳）；未读为 null。 */
@@ -644,7 +644,7 @@ export interface BoardTarget {
   checkout_id: string;
 }
 
-/** 一条留言：谁贴的、几点、内容、材料，以及点名了谁、谁读了。
+/** 一条留言：谁贴的、几点、内容、材料，以及提及了谁、谁读了。
  * 留言同时也是贴留言那个端的一条原始事件，kind 与文字取自那条事件。 */
 export interface BoardMessage {
   id: number;
@@ -667,7 +667,7 @@ export interface BoardMessage {
 export interface BoardListQuery {
   /** 只看某个端贴的。 */
   source_branch?: string;
-  /** 只看点名给某个端的。 */
+  /** 只看提及某个端的。 */
   target_branch?: string;
   /** 只看还有端没读的。 */
   unread_only?: boolean;

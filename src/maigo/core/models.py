@@ -686,7 +686,7 @@ class CheckinResult:
 
 @dataclass(frozen=True)
 class BoardTargetRow:
-    """某个被点名的端读没读某条留言；checkout_id 记它是经哪一场签出读到的。"""
+    """某个被提及的端读没读某条留言；checkout_id 记它是经哪一场签出读到的。"""
 
     target_branch: str
     read_at_ms: Optional[int]

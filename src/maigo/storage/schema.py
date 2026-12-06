@@ -560,7 +560,7 @@ CREATE TABLE IF NOT EXISTS board_messages (
 
 CREATE INDEX IF NOT EXISTS idx_board_messages_created ON board_messages (created_at_ms DESC, id DESC);
 
--- 点名记录：一条留言点名给几个端就有几行；read_at_ms 为空表示那个端还没读（未读）
+-- 提及记录：一条留言提及几个端就有几行；read_at_ms 为空表示那个端还没读（未读）
 CREATE TABLE IF NOT EXISTS board_targets (
     message_id INTEGER NOT NULL REFERENCES board_messages(id) ON DELETE CASCADE,
     target_branch TEXT NOT NULL,

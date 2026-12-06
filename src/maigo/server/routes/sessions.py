@@ -406,7 +406,7 @@ async def patch_session_signal(
         raise HTTPException(status_code=404, detail=f"场次实时信令不存在: {signal_id}") from None
     except InvalidMediaIdError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
-    # 往来要点：“信令 #编号 · 新状态”。改状态的是收信令的那一方（运行中的场次或被点名的端）
+    # 往来要点：“信令 #编号 · 新状态”。改状态的是收信令的那一方（运行中的场次或被提及的端）
     status_label = SIGNAL_STATUS_LABELS.get(updated.status, updated.status)
     note_interaction(
         kind=KIND_SIGNAL,

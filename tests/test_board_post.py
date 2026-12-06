@@ -116,7 +116,7 @@ async def test_post_message_with_link_and_image(tmp_path) -> None:
         assert await scalar(ctx, "SELECT COUNT(*) FROM board_targets") == 1
         assert await scalar(ctx, "SELECT COUNT(*) FROM board_materials") == 2
 
-        # 点名记录还是未读
+        # 提及记录还是未读
         assert await scalar(
             ctx, "SELECT COUNT(*) FROM board_targets WHERE target_branch = 'amaidesu' AND read_at_ms IS NULL"
         ) == 1
@@ -206,7 +206,7 @@ async def test_idempotency_key_taken_by_plain_event_is_rejected(tmp_path) -> Non
             "/api/v1/board/messages",
             json=board_message_payload(materials=[{"kind": "image", "media_id": media_id}]),
         )
-        # 留言要指向它自己的原始事件，不能挂到别人的事件上：整条被拒，原因点名去重编号
+        # 留言要指向它自己的原始事件，不能挂到别人的事件上：整条被拒，原因提及去重编号
         assert resp.status_code == 400, resp.text
         assert "idempotency_key" in str(resp.json()["detail"])
 
@@ -224,11 +224,11 @@ async def test_request_validation_rejections(tmp_path) -> None:
     async with app.router.lifespan_context(app):
         media_id = await upload_image(client, jpeg_bytes())
         bad_bodies = [
-            # 点名的端为空
+            # 提及的端为空
             board_message_payload(to=["  "]),
-            # 点名自己
+            # 提及自己
             board_message_payload(to=[BRANCH_DEMO.upper()]),
-            # 重复点名同一个端
+            # 重复提及同一个端
             board_message_payload(to=[BRANCH_LIVE, BRANCH_LIVE]),
             # 图片缺 media_id
             board_message_payload(materials=[{"kind": "image"}]),
@@ -345,7 +345,7 @@ async def test_post_wakes_synthesizer_and_broadcasts(tmp_path) -> None:
             # 整理引擎被告知库里有 1 条未整理事件
             assert notified == [1]
 
-            # 广播里收到 board_message 帧，带留言编号、贴的端与被点名的端
+            # 广播里收到 board_message 帧，带留言编号、贴的端与被提及的端
             frames: List[str] = []
             for _ in range(10):
                 frame = await asyncio.wait_for(queue.get(), timeout=5)
@@ -385,11 +385,11 @@ async def test_interaction_log_never_contains_message_content(tmp_path) -> None:
         )
         assert (await client.get(f"/api/v1/board/materials/{material_id}")).status_code == 200
 
-        # 贴留言的往来要点：只记编号与点名了哪些端，不记内容；归属的端是贴留言的那个端
+        # 贴留言的往来要点：只记编号与提及了哪些端，不记内容；归属的端是贴留言的那个端
         assert await ctx.interactions.flush() >= 0
         entries = await ctx.interactions.list_entries(since_ms=0, until_ms=9_999_999_999_999, kinds=["board"], limit=100)
         summaries = [entry.summary for entry in entries]
-        assert f"贴留言 #{message_id} · 点名 直播间" in summaries
+        assert f"贴留言 #{message_id} · 提及 直播间" in summaries
         assert {entry.branch_id for entry in entries} == {BRANCH_DEMO}
 
         # 重复提交的在要点里写明返回的是已有的那条
@@ -397,7 +397,7 @@ async def test_interaction_log_never_contains_message_content(tmp_path) -> None:
         assert again.status_code == 200 and again.json()["deduplicated"] is True
         await ctx.interactions.flush()
         entries = await ctx.interactions.list_entries(since_ms=0, until_ms=9_999_999_999_999, kinds=["board"], limit=100)
-        assert f"贴留言 #{message_id} · 点名 直播间 · 重复提交" in [entry.summary for entry in entries]
+        assert f"贴留言 #{message_id} · 提及 直播间 · 重复提交" in [entry.summary for entry in entries]
 
         # 两个记号（正文记号与链接地址记号）不出现在任何往来记录的任何字段里
         all_entries = await ctx.interactions.list_entries(since_ms=0, until_ms=9_999_999_999_999, limit=1000)

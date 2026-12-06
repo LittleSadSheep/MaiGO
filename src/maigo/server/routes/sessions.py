@@ -66,6 +66,7 @@ from maigo.server.schemas import (
     SessionSignalsListOut,
     TopicProjectionOut,
     to_board_message_out,
+    to_schedule_projection_out,
 )
 
 router = APIRouter(dependencies=[Depends(require_auth)])
@@ -219,6 +220,9 @@ async def checkout_session(
         ],
         save_brief=proj.save_brief,
         board_messages=[to_board_message_out(item) for item in proj.board_messages],
+        upcoming_schedule=[to_schedule_projection_out(item) for item in proj.upcoming_schedule],
+        schedule_window_start=proj.schedule_window_start,
+        schedule_window_end=proj.schedule_window_end,
     )
 
 

@@ -76,8 +76,9 @@ def match_api_kind(method: str, path: str) -> str:
 
 
 def normalize_path_ids(path: str) -> str:
-    """把路径里的数字段换成 {id}，供运营操作动作名查表。"""
-    return re.sub(r"/\d+(?=/|$)", "/{id}", path)
+    """把路径里的数字段与日期段分别换成 {id} / {date}，供运营操作动作名查表。"""
+    normalized = re.sub(r"/\d{4}-\d{2}-\d{2}(?=/|$)", "/{date}", path)
+    return re.sub(r"/\d+(?=/|$)", "/{id}", normalized)
 
 
 # 运营操作动作名表（方法, 归一化路径）-> 动作名；动态要点由个别路由自行补齐
@@ -104,6 +105,11 @@ _OPERATOR_SUMMARIES: Dict[Tuple[str, str], str] = {
     ("POST", "/api/v1/dashboard/persons/candidates/{id}/reject"): "驳回疑似同人候选",
     ("POST", "/api/v1/dashboard/persons/forget"): "跨端遗忘",
     ("POST", "/api/v1/dashboard/simulate-event"): "投递模拟事件",
+    ("POST", "/api/v1/dashboard/schedule"): "新增日程规划",
+    ("PATCH", "/api/v1/dashboard/schedule/{id}"): "修改日程规划",
+    ("DELETE", "/api/v1/dashboard/schedule/{id}"): "删除日程规划",
+    ("PUT", "/api/v1/dashboard/schedule/{id}/exceptions/{date}"): "调整定期日程单次例外",
+    ("DELETE", "/api/v1/dashboard/schedule/{id}/exceptions/{date}"): "恢复定期日程单次安排",
 }
 
 # 归一化路径查不到时的兜底动作名

@@ -36,6 +36,7 @@ from maigo.server.schemas import (
     TopicProjectionOut,
     to_board_message_out,
     to_new_event,
+    to_schedule_projection_out,
 )
 from maigo.storage.schema import SCHEMA_VERSION
 
@@ -258,6 +259,9 @@ async def get_context_view(
             for sig in proj.pending_outbound_signals
         ],
         board_messages=[to_board_message_out(item) for item in proj.board_messages],
+        upcoming_schedule=[to_schedule_projection_out(item) for item in proj.upcoming_schedule],
+        schedule_window_start=proj.schedule_window_start,
+        schedule_window_end=proj.schedule_window_end,
     )
 
 

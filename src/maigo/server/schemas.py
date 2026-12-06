@@ -3,13 +3,18 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Dict, List, Literal, Optional, Union
+import re
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
 
 from maigo.core.models import ActorRef, NewExperienceEvent
+from maigo.core.schedule import parse_iso_date
 
 if TYPE_CHECKING:
     from maigo.core.board import BoardMessageProjection
+    from maigo.core.context import ScheduleProjection
+
+_HHMM_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
 
 class ActorRefIn(BaseModel):
@@ -347,6 +352,35 @@ def to_board_message_out(item: BoardMessageProjection) -> BoardMessageOut:
     )
 
 
+class ScheduleProjectionOut(BaseModel):
+    """投影给接入端的脱敏日程安排条目。"""
+
+    item_id: int
+    date_key: str
+    date_label: str
+    time_label: str
+    category: str
+    certainty: str
+    title: str
+    notes: str = ""
+    is_pinned_preview: bool = False
+
+
+def to_schedule_projection_out(item: ScheduleProjection) -> ScheduleProjectionOut:
+    """将日程投影对象转换为 HTTP 响应模型，供流式上下文与会话签出共用。"""
+    return ScheduleProjectionOut(
+        item_id=item.item_id,
+        date_key=item.date_key,
+        date_label=item.date_label,
+        time_label=item.time_label,
+        category=item.category,
+        certainty=item.certainty,
+        title=item.title,
+        notes=item.notes,
+        is_pinned_preview=item.is_pinned_preview,
+    )
+
+
 class ContextViewOut(BaseModel):
     """流式端拉取的上下文视图，含稳定背景与实时动态。"""
 
@@ -361,6 +395,9 @@ class ContextViewOut(BaseModel):
     save_brief: str = ""
     pending_outbound_signals: List[SessionSignalOut] = Field(default_factory=list)
     board_messages: List[BoardMessageOut] = Field(default_factory=list)
+    upcoming_schedule: List[ScheduleProjectionOut] = Field(default_factory=list)
+    schedule_window_start: str = ""
+    schedule_window_end: str = ""
 
 
 class TopicConsumeIn(BaseModel):
@@ -409,6 +446,9 @@ class CheckoutResponse(BaseModel):
     person_directory: List[PersonDirectoryEntryOut] = Field(default_factory=list)
     save_brief: str = ""
     board_messages: List[BoardMessageOut] = Field(default_factory=list)
+    upcoming_schedule: List[ScheduleProjectionOut] = Field(default_factory=list)
+    schedule_window_start: str = ""
+    schedule_window_end: str = ""
 
 
 class HeartbeatRequest(BaseModel):
@@ -775,6 +815,192 @@ class ForgetIdentityIn(BaseModel):
     platform: str = Field(..., min_length=1, max_length=64)
     external_id: str = Field(..., min_length=1, max_length=128)
     wipe_person: bool = False
+
+
+ScheduleCategory = Literal["live", "event", "task", "rest"]
+ScheduleCertainty = Literal["confirmed", "tentative"]
+ScheduleStatus = Literal["planned", "done", "cancelled"]
+ScheduleTimeMode = Literal["all_day", "slot", "exact"]
+ScheduleSlotKey = Literal["", "morning", "afternoon", "evening", "late_night"]
+ScheduleRecurrence = Literal["none", "daily", "weekly", "monthly"]
+
+
+def _validate_iso_date_str(val: Optional[str], field_label: str) -> Optional[str]:
+    if val is None:
+        return None
+    cleaned = val.strip()
+    if not cleaned:
+        return None
+    try:
+        parse_iso_date(cleaned)
+    except ValueError as exc:
+        raise ValueError(f"{field_label} 需为合法的 YYYY-MM-DD 日期") from exc
+    return cleaned
+
+
+def _validate_hhmm_str(val: str, field_label: str) -> str:
+    cleaned = (val or "").strip()
+    if not cleaned:
+        return ""
+    if not _HHMM_RE.match(cleaned):
+        raise ValueError(f"{field_label} 需为 HH:MM（24 小时制）")
+    return cleaned
+
+
+class ScheduleItemCreateIn(BaseModel):
+    """新建一条一次性或定期日程规划请求体。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(..., min_length=1, max_length=120)
+    notes: str = Field(default="", max_length=600)
+    category: ScheduleCategory = "task"
+    certainty: ScheduleCertainty = "confirmed"
+    status: ScheduleStatus = "planned"
+    visibility: Literal["public", "group", "private"] = "public"
+    start_date: str = Field(..., min_length=10, max_length=10)
+    time_mode: ScheduleTimeMode = "slot"
+    slot_key: ScheduleSlotKey = "evening"
+    start_time: str = Field(default="", max_length=5)
+    end_time: str = Field(default="", max_length=5)
+    recurrence: ScheduleRecurrence = "none"
+    weekdays: List[int] = Field(default_factory=list, max_length=7)
+    month_day: Optional[int] = Field(default=None, ge=1, le=31)
+    until_date: Optional[str] = Field(default=None, max_length=10)
+    pin_preview: bool = False
+
+    @field_validator("start_date")
+    @classmethod
+    def _check_start_date(cls, value: str) -> str:
+        checked = _validate_iso_date_str(value, "start_date")
+        if not checked:
+            raise ValueError("start_date 不能为空")
+        return checked
+
+    @field_validator("until_date")
+    @classmethod
+    def _check_until_date(cls, value: Optional[str]) -> Optional[str]:
+        return _validate_iso_date_str(value, "until_date")
+
+    @field_validator("start_time")
+    @classmethod
+    def _check_start_time(cls, value: str) -> str:
+        return _validate_hhmm_str(value, "start_time")
+
+    @field_validator("end_time")
+    @classmethod
+    def _check_end_time(cls, value: str) -> str:
+        return _validate_hhmm_str(value, "end_time")
+
+    @field_validator("weekdays")
+    @classmethod
+    def _check_weekdays(cls, value: List[int]) -> List[int]:
+        for d in value:
+            if d < 1 or d > 7:
+                raise ValueError("weekdays 只能包含 1（周一）到 7（周日）")
+        return sorted(set(value))
+
+    @model_validator(mode="after")
+    def _check_cross_fields(self) -> "ScheduleItemCreateIn":
+        if not self.title.strip():
+            raise ValueError("标题不能为空")
+        if self.time_mode == "exact" and not self.start_time:
+            raise ValueError("选择具体时刻时必须填写 start_time（HH:MM）")
+        if self.time_mode == "slot" and not self.slot_key:
+            self.slot_key = "evening"
+        if self.until_date and self.until_date < self.start_date:
+            raise ValueError("重复截止日期不能早于开始日期")
+        return self
+
+
+class ScheduleItemPatchIn(BaseModel):
+    """修改一条日程规划（仅更新传入字段）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: Optional[str] = Field(default=None, min_length=1, max_length=120)
+    notes: Optional[str] = Field(default=None, max_length=600)
+    category: Optional[ScheduleCategory] = None
+    certainty: Optional[ScheduleCertainty] = None
+    status: Optional[ScheduleStatus] = None
+    visibility: Optional[Literal["public", "group", "private"]] = None
+    start_date: Optional[str] = Field(default=None, min_length=10, max_length=10)
+    time_mode: Optional[ScheduleTimeMode] = None
+    slot_key: Optional[ScheduleSlotKey] = None
+    start_time: Optional[str] = Field(default=None, max_length=5)
+    end_time: Optional[str] = Field(default=None, max_length=5)
+    recurrence: Optional[ScheduleRecurrence] = None
+    weekdays: Optional[List[int]] = Field(default=None, max_length=7)
+    month_day: Optional[int] = Field(default=None, ge=1, le=31)
+    until_date: Optional[str] = Field(default=None, max_length=10)
+    pin_preview: Optional[bool] = None
+
+    @field_validator("start_date")
+    @classmethod
+    def _check_start_date(cls, value: Optional[str]) -> Optional[str]:
+        return _validate_iso_date_str(value, "start_date")
+
+    @field_validator("until_date")
+    @classmethod
+    def _check_until_date(cls, value: Optional[str]) -> Optional[str]:
+        return _validate_iso_date_str(value, "until_date")
+
+    @field_validator("start_time")
+    @classmethod
+    def _check_start_time(cls, value: Optional[str]) -> Optional[str]:
+        return None if value is None else _validate_hhmm_str(value, "start_time")
+
+    @field_validator("end_time")
+    @classmethod
+    def _check_end_time(cls, value: Optional[str]) -> Optional[str]:
+        return None if value is None else _validate_hhmm_str(value, "end_time")
+
+    @field_validator("weekdays")
+    @classmethod
+    def _check_weekdays(cls, value: Optional[List[int]]) -> Optional[List[int]]:
+        if value is None:
+            return None
+        for d in value:
+            if d < 1 or d > 7:
+                raise ValueError("weekdays 只能包含 1（周一）到 7（周日）")
+        return sorted(set(value))
+
+
+class ScheduleExceptionPutIn(BaseModel):
+    """定期日程单次例外覆写请求体（临时改期、改内容/时间、标记完成或单次取消）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    action: Literal["override", "cancelled", "done"] = "override"
+    override_date: Optional[str] = Field(default=None, max_length=10)
+    override_title: Optional[str] = Field(default=None, max_length=120)
+    override_notes: Optional[str] = Field(default=None, max_length=600)
+    override_time_mode: Optional[ScheduleTimeMode] = None
+    override_slot_key: Optional[ScheduleSlotKey] = None
+    override_start_time: Optional[str] = Field(default=None, max_length=5)
+    override_end_time: Optional[str] = Field(default=None, max_length=5)
+    override_certainty: Optional[ScheduleCertainty] = None
+
+    @field_validator("override_date")
+    @classmethod
+    def _check_override_date(cls, value: Optional[str]) -> Optional[str]:
+        return _validate_iso_date_str(value, "override_date")
+
+    @field_validator("override_start_time")
+    @classmethod
+    def _check_override_start_time(cls, value: Optional[str]) -> Optional[str]:
+        return None if value is None else _validate_hhmm_str(value, "override_start_time")
+
+    @field_validator("override_end_time")
+    @classmethod
+    def _check_override_end_time(cls, value: Optional[str]) -> Optional[str]:
+        return None if value is None else _validate_hhmm_str(value, "override_end_time")
+
+    @model_validator(mode="after")
+    def _check_exact(self) -> "ScheduleExceptionPutIn":
+        if self.override_time_mode == "exact" and not (self.override_start_time or "").strip():
+            raise ValueError("单次改时间为具体时刻时必须填写 override_start_time")
+        return self
 
 
 def to_new_event(ev: EventIn) -> "NewExperienceEvent":

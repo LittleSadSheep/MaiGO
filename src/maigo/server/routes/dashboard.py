@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
+from datetime import timedelta
 from maigo.core.context import parse_active_actors
 from maigo.core.digest_rules import SLOT_LABELS, compute_day_and_slot, compute_day_window_ms
 from maigo.core.interactions import (
@@ -19,6 +20,11 @@ from maigo.core.interactions import (
 )
 from maigo.core.models import BoardMessageRow
 from maigo.core.privacy import branch_label, known_branch_labels, normalize_visibility
+from maigo.core.schedule import (
+    expand_schedule_range,
+    format_time_label,
+    parse_iso_date,
+)
 from maigo.runtime import get_logger
 from maigo.server.auth import CtxDep, require_auth
 from maigo.server.schemas import (
@@ -38,6 +44,9 @@ from maigo.server.schemas import (
     LifeArcPatchIn,
     PersonCreateIn,
     QuickNoteIn,
+    ScheduleExceptionPutIn,
+    ScheduleItemCreateIn,
+    ScheduleItemPatchIn,
     TopicCreateIn,
     TopicPatchIn,
     to_new_event,
@@ -140,6 +149,20 @@ async def get_timeline(
         active = ctx.sessions_repo.list_active_checkouts(conn)
         branches = ctx.sessions_repo.list_branches(conn)
         days = ctx.chronicle_repo.list_recent_days(conn, limit_days=14)
+        schedule_items = ctx.schedule_repo.list_items(conn, limit=300)
+        schedule_excs = (
+            ctx.schedule_repo.list_exceptions(conn, item_ids=[item.id for item in schedule_items])
+            if schedule_items
+            else []
+        )
+        day_schedule = expand_schedule_range(
+            schedule_items,
+            schedule_excs,
+            start_date=target_day,
+            end_date=target_day,
+            include_cancelled=True,
+            include_done=True,
+        )
         return {
             "day_key": target_day,
             "current_day": current_day,
@@ -164,6 +187,13 @@ async def get_timeline(
                     "label": branch_label(b.branch_id),
                 }
                 for b in branches
+            ],
+            "schedule_occurrences": [
+                {
+                    **asdict(occ),
+                    "time_label": format_time_label(occ.time_mode, occ.slot_key, occ.start_time, occ.end_time),
+                }
+                for occ in day_schedule
             ],
         }
 
@@ -872,3 +902,241 @@ async def get_board_material(ctx: CtxDep, material_id: int) -> Response:
         raise HTTPException(status_code=404, detail="留言附图不存在")
     row, data = found
     return Response(content=data, media_type=row.mime_type or "application/octet-stream")
+
+
+# ---- 日程规划与定期日历管理 ----
+
+
+@router.get("/schedule")
+async def get_schedule(
+    ctx: CtxDep,
+    start_date: Optional[str] = Query(default=None),
+    end_date: Optional[str] = Query(default=None),
+    include_cancelled: bool = Query(default=True),
+) -> Dict[str, Any]:
+    """查询指定日期区间内展开后的日程实例与全部规划规则，供月历视图与日程管理共用。"""
+    now = int(ctx.clock_ms())
+    current_day, _current_slot = compute_day_and_slot(
+        now,
+        day_rollover_hour=ctx.config.day_rollover_hour,
+        timezone_offset_hours=ctx.config.timezone_offset_hours,
+    )
+    try:
+        start_d = parse_iso_date(start_date) if start_date else parse_iso_date(current_day)
+        end_d = parse_iso_date(end_date) if end_date else (start_d + timedelta(days=34))
+    except ValueError as exc:
+        logger.warning(f"日程查询参数日期非法: start={start_date!r} end={end_date!r} 错误={exc}")
+        raise HTTPException(status_code=400, detail=f"日期需为 YYYY-MM-DD 格式: {exc}") from exc
+    if end_d < start_d:
+        raise HTTPException(status_code=400, detail="end_date 不能早于 start_date")
+    if (end_d - start_d).days > 180:
+        raise HTTPException(status_code=400, detail="单次展开日期跨度不能超过 180 天")
+
+    start_key = start_d.isoformat()
+    end_key = end_d.isoformat()
+
+    def _op(conn: sqlite3.Connection) -> Dict[str, Any]:
+        items = ctx.schedule_repo.list_items(conn, limit=500)
+        excs = (
+            ctx.schedule_repo.list_exceptions(conn, item_ids=[item.id for item in items])
+            if items
+            else []
+        )
+        occurrences = expand_schedule_range(
+            items,
+            excs,
+            start_date=start_key,
+            end_date=end_key,
+            include_cancelled=include_cancelled,
+            include_done=True,
+        )
+        excs_by_item: Dict[int, List[Dict[str, Any]]] = {}
+        for exc in excs:
+            excs_by_item.setdefault(exc.item_id, []).append(asdict(exc))
+        return {
+            "current_day": current_day,
+            "start_date": start_key,
+            "end_date": end_key,
+            "items": [
+                {
+                    **asdict(item),
+                    "time_label": format_time_label(item.time_mode, item.slot_key, item.start_time, item.end_time),
+                    "exceptions": excs_by_item.get(item.id, []),
+                }
+                for item in items
+            ],
+            "occurrences": [
+                {
+                    **asdict(occ),
+                    "time_label": format_time_label(occ.time_mode, occ.slot_key, occ.start_time, occ.end_time),
+                }
+                for occ in occurrences
+            ],
+        }
+
+    return await ctx.db.run(_op)
+
+
+@router.post("/schedule")
+async def create_schedule_item(payload: ScheduleItemCreateIn, ctx: CtxDep) -> Dict[str, Any]:
+    """新建一条一次性或定期日程规划，并立即广播稳定背景变更。"""
+    item = await ctx.db.run(
+        lambda c: ctx.schedule_repo.create(
+            c,
+            title=payload.title,
+            notes=payload.notes,
+            category=payload.category,
+            certainty=payload.certainty,
+            status=payload.status,
+            visibility=payload.visibility,
+            start_date=payload.start_date,
+            time_mode=payload.time_mode,
+            slot_key=payload.slot_key,
+            start_time=payload.start_time,
+            end_time=payload.end_time,
+            recurrence=payload.recurrence,
+            weekdays=payload.weekdays,
+            month_day=payload.month_day,
+            until_date=payload.until_date,
+            pin_preview=payload.pin_preview,
+        )
+    )
+    note_interaction(kind=KIND_OPERATOR, scope=item.visibility, summary=f"新增日程规划 · #{item.id}")
+    ctx.broker.publish("brief_updated", {"reason": "schedule_created", "item_id": item.id})
+    return {
+        "ok": True,
+        "item": {
+            **asdict(item),
+            "time_label": format_time_label(item.time_mode, item.slot_key, item.start_time, item.end_time),
+        },
+    }
+
+
+@router.patch("/schedule/{item_id}")
+async def update_schedule_item(item_id: int, payload: ScheduleItemPatchIn, ctx: CtxDep) -> Dict[str, Any]:
+    """局部更新一条日程规划（含状态、时间、定期规则与提前预告开关）。"""
+    fields = payload.model_fields_set
+    # 校验跨字段约束（例如把时间粒度改为具体时刻时须给出 start_time）
+    existing = await ctx.db.run(lambda c: ctx.schedule_repo.get_by_id(c, item_id))
+    if existing is None:
+        raise HTTPException(status_code=404, detail="日程规划不存在")
+
+    eff_tmode = payload.time_mode if payload.time_mode is not None else existing.time_mode
+    eff_stime = payload.start_time if payload.start_time is not None else existing.start_time
+    if eff_tmode == "exact" and not eff_stime.strip():
+        raise HTTPException(status_code=422, detail="选择具体时刻时必须填写 start_time（HH:MM）")
+    eff_start = payload.start_date if payload.start_date is not None else existing.start_date
+    eff_until = (
+        None
+        if ("until_date" in fields and payload.until_date is None)
+        else (payload.until_date if payload.until_date is not None else existing.until_date)
+    )
+    if eff_until and eff_until < eff_start:
+        raise HTTPException(status_code=422, detail="重复截止日期不能早于开始日期")
+
+    updated = await ctx.db.run(
+        lambda c: ctx.schedule_repo.update(
+            c,
+            item_id,
+            title=payload.title,
+            notes=payload.notes,
+            category=payload.category,
+            certainty=payload.certainty,
+            status=payload.status,
+            visibility=payload.visibility,
+            start_date=payload.start_date,
+            time_mode=payload.time_mode,
+            slot_key=payload.slot_key,
+            start_time=payload.start_time,
+            end_time=payload.end_time,
+            recurrence=payload.recurrence,
+            weekdays=payload.weekdays,
+            month_day=payload.month_day,
+            clear_month_day="month_day" in fields and payload.month_day is None,
+            until_date=payload.until_date,
+            clear_until_date="until_date" in fields and payload.until_date is None,
+            pin_preview=payload.pin_preview,
+        )
+    )
+    if updated is None:
+        raise HTTPException(status_code=404, detail="日程规划不存在")
+    note_interaction(kind=KIND_OPERATOR, scope=updated.visibility, summary=f"修改日程规划 · #{updated.id}")
+    ctx.broker.publish("brief_updated", {"reason": "schedule_updated", "item_id": updated.id})
+    return {
+        "ok": True,
+        "item": {
+            **asdict(updated),
+            "time_label": format_time_label(updated.time_mode, updated.slot_key, updated.start_time, updated.end_time),
+        },
+    }
+
+
+@router.delete("/schedule/{item_id}")
+async def delete_schedule_item(item_id: int, ctx: CtxDep) -> Dict[str, Any]:
+    """删除一条日程规划及其关联的单次例外记录。"""
+    deleted = await ctx.db.run(lambda c: ctx.schedule_repo.delete(c, item_id))
+    if not deleted:
+        raise HTTPException(status_code=404, detail="日程规划不存在")
+    note_interaction(kind=KIND_OPERATOR, summary=f"删除日程规划 · #{item_id}")
+    ctx.broker.publish("brief_updated", {"reason": "schedule_deleted", "item_id": item_id})
+    return {"ok": True, "deleted": True}
+
+
+@router.put("/schedule/{item_id}/exceptions/{occurrence_date}")
+async def upsert_schedule_exception(
+    item_id: int,
+    occurrence_date: str,
+    payload: ScheduleExceptionPutIn,
+    ctx: CtxDep,
+) -> Dict[str, Any]:
+    """为定期规划的某个发生日写入单次例外（改期、改时间/内容、标完成或单次取消）。"""
+    try:
+        parse_iso_date(occurrence_date)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=f"occurrence_date 需为 YYYY-MM-DD 格式: {occurrence_date}") from exc
+
+    existing = await ctx.db.run(lambda c: ctx.schedule_repo.get_by_id(c, item_id))
+    if existing is None:
+        raise HTTPException(status_code=404, detail="日程规划不存在")
+
+    exc_row = await ctx.db.run(
+        lambda c: ctx.schedule_repo.upsert_exception(
+            c,
+            item_id=item_id,
+            occurrence_date=occurrence_date,
+            action=payload.action,
+            override_date=payload.override_date,
+            override_title=payload.override_title,
+            override_notes=payload.override_notes,
+            override_time_mode=payload.override_time_mode,
+            override_slot_key=payload.override_slot_key,
+            override_start_time=payload.override_start_time,
+            override_end_time=payload.override_end_time,
+            override_certainty=payload.override_certainty,
+        )
+    )
+    note_interaction(
+        kind=KIND_OPERATOR,
+        scope=existing.visibility,
+        summary=f"调整定期日程单次例外 · #{item_id} {occurrence_date}",
+    )
+    ctx.broker.publish("brief_updated", {"reason": "schedule_exception_updated", "item_id": item_id})
+    return {"ok": True, "exception": asdict(exc_row)}
+
+
+@router.delete("/schedule/{item_id}/exceptions/{occurrence_date}")
+async def delete_schedule_exception(item_id: int, occurrence_date: str, ctx: CtxDep) -> Dict[str, Any]:
+    """删除定期日程某天的单次例外，恢复母规划原本的安排。"""
+    try:
+        parse_iso_date(occurrence_date)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=f"occurrence_date 需为 YYYY-MM-DD 格式: {occurrence_date}") from exc
+
+    deleted = await ctx.db.run(
+        lambda c: ctx.schedule_repo.delete_exception(c, item_id=item_id, occurrence_date=occurrence_date)
+    )
+    if not deleted:
+        raise HTTPException(status_code=404, detail="该日期不存在单次例外")
+    note_interaction(kind=KIND_OPERATOR, summary=f"恢复定期日程单次安排 · #{item_id} {occurrence_date}")
+    ctx.broker.publish("brief_updated", {"reason": "schedule_exception_deleted", "item_id": item_id})
+    return {"ok": True, "deleted": True}

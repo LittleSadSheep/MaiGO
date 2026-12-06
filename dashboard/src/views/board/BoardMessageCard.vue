@@ -2,7 +2,6 @@
   <article class="msg" :class="{ unread: unreadCount > 0 }">
     <header class="msg-head">
       <time class="msg-time">{{ formatMs(message.created_at_ms) }}</time>
-      <span :title="branchName(message.source_branch)"><SourceMark :branch-id="message.source_branch" /></span>
       <b class="msg-source">{{ branchName(message.source_branch) }}</b>
       <span class="tag">{{ eventKindLabel(message.kind) }}</span>
       <span class="tag">{{ visibilityLabel(message.visibility) }}</span>
@@ -20,7 +19,6 @@
     <div v-if="message.targets.length" class="msg-targets">
       <span class="hint targets-title">@</span>
       <span v-for="target in message.targets" :key="target.target_branch" class="target">
-        <SourceMark :branch-id="target.target_branch" />
         <span class="target-name">{{ branchName(target.target_branch) }}</span>
         <span v-if="target.read_at_ms !== null" class="hint">已读 · {{ formatMs(target.read_at_ms) }}</span>
         <span v-else class="target-unread">{{ waitingText }}</span>
@@ -61,7 +59,6 @@ import { computed, ref } from "vue";
 import type { BoardMessage, BoardMaterial } from "../../api/types";
 import { branchName, eventKindLabel, visibilityLabel } from "../../constants/labels";
 import { formatMs } from "../../api/client";
-import SourceMark from "../../components/SourceMark.vue";
 import BoardImageThumb from "./BoardImageThumb.vue";
 
 const props = defineProps<{

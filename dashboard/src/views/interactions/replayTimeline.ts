@@ -1,6 +1,6 @@
 /** 动画回放的时间换算与画布节点排布：只放不依赖组件状态的纯函数，便于逐条核对边界。 */
 import type { InteractionEntry } from "../../api/types";
-import { interactionSourceMark, interactionSourceName } from "../../constants/labels";
+import { interactionSourceName } from "../../constants/labels";
 
 /** 中心节点的标识：整理引擎自己的动作（kind 为 synthesis）归到 MaiGO 自己，画在画布正中。 */
 export const CENTER_KEY = "maigo";
@@ -20,7 +20,6 @@ export interface ReplayNode {
   /** 稳定标识：端的 branch_id、中心固定为 CENTER_KEY、没带端标识的统一为 "unknown"。 */
   key: string;
   name: string;
-  mark: string;
   isCenter: boolean;
 }
 
@@ -42,7 +41,7 @@ export function sortEntries(entries: InteractionEntry[]): InteractionEntry[] {
 
 /** 从排好序的往来里收集画布节点：中心必有，环上节点按首次出现的先后排，避免每帧跳动。 */
 export function collectNodes(sorted: InteractionEntry[]): ReplayNode[] {
-  const nodes: ReplayNode[] = [{ key: CENTER_KEY, name: "MaiGO", mark: "麦", isCenter: true }];
+  const nodes: ReplayNode[] = [{ key: CENTER_KEY, name: "MaiGO", isCenter: true }];
   const seen = new Set<string>([CENTER_KEY]);
   for (const entry of sorted) {
     const key = nodeKeyOf(entry);
@@ -51,7 +50,6 @@ export function collectNodes(sorted: InteractionEntry[]): ReplayNode[] {
     nodes.push({
       key,
       name: interactionSourceName(entry),
-      mark: interactionSourceMark(entry),
       isCenter: false,
     });
   }

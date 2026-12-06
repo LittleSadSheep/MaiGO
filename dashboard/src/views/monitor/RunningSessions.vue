@@ -25,10 +25,10 @@
       <ul v-else class="sig-list">
         <li v-for="sig in signalsOf(session.checkout_id)" :key="sig.id" class="sig-row">
           <time class="sig-time">{{ formatClock(sig.created_at_ms) }}</time>
-          <span><SourceMark :branch-id="sig.source_branch" /></span>
+          <span class="sig-branch">{{ branchName(sig.source_branch) }}</span>
           <!-- 箭头与去向两格始终渲染，保证各列对齐；去向为空时留空 -->
           <span class="arr">{{ sig.target_branch ? "→" : "" }}</span>
-          <span><SourceMark v-if="sig.target_branch" :branch-id="sig.target_branch" /></span>
+          <span class="sig-branch">{{ sig.target_branch ? branchName(sig.target_branch) : "" }}</span>
           <span><span class="tag">{{ signalStatusLabel(sig.status) }}</span></span>
           <span class="sig-body">
             <span class="sig-meta">
@@ -54,7 +54,6 @@ import { getTimeline, listSessionSignals } from "../../api/endpoints";
 import type { CheckoutSession, SessionSignal } from "../../api/types";
 import { branchName, sessionKindLabel, signalKindLabel, signalStatusLabel } from "../../constants/labels";
 import { useServerEvents } from "../../composables/useServerEvents";
-import SourceMark from "../../components/SourceMark.vue";
 
 const { onServerEvent } = useServerEvents();
 

@@ -12,7 +12,6 @@
       @click="emit('select', card.branchId)"
     >
       <span class="ep-head">
-        <span class="source-mark">{{ card.mark }}</span>
         <b>{{ card.name }}</b>
         <time>{{ card.headLabel }} {{ card.headTime }}</time>
       </span>
@@ -30,7 +29,7 @@
  * 计数来自往来汇总接口，不在前端对列表再统计，保证和筛选无关的口径一致。 */
 import { computed } from "vue";
 import type { InteractionBranchSummary, InteractionsSummaryResponse } from "../../api/types";
-import { interactionBranchMark, interactionBranchName, interactionKindLabel } from "../../constants/labels";
+import { interactionBranchName, interactionKindLabel } from "../../constants/labels";
 import { formatHHMMSS } from "./format";
 
 const props = defineProps<{
@@ -54,7 +53,6 @@ interface CardModel {
   branchId: string;
   /** 是不是最后那张“MaiGO 自己”。 */
   isMaigo: boolean;
-  mark: string;
   name: string;
   /** 卡片头上的时间叫法：普通端是“最后往来”，MaiGO 自己是“最近一轮”。 */
   headLabel: string;
@@ -70,7 +68,6 @@ const cards = computed<CardModel[]>(() => {
   const branchCards = data.branches.map((branch: InteractionBranchSummary): CardModel => ({
     branchId: branch.branch_id,
     isMaigo: false,
-    mark: interactionBranchMark(branch.branch_id),
     name: interactionBranchName(branch.branch_id),
     headLabel: "最后往来",
     headTime: branch.last_occurred_ms === null ? "—" : formatHHMMSS(branch.last_occurred_ms),
@@ -82,7 +79,6 @@ const cards = computed<CardModel[]>(() => {
   branchCards.push({
     branchId: "",
     isMaigo: true,
-    mark: "麦",
     name: "MaiGO 自己",
     headLabel: "最近一轮",
     headTime: maigo?.last_occurred_ms ? formatHHMMSS(maigo.last_occurred_ms) : "—",

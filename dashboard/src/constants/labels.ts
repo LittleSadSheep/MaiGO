@@ -237,32 +237,12 @@ export function eventKindLabel(kind: string): string {
   return EVENT_KIND_LABELS[kind] ?? kind;
 }
 
-// ---- 接入端：中文名与来源小方标 ----
+// ---- 接入端：中文名 ----
 
 /** 端的中文名来自后端登记表（constants/branchLabels.ts，由 App.vue 用
  * /dashboard/branches 的 known_branches 登记）；后端给不出的 `operator` 在前端兜底为"手动"。 */
 import { lookupBranchLabel as branchName } from "./branchLabels";
 export { branchName };
-
-/** 按分支标识给出一个字的来源小方标文字；未知分支退回该端中文名的第一个字。 */
-const BRANCH_MARKS: Record<string, string> = {
-  maibot: "群",
-  amaidesu: "直",
-  bilibili_ops: "B",
-  x_ops: "X",
-  rss_collector: "订",
-  daily_feeder: "日",
-  mc_runner: "游",
-  operator: "手",
-};
-
-/** 来源小方标的一个字，未知分支退回中文名首字。 */
-export function branchMark(branchId: string): string {
-  const clean = branchId.trim().toLowerCase();
-  const known = BRANCH_MARKS[clean];
-  if (known) return known;
-  return branchName(branchId).charAt(0) || branchId.charAt(0);
-}
 
 // ---- 往来记录（interaction_log 的 kind 与 status） ----
 
@@ -307,12 +287,6 @@ export function interactionBranchName(branchId: string): string {
   return branchName(branchId);
 }
 
-/** “运营”在往来记录里的来源小方标文字。 */
-export function interactionBranchMark(branchId: string): string {
-  if (branchId.trim().toLowerCase() === "operator") return "营";
-  return branchMark(branchId);
-}
-
 /** 往来记录里“谁”的叫法。branch_id 为空的有两种：整理引擎自己的动作归 MaiGO；
  * 其余是没带端标识的请求（比如没带端标识就被拒的）。 */
 export function interactionSourceName(entry: { branch_id: string; kind: string }): string {
@@ -320,8 +294,3 @@ export function interactionSourceName(entry: { branch_id: string; kind: string }
   return entry.kind === "synthesis" ? "MaiGO 自己" : "未标明是哪个端";
 }
 
-/** 往来记录里“谁”的来源小方标，口径同 interactionSourceName。 */
-export function interactionSourceMark(entry: { branch_id: string; kind: string }): string {
-  if (entry.branch_id) return interactionBranchMark(entry.branch_id);
-  return entry.kind === "synthesis" ? "麦" : "？";
-}

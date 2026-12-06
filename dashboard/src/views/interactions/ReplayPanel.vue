@@ -62,7 +62,7 @@
               :cy="dot.cy"
               :r="5"
             />
-            <!-- 节点：小方标加名字；中心是 MaiGO -->
+            <!-- 节点：端名；中心是 MaiGO -->
             <g
               v-for="node in laidNodes"
               :key="node.key"
@@ -74,9 +74,7 @@
                 <text :x="node.x" :y="node.y + 5" text-anchor="middle">MaiGO</text>
               </template>
               <template v-else>
-                <rect class="mark-box" :x="node.x - node.w / 2 + 12" :y="node.y - 9" width="18" height="18" rx="3" />
-                <text class="mark-text" :x="node.x - node.w / 2 + 21" :y="node.y + 5" text-anchor="middle">{{ node.mark }}</text>
-                <text :x="node.x - node.w / 2 + 38" :y="node.y + 5" text-anchor="start">{{ node.name }}</text>
+                <text :x="node.x" :y="node.y + 5" text-anchor="middle">{{ node.name }}</text>
               </template>
             </g>
           </svg>
@@ -217,7 +215,7 @@ const laidNodes = computed<Array<ReplayNode & { x: number; y: number; w: number 
     if (n.isCenter) return { ...n, x: stageCenterX, y: stageCenterY, w: 116 };
     const pos = posByKey.get(n.key) ?? { x: stageCenterX, y: stageCenterY };
     // 宽度按名字长度放宽，避免长端名溢出方框
-    const w = Math.max(132, n.name.length * 13 + 56);
+    const w = Math.max(132, n.name.length * 13 + 24)
     // 横向夹在画布之内：环最左、最右的节点离画布边只有几十，名字长一点的方框会被裁掉一条
     const x = Math.min(Math.max(pos.x, w / 2 + 12), stage.width - w / 2 - 12);
     return { ...n, x, y: pos.y, w };
@@ -510,14 +508,6 @@ onUnmounted(stopLoop);
 }
 .rp-svg .node.center text {
   fill: #fff;
-  font-weight: 650;
-}
-.rp-svg .node .mark-box {
-  fill: var(--soft);
-  stroke: none;
-}
-.rp-svg .node .mark-text {
-  font-size: 11px;
   font-weight: 650;
 }
 .rp-svg .pulse {

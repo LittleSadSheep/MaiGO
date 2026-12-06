@@ -19,7 +19,7 @@
         <!-- 组头行：单条的组就是这条往来本身；多条的组显示这一段的合计 -->
         <div class="lrow" :class="{ fail: row.problem !== null }">
           <time>{{ row.time }}</time>
-          <span class="source-mark" :title="row.sourceName">{{ row.mark }}</span>
+          <span class="lsrc" :title="row.sourceName">{{ row.sourceName }}</span>
           <span class="lkind">
             {{ row.kindText }}
             <span v-if="row.folded" class="cnt">×{{ row.entries.length }}</span>
@@ -50,7 +50,7 @@
           <template v-for="entry in row.entries" :key="entry.id">
             <div class="lrow sub" :class="{ fail: entry.status !== 'ok' }">
               <time>{{ formatHHMMSS(entry.occurred_ms) }}</time>
-              <span class="source-mark" :title="interactionSourceName(entry)">{{ interactionSourceMark(entry) }}</span>
+              <span class="lsrc" :title="interactionSourceName(entry)">{{ interactionSourceName(entry) }}</span>
               <span class="lkind">{{ interactionKindLabel(entry.kind) }}</span>
               <span class="lsum">{{ entrySummary(entry) }}</span>
               <span class="lres">
@@ -92,7 +92,7 @@
  * 父页面要知道“有没有展开着的行”来决定实时通知是自动刷新还是只提示。 */
 import { computed } from "vue";
 import type { InteractionEntry } from "../../api/types";
-import { interactionKindLabel, interactionSourceMark, interactionSourceName, interactionStatusLabel, visibilityLabel } from "../../constants/labels";
+import { interactionKindLabel, interactionSourceName, interactionStatusLabel, visibilityLabel } from "../../constants/labels";
 import { formatDuration, formatHHMMSS } from "./format";
 import { foldEntries, groupSummaryText } from "./grouping";
 
@@ -133,7 +133,6 @@ interface RowModel {
   /** 多条的组当前是否折着（种类后面带 ×次数）。 */
   folded: boolean;
   time: string;
-  mark: string;
   sourceName: string;
   kindText: string;
   summary: string;
@@ -154,7 +153,6 @@ const rows = computed<RowModel[]>(() =>
       expanded,
       folded: multi && !expanded,
       time: newest ? formatHHMMSS(newest.occurred_ms) : "",
-      mark: newest ? interactionSourceMark(newest) : "",
       sourceName: newest ? interactionSourceName(newest) : "",
       kindText: newest ? interactionKindLabel(newest.kind) : "",
       // 折着的组显示这一段的合计；其余显示组头那条自己的要点
@@ -225,7 +223,7 @@ function problemResultText(entry: InteractionEntry): string {
 /* 往来行：时刻 / 端方标 / 种类 / 要点 / 结果 五列对齐 */
 .lrow {
   display: grid;
-  grid-template-columns: 64px 22px 116px minmax(0, 1fr) auto;
+  grid-template-columns: 64px 88px 116px minmax(0, 1fr) auto;
   gap: 0 10px;
   align-items: baseline;
   padding: 8px 0;
@@ -235,6 +233,12 @@ function problemResultText(entry: InteractionEntry): string {
 .lrow time {
   color: var(--ink2);
   font-size: var(--font-size-sm);
+}
+
+.lsrc {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .lkind {

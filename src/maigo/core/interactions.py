@@ -201,12 +201,14 @@ class InteractionLog:
 
     async def stop(self) -> None:
         """停止后台协程并把队列里剩下的记录写完，保证最后几条不丢。"""
+        # 不硬取消协程：取消只能停住等结果的协程，停不住工作线程里正在进行的写入，
+        # 接下来的关库会和那个线程撞在一起，正在写的这一批就丢了。
+        # 所以先告诉循环停下，等它把手上这一批写完并提交，再补写队列里剩下的。
         self._stopped = True
         self._wakeup.set()
         task = self._task
         self._task = None
         if task is not None:
-            task.cancel()
             await asyncio.gather(task, return_exceptions=True)
         await self.flush()
 

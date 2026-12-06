@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sqlite3
+import threading
 import time
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Sequence
 
 import httpx
 import pytest
@@ -190,6 +192,41 @@ async def test_logger_flush_and_throttled_notify(tmp_path) -> None:
     entries = await ctx.interactions.list_entries(since_ms=0, until_ms=99999)
     assert len(entries) == 3
     await ctx.db.close()
+
+
+async def test_stop_waits_for_the_batch_being_written(tmp_path) -> None:
+    """停机时正有一批在写：要等它写完并提交，不能硬取消协程把这一批弄丢。"""
+    started = threading.Event()
+    release = threading.Event()
+
+    class SlowRepo(InteractionRepo):
+        """写得慢的仓储：进来先报个到，等测试放行才真的写，把“正写着”这个时刻固定住。"""
+
+        def insert_batch(self, conn: sqlite3.Connection, entries: Sequence[InteractionEntry]) -> int:
+            started.set()
+            assert release.wait(timeout=5)
+            return super().insert_batch(conn, entries)
+
+    ctx = build_context(make_config(tmp_path))
+    await ctx.db.initialize()
+    log = InteractionLog(ctx.db, notifier=None, repo=SlowRepo())
+    log.record(InteractionEntry(occurred_ms=1, kind="events", status="ok", summary="正写着的一批"))
+    log.start()
+    # 等到工作线程真的进了写入函数再喊停：此刻这一批正在写
+    while not started.is_set():
+        await asyncio.sleep(0)
+    stopping = asyncio.create_task(log.stop())
+    await asyncio.sleep(0)
+    release.set()
+    await asyncio.wait_for(stopping, timeout=5)
+    await ctx.db.close()
+
+    # 关库后重新打开还读得到，说明这一批已经提交，不是停在没提交的事务里
+    reopened = MaiGODatabase(make_config(tmp_path).db_path)
+    conn = reopened.open_sync()
+    rows = InteractionRepo(clock_ms=lambda: 0).list_entries(conn, since_ms=0, until_ms=99999)
+    assert [row.summary for row in rows] == ["正写着的一批"]
+    reopened.close_sync()
 
 
 async def test_logger_write_failure_does_not_break_service(tmp_path) -> None:

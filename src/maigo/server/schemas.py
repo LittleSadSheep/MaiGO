@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Literal, Optional, Union
+from typing import TYPE_CHECKING, Any, Dict, List, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from maigo.core.models import ActorRef, NewExperienceEvent
+
+if TYPE_CHECKING:
+    from maigo.core.board import BoardMessageProjection
 
 
 class ActorRefIn(BaseModel):
@@ -211,6 +214,74 @@ class SessionSignalsListOut(BaseModel):
     signals: List[SessionSignalOut] = Field(default_factory=list)
 
 
+class BoardMaterialOut(BaseModel):
+    """给接入端或看板的一条留言材料。"""
+
+    kind: str
+    url: str = ""
+    title: str = ""
+    material_id: Optional[int] = None
+    mime_type: str = ""
+
+
+class BoardMessageOut(BaseModel):
+    """给接入端的一条留言（文字已脱敏）。"""
+
+    id: int
+    source_branch: str
+    kind: str
+    summary: str
+    reaction: str = ""
+    created_at_ms: int
+    materials: List[BoardMaterialOut] = Field(default_factory=list)
+
+
+class BoardTargetOut(BaseModel):
+    """某个被点名的端读没读这条留言。"""
+
+    target_branch: str
+    read_at_ms: Optional[int] = None
+    checkout_id: str = ""
+
+
+class BoardMessageDetailOut(BoardMessageOut):
+    """给看板的一条留言：比给接入端的多可见范围、原话和每个端读没读。"""
+
+    visibility: str = "public"
+    verbatim: str = ""
+    event_id: int
+    targets: List[BoardTargetOut] = Field(default_factory=list)
+
+
+class BoardListOut(BaseModel):
+    """看板读留言板的响应，留言新的在前。"""
+
+    messages: List[BoardMessageDetailOut] = Field(default_factory=list)
+    now_ms: int
+
+
+def to_board_message_out(item: BoardMessageProjection) -> BoardMessageOut:
+    """把投影给接入端的留言条目转成响应字段；签出快照和拉取上下文共用，两处给端的样子才一致。"""
+    return BoardMessageOut(
+        id=item.id,
+        source_branch=item.source_branch,
+        kind=item.kind,
+        summary=item.summary,
+        reaction=item.reaction,
+        created_at_ms=item.created_at_ms,
+        materials=[
+            BoardMaterialOut(
+                kind=material.kind,
+                url=material.url,
+                title=material.title,
+                material_id=material.material_id,
+                mime_type=material.mime_type,
+            )
+            for material in item.materials
+        ],
+    )
+
+
 class ContextViewOut(BaseModel):
     """流式端拉取的上下文视图，含稳定背景与实时动态。"""
 
@@ -224,6 +295,7 @@ class ContextViewOut(BaseModel):
     active_sessions: List[ActiveSessionOut] = Field(default_factory=list)
     save_brief: str = ""
     pending_outbound_signals: List[SessionSignalOut] = Field(default_factory=list)
+    board_messages: List[BoardMessageOut] = Field(default_factory=list)
 
 
 class TopicConsumeIn(BaseModel):
@@ -271,6 +343,7 @@ class CheckoutResponse(BaseModel):
     topic_cards: List[TopicProjectionOut] = Field(default_factory=list)
     person_directory: List[PersonDirectoryEntryOut] = Field(default_factory=list)
     save_brief: str = ""
+    board_messages: List[BoardMessageOut] = Field(default_factory=list)
 
 
 class HeartbeatRequest(BaseModel):

@@ -65,6 +65,7 @@ from maigo.server.schemas import (
     SessionSignalPatchIn,
     SessionSignalsListOut,
     TopicProjectionOut,
+    to_board_message_out,
 )
 
 router = APIRouter(dependencies=[Depends(require_auth)])
@@ -154,12 +155,8 @@ async def checkout_session(
     # 往来要点：“{场次种类} · {标题}”；没有总标题时用这一场的分段标题
     kind_label = "彩排" if payload.kind == "rehearsal" else "直播"
     session_title = _clip_session_title(payload.title) or _clip_session_title(payload.segment_title)
-    note_interaction(
-        kind=KIND_CHECKOUT,
-        branch_id=payload.branch_id,
-        scope=payload.visibility,
-        summary=f"{kind_label} · {session_title}" if session_title else kind_label,
-    )
+    summary = f"{kind_label} · {session_title}" if session_title else kind_label
+    note_interaction(kind=KIND_CHECKOUT, branch_id=payload.branch_id, scope=payload.visibility, summary=summary)
     result = await _use_cases(ctx).checkout(
         CheckoutInput(
             branch_id=payload.branch_id,
@@ -174,6 +171,14 @@ async def checkout_session(
         )
     )
     proj = result.projection
+    # 放进签出快照的留言就算这个端读过了：记下是哪一场读的，此后不再反复返回给它
+    if proj.board_messages:
+        await ctx.board.mark_read(
+            message_ids=[item.id for item in proj.board_messages],
+            target_branch=payload.branch_id,
+            checkout_id=result.checkout_id,
+        )
+        note_interaction(summary=f"{summary} · 留言 {len(proj.board_messages)} 条")
     return CheckoutResponse(
         checkout_id=result.checkout_id,
         brief_etag=proj.brief_etag,
@@ -213,6 +218,7 @@ async def checkout_session(
             for entry in proj.person_directory
         ],
         save_brief=proj.save_brief,
+        board_messages=[to_board_message_out(item) for item in proj.board_messages],
     )
 
 

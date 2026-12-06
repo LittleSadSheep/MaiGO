@@ -34,6 +34,7 @@ from maigo.server.schemas import (
     SessionSignalOut,
     TopicConsumeIn,
     TopicProjectionOut,
+    to_board_message_out,
     to_new_event,
 )
 from maigo.storage.schema import SCHEMA_VERSION
@@ -171,7 +172,14 @@ async def get_context_view(
     if include_topics:
         parts.append(f"话题 {len(proj.fresh_topics)} 条")
     parts.append(f"约定 {len(proj.open_promises)} 条")
+    if proj.board_messages:
+        parts.append(f"留言 {len(proj.board_messages)} 条")
     note_interaction(kind=KIND_PULL, branch_id=branch_id, shape=shape, scope=target_visibility, summary=" · ".join(parts))
+    # 放进这次响应的留言就算读过了：此后不再反复返回给它，看板上记下是谁几点读的
+    await ctx.board.mark_read(
+        message_ids=[item.id for item in proj.board_messages],
+        target_branch=branch_id,
+    )
     return ContextViewOut(
         brief_etag=proj.brief_etag,
         stable_unchanged=proj.stable_unchanged,
@@ -249,6 +257,7 @@ async def get_context_view(
             )
             for sig in proj.pending_outbound_signals
         ],
+        board_messages=[to_board_message_out(item) for item in proj.board_messages],
     )
 
 

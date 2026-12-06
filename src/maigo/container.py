@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Dict, Optional, Set
 
 from maigo.config import MaiGOConfig
@@ -17,13 +18,15 @@ from maigo.core import (
     MaintenanceService,
     ViewProjector,
 )
+from maigo.core.board import BoardService
 from maigo.core.ingest import EventIngestService
 from maigo.core.interactions import InteractionLog
 from maigo.core.sessions import SessionUseCases
 from maigo.core.digest_rules import SynthesisLLMClient
 from maigo.runtime import ClockMs, get_logger, now_ms
-from maigo.storage import MaiGODatabase, TempMediaStore
+from maigo.storage import DurableMediaStore, MaiGODatabase, TempMediaStore
 from maigo.storage.repos import (
+    BoardRepo,
     DailyChronicleRepo,
     EmbeddingRepo,
     EpisodeRepo,
@@ -83,6 +86,7 @@ class MaiGOContext:
     bg_synthesizer: BackgroundSynthesizer
     projector: ViewProjector
     media_store: TempMediaStore
+    durable_media_store: DurableMediaStore
     broker: NotificationBroker = field(default_factory=NotificationBroker)
     # 往来记录器；build_context 会先组装好再传入，直接建上下文时留空则按默认参数补建
     interactions: Optional[InteractionLog] = None
@@ -97,8 +101,10 @@ class MaiGOContext:
     embeddings_repo: EmbeddingRepo = field(init=False)
     episodes_repo: EpisodeRepo = field(init=False)
     knowledge_repo: KnowledgeGraphRepo = field(init=False)
+    board_repo: BoardRepo = field(init=False)
     event_ingest: EventIngestService = field(init=False)
     session_use_cases: SessionUseCases = field(init=False)
+    board: BoardService = field(init=False)
 
     def __post_init__(self) -> None:
         # 往来记录器：注入广播回调后由后台协程节流推送 interaction_logged 给看板；
@@ -117,6 +123,7 @@ class MaiGOContext:
         self.embeddings_repo = EmbeddingRepo(clock_ms=self.clock_ms)
         self.episodes_repo = EpisodeRepo(clock_ms=self.clock_ms)
         self.knowledge_repo = KnowledgeGraphRepo(clock_ms=self.clock_ms)
+        self.board_repo = BoardRepo(clock_ms=self.clock_ms)
         # 事件上报与实体图谱写入用例：注入广播回调，SSE 帧格式仍由 NotificationBroker 统一拼装
         self.event_ingest = EventIngestService(
             db=self.db,
@@ -148,6 +155,14 @@ class MaiGOContext:
             projector=self.projector,
             notifier=self.broker.publish,
         )
+        # 留言板用例：留言被读之后要能读出附图，所以拿到长期图片存储
+        self.board = BoardService(
+            db=self.db,
+            clock_ms=self.clock_ms,
+            repo=self.board_repo,
+            durable_store=self.durable_media_store,
+            notifier=self.broker.publish,
+        )
 
 
 def build_context(
@@ -173,6 +188,12 @@ def build_context(
         config.media.dir,
         max_bytes=config.media.max_bytes,
         ttl_hours=config.media.ttl_hours,
+        clock_ms=clock_ms,
+    )
+    # 留言板附图不过期，放在临时图片目录旁边；体积上限沿用同一份配置
+    durable_media_store = DurableMediaStore(
+        Path(config.media.dir).parent / "board_media",
+        max_bytes=config.media.max_bytes,
         clock_ms=clock_ms,
     )
     synthesizer = ChronicleSynthesizer(
@@ -225,6 +246,7 @@ def build_context(
         bg_synthesizer=bg_synthesizer,
         projector=projector,
         media_store=media_store,
+        durable_media_store=durable_media_store,
         broker=broker,
         interactions=interactions,
     )

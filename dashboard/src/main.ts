@@ -7,6 +7,7 @@ import "./styles.css";
 installOriginTracking();
 
 const app = createApp(App);
-// 滑动指示器全局注册：分段开关、导航、列表选中态都用 v-slide-indicator。
+// 滑动指示器全局注册：导航下划线、时段选中框、各端概况选中框用它。
+// 分段开关与列表选中态不用它——底色滑过文字会把反色的字拖成看不清。
 app.directive("slide-indicator", slideIndicator);
 app.mount("#app");

@@ -11,7 +11,7 @@
       <div class="page-head-right pickers">
         <div class="picker">
           <span class="picker-label">端</span>
-          <div class="seg" v-slide-indicator>
+          <div class="seg">
             <button
               v-for="b in branchChoices"
               :key="b.id"
@@ -25,7 +25,7 @@
         </div>
         <div class="picker">
           <span class="picker-label">它当时的场合</span>
-          <div class="seg" v-slide-indicator>
+          <div class="seg">
             <button
               v-for="v in VISIBILITY_CHOICES"
               :key="v.value"

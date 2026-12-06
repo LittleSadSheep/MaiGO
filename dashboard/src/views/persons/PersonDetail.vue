@@ -72,7 +72,7 @@
     <!-- 脱敏预览：看各场合下模型会拿到的人物摘要 -->
     <div class="section">
       <h4>预览脱敏后的样子</h4>
-      <div class="seg" v-slide-indicator>
+      <div class="seg">
         <button
           v-for="v in PREVIEW_LEVELS"
           :key="v.value"

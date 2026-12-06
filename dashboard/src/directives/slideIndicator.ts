@@ -1,27 +1,28 @@
-/** v-slide-indicator：在容器里放一块跟着“当前项”滑动的底、一条线或一个框。
+/** v-slide-indicator：在容器里放一条跟着“当前项”滑动的线或一个框。
  *
  * 用法：
- *   <div class="seg" v-slide-indicator>                      选中块（铺满 .on 的高度）
  *   <nav class="topbar-nav" v-slide-indicator="{ variant: 'underline', selector: '.nav-link.on',
  *                                               hoverSelector: '.nav-link:hover' }">
  *   <div class="track mem" v-slide-indicator="{ variant: 'ring', selector: '.slotblock.picked' }">
  *
+ * 只画“标记”（下划线、描边框），不画铺满的底色：底色滑过文字会把反色的字拖成看不清。
+ *
  * 位置由这里量出目标项的 offsetLeft / offsetTop / offsetWidth / offsetHeight，写进 <rect> 的属性；
  * 滑动靠 CSS 对 SVG 几何属性的过渡（见 styles.css 的 .slide-ind）。
- * 容器要 position: relative；铺底的两种（thumb / underline）还需要 isolation: isolate。
+ * 容器要 position: relative；下划线那种垫在下面的标记还需要 isolation: isolate。
  *
  * 给了 hoverSelector 就优先跟鼠标：鼠标在哪个项上指示器就滑到哪个项（换成浅色），
  * 鼠标离开容器就滑回当前项（换回墨色）。这样一条线从头滑到尾，不是每一格各自亮一下。
  *
- * 量到第一下之后给容器加 has-ind 类：各容器据此去掉自己那套“当前项”的静态底色或描边，
+ * 量到第一下之后给容器加 has-ind 类：各容器据此去掉自己那套“当前项”的静态描边，
  * 改由这块指示器提供，避免两套同时出现。
  */
 import type { Directive } from "vue";
 
-export type SlideVariant = "thumb" | "underline" | "ring";
+export type SlideVariant = "underline" | "ring";
 
 export interface SlideIndicatorValue {
-  /** thumb：铺满当前项的一块底；underline：贴当前项底边的一条细线；ring：只描边的框。 */
+  /** underline：贴当前项底边的一条细线；ring：只描边的框。 */
   variant?: SlideVariant;
   /** 当前项的选择器，在容器里找；默认 ".on"。 */
   selector?: string;
@@ -93,7 +94,7 @@ function place(el: HTMLElement): void {
 
 export const slideIndicator: Directive<HTMLElement, SlideIndicatorValue | undefined> = {
   mounted(el, binding) {
-    const variant = binding.value?.variant ?? "thumb";
+    const variant = binding.value?.variant ?? "underline";
     const svg = document.createElementNS(SVG_NS, "svg");
     svg.setAttribute("class", `slide-ind slide-ind--${variant}`);
     svg.setAttribute("aria-hidden", "true");

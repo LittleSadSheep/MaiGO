@@ -22,8 +22,8 @@
         </button>
       </nav>
       <div class="topbar-right">
-        <!-- 外观：浅色 / 深色 / 跟随系统。选中块由 v-slide-indicator 画，在三档之间滑。 -->
-        <div class="seg seg-compact" role="group" aria-label="外观" v-slide-indicator>
+        <!-- 外观：浅色 / 深色 / 跟随系统。选中那档直接反白，不做滑动。 -->
+        <div class="seg seg-compact" role="group" aria-label="外观">
           <button
             v-for="item in THEME_MODES"
             :key="item.mode"
@@ -267,13 +267,11 @@ onUnmounted(() => {
   gap: 14px;
 }
 
-/* 顶栏里的外观开关：比页面里的分段开关矮一号，不跟“快捷录入”抢。
-   它自己不做颜色过渡：换外观时整页一起换色，这块跟着过渡会把黑底白字拖成灰的，看着像闪。 */
+/* 顶栏里的外观开关：比页面里的分段开关矮一号，不跟“快捷录入”抢。 */
 .seg-compact button {
   padding: 2px 8px;
   font-size: var(--font-size-xs);
   white-space: nowrap;
-  transition: none;
 }
 
 /* 数字要能上下位移，得是块级盒子；行内盒子的 transform 不生效。 */

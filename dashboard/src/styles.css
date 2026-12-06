@@ -253,11 +253,19 @@ body {
   cursor: default;
 }
 
-/* ---- 分段开关：几个互斥选项挤在一格里，选中的那格反白 ---- */
+/* 手动切外观的那一帧：全页过渡停掉，新颜色一次性落下（见 useTheme.ts 的 apply）。
+   只停一帧——按钮、选中格这些带颜色过渡的元素若各自淡过去，看着就像闪。 */
+.theme-switch,
+.theme-switch *,
+.theme-switch *::before,
+.theme-switch *::after {
+  transition: none !important;
+}
+
+/* ---- 分段开关：几个互斥选项挤在一格里，选中的那格直接反白 ----
+   选中的底色不做滑动：底色从一格滑到另一格时会从字上经过，把反色的字拖成看不清，
+   看着就像闪一下。这里只换状态，不动位置。 */
 .seg {
-  /* 选中块由 v-slide-indicator 画在按钮底下：容器做定位参考并自成一个层叠上下文。 */
-  position: relative;
-  isolation: isolate;
   display: inline-flex;
   border: 1px solid var(--rule);
   border-radius: var(--radius);
@@ -291,12 +299,6 @@ body {
 .seg button.on {
   background: var(--ink);
   color: var(--on-ink);
-}
-
-/* 指示器量到位置以后，选中格自己的底色与左边线让给指示器。 */
-.seg.has-ind button.on {
-  background: none;
-  border-left-color: transparent;
 }
 
 .seg button[disabled] {
@@ -1035,9 +1037,8 @@ textarea {
   transform: translateY(-6px);
 }
 
-/* ---- 滑动指示器：跟着“当前项”走的一块底、一条线或一个框 ----
-   位置由 v-slide-indicator 指令量出来写进 <rect> 的属性，这里只管画成什么样、怎么滑。
-   铺底的两种放在按钮底下（z-index: -1，容器要 isolation: isolate），描边的框盖在上面。 */
+/* ---- 滑动指示器：跟着“当前项”走的一条线或一个框（不画底色，免得从字上经过） ----
+   位置由 v-slide-indicator 指令量出来写进 <rect> 的属性，这里只管画成什么样、怎么滑。 */
 .slide-ind {
   position: absolute;
   inset: 0;
@@ -1047,7 +1048,6 @@ textarea {
   pointer-events: none;
 }
 
-.slide-ind--thumb,
 .slide-ind--underline {
   z-index: -1;
 }

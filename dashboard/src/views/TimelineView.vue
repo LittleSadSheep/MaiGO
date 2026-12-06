@@ -27,7 +27,7 @@
           </button>
           <button v-if="!isViewingToday" class="btn btn-quiet" type="button" @click="goToday">回到今天</button>
         </div>
-        <div class="seg" v-slide-indicator>
+        <div class="seg">
           <button type="button" :class="{ on: viewMode === 'day' }" @click="viewMode = 'day'">全天</button>
           <button
             type="button"

@@ -37,13 +37,18 @@ function resolve(mode: ThemeMode): ResolvedTheme {
 }
 
 /** 把解析结果写进 <html>。
- *  换外观是整页换一套颜色，逐元素做过渡反而会把选中的黑块、白字一起拖成灰的（看着像闪），
- *  所以直接换，不做过渡；进来会看到的只是一瞬间的新外观。 */
+ *  换外观是整页换一套颜色：先把全页的过渡停一帧，让新颜色一次性落下，
+ *  否则按钮、选中格这些带颜色过渡的元素会各自淡过去，看着像闪。 */
 function apply(): void {
   const root = document.documentElement;
   const next = resolve(currentMode.value);
   if (root.dataset.theme === next) return;
+  root.classList.add("theme-switch");
   root.dataset.theme = next;
+  // 两帧之后放开过渡：第一帧已经用新颜色画完，这时再摘掉类不会触发任何补间。
+  window.requestAnimationFrame(() => {
+    window.requestAnimationFrame(() => root.classList.remove("theme-switch"));
+  });
 }
 
 export interface UseThemeReturn {

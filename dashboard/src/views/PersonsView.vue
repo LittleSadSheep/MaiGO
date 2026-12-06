@@ -47,8 +47,8 @@
         <!-- 左：可搜索的人物目录 -->
         <div class="panel list-panel">
           <input v-model="search" class="search-input" placeholder="按称呼搜索" />
-          <!-- 选中底色由 v-slide-indicator 画：从上一个人物滑到这一个。 -->
-          <div v-if="filteredPersons.length" class="person-list" v-slide-indicator>
+          <!-- 选中底色直接反白，不做滑动。 -->
+          <div v-if="filteredPersons.length" class="person-list">
             <button
               v-for="p in filteredPersons"
               :key="p.id"
@@ -323,9 +323,6 @@ onUnmounted(() => {
   color: var(--ink);
 }
 .person-list {
-  /* 选中底色画在条目底下：容器做定位参考并自成一个层叠上下文。 */
-  position: relative;
-  isolation: isolate;
   display: grid;
   gap: 2px;
 }
@@ -355,10 +352,6 @@ onUnmounted(() => {
 .person-item.on {
   background: var(--ink);
   color: var(--on-ink);
-}
-/* 指示器量到位置以后，选中条目自己的底色让给指示器。 */
-.person-list.has-ind .person-item.on {
-  background: none;
 }
 .person-item.on .muted {
   color: var(--on-ink-muted);

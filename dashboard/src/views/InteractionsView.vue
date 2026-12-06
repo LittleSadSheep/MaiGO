@@ -6,7 +6,7 @@
         <p>各个端和 MaiGO 之间的每一次往来，连同你在看板上做的操作：谁、几点、做了什么、结果怎样。出了问题，在这里按时间查。</p>
       </div>
       <div class="page-head-right">
-        <div class="seg" v-slide-indicator>
+        <div class="seg">
           <button type="button" :class="{ on: timeRange === 'fifteen' }" @click="timeRange = 'fifteen'">最近 15 分钟</button>
           <button type="button" :class="{ on: timeRange === 'hour' }" @click="timeRange = 'hour'">最近 1 小时</button>
           <button type="button" :class="{ on: timeRange === 'today' }" @click="timeRange = 'today'">今天</button>
@@ -14,7 +14,7 @@
         <button class="btn" type="button" :class="{ 'btn-ink': problemsOnly }" @click="problemsOnly = !problemsOnly">
           只看被拒和失败
         </button>
-        <div class="seg" v-slide-indicator>
+        <div class="seg">
           <button type="button" :class="{ on: viewMode === 'list' }" @click="viewMode = 'list'">列表</button>
           <button type="button" :class="{ on: viewMode === 'replay' }" @click="viewMode = 'replay'">动画</button>
         </div>

@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-SCHEMA_VERSION: int = 5
+SCHEMA_VERSION: int = 6
 
 EXPECTED_TABLES: tuple[str, ...] = (
     "schema_migrations",
@@ -35,6 +35,7 @@ EXPECTED_TABLES: tuple[str, ...] = (
     "knowledge_entities",
     "knowledge_relations",
     "knowledge_relations_fts",
+    "interaction_log",
 )
 
 _SCHEMA_SQL = """
@@ -520,11 +521,29 @@ CREATE TRIGGER IF NOT EXISTS trg_krel_ad AFTER DELETE ON knowledge_relations BEG
 END;
 
 CREATE TRIGGER IF NOT EXISTS trg_krel_au AFTER UPDATE ON knowledge_relations BEGIN
-    INSERT INTO knowledge_relations_fts(knowledge_relations_fts, rowid, predicate, object_text, fact_text, quote)
+    INSERT INTO knowledge_relations_fts(rowid, predicate, object_text, fact_text, quote)
     VALUES ('delete', old.id, old.predicate, old.object_text, old.fact_text, old.quote);
     INSERT INTO knowledge_relations_fts(rowid, predicate, object_text, fact_text, quote)
     VALUES (new.id, new.predicate, new.object_text, new.fact_text, new.quote);
 END;
+
+-- 往来记录表：只追加，记各端与 MaiGO 之间每一次往来的时间、种类、要点与结果；不含任何上报原文等敏感内容
+CREATE TABLE IF NOT EXISTS interaction_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    occurred_ms INTEGER NOT NULL,
+    branch_id TEXT NOT NULL DEFAULT '',
+    kind TEXT NOT NULL,
+    shape TEXT NOT NULL DEFAULT '',
+    scope TEXT NOT NULL DEFAULT '',
+    summary TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL,
+    status_code INTEGER,
+    duration_ms INTEGER NOT NULL DEFAULT 0,
+    detail TEXT NOT NULL DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS idx_interaction_log_id ON interaction_log (id DESC);
+CREATE INDEX IF NOT EXISTS idx_interaction_log_time ON interaction_log (occurred_ms, id);
 """
 
 

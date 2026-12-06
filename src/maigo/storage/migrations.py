@@ -237,12 +237,42 @@ def _migrate_v5(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
+def _migrate_v6(conn: sqlite3.Connection) -> None:
+    """升级版本 6：启用往来记录表 interaction_log。
+
+    建表语句已随 apply_migrations 开头的幂等建表脚本执行，这里只兜底确认表与索引就位，
+    避免异常残留的旧库带着残缺表运行。
+    """
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS interaction_log (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            occurred_ms INTEGER NOT NULL,
+            branch_id TEXT NOT NULL DEFAULT '',
+            kind TEXT NOT NULL,
+            shape TEXT NOT NULL DEFAULT '',
+            scope TEXT NOT NULL DEFAULT '',
+            summary TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL,
+            status_code INTEGER,
+            duration_ms INTEGER NOT NULL DEFAULT 0,
+            detail TEXT NOT NULL DEFAULT ''
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_interaction_log_id ON interaction_log (id DESC);
+        CREATE INDEX IF NOT EXISTS idx_interaction_log_time ON interaction_log (occurred_ms, id);
+        """
+    )
+    conn.commit()
+
+
 MIGRATIONS: List[Tuple[int, MigrationFn]] = [
     (1, _migrate_v1),
     (2, _migrate_v2),
     (3, _migrate_v3),
     (4, _migrate_v4),
     (5, _migrate_v5),
+    (6, _migrate_v6),
 ]
 
 

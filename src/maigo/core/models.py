@@ -455,6 +455,51 @@ class EventIngestResult:
     accepted: int = 0
     deduplicated: int = 0
     inserted_ids: List[int] = field(default_factory=list)
+    pending_unsynthesized: int = 0
+
+
+# ---- 往来记录 ----
+
+
+@dataclass
+class InteractionEntry:
+    """往来记录表 ``interaction_log`` 的一行（不含任何上报原文等敏感内容）。"""
+
+    occurred_ms: int
+    kind: str
+    status: str = "ok"
+    branch_id: str = ""
+    shape: str = ""
+    scope: str = ""
+    summary: str = ""
+    status_code: Optional[int] = None
+    duration_ms: int = 0
+    detail: str = ""
+    id: Optional[int] = None
+
+
+@dataclass(frozen=True)
+class BranchInteractionStats:
+    """一段时间里某个端的往来计数概况。"""
+
+    branch_id: str
+    total: int
+    problems: int
+    last_occurred_ms: int
+    by_kind: Dict[str, int]
+
+
+@dataclass(frozen=True)
+class InteractionSummary:
+    """一段时间里往来记录的整体概况：总数、按种类、按结果、按端与 MaiGO 自身动作计数。"""
+
+    total: int
+    by_kind: Dict[str, int]
+    by_status: Dict[str, int]
+    branches: List[BranchInteractionStats]
+    maigo_count: int
+    maigo_last_occurred_ms: Optional[int]
+
 
 # ---- 用例入参 ----
 
@@ -605,6 +650,8 @@ class HeartbeatResult:
     checkout_id: str
     consumed_count: int
     pending_signals: List[SessionSignalRow]
+    branch_id: str = ""
+    session_title: str = ""
 
 
 @dataclass(frozen=True)
@@ -629,6 +676,7 @@ class CheckinResult:
     checkout_id: str
     branch_id: str
     ignored_rehearsal: bool = False
+    session_title: str = ""
     ingested_events: int = 0
     ingested_records: int = 0
     ingested_relations: int = 0

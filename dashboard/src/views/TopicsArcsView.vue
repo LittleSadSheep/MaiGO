@@ -20,31 +20,33 @@
           <button class="btn btn-quiet" type="button" @click="loadTopics">重试</button>
         </p>
 
-        <div v-for="t in sortedTopics" :key="t.id" class="entry" :class="{ dim: t.status !== 'active' }">
-          <p class="entry-title">{{ t.title }}
-            <span v-if="expiryHint(t)" class="tag tag-amber">{{ expiryHint(t) }}</span>
-          </p>
-          <div class="entry-meta">
-            <span class="muted trail-line">
-              <SourceMark :branch-id="t.source_branch" /> 来自{{ branchName(t.source_branch) }}
-            </span>
-            <span v-if="t.reaction" class="muted">{{ t.reaction }}</span>
-            <span class="muted trail-line">聊过的端
-              <span class="trail">
-                <SourceMark v-for="b in trailBranches(t)" :key="b" :branch-id="b"
-                  :off="!t.consumed_branches.includes(b)" />
+        <TransitionGroup name="list" tag="div" class="entries">
+          <div v-for="t in sortedTopics" :key="t.id" class="entry" :class="{ dim: t.status !== 'active' }">
+            <p class="entry-title">{{ t.title }}
+              <span v-if="expiryHint(t)" class="tag tag-amber">{{ expiryHint(t) }}</span>
+            </p>
+            <div class="entry-meta">
+              <span class="muted trail-line">
+                <SourceMark :branch-id="t.source_branch" /> 来自{{ branchName(t.source_branch) }}
               </span>
-            </span>
+              <span v-if="t.reaction" class="muted">{{ t.reaction }}</span>
+              <span class="muted trail-line">聊过的端
+                <span class="trail">
+                  <SourceMark v-for="b in trailBranches(t)" :key="b" :branch-id="b"
+                    :off="!t.consumed_branches.includes(b)" />
+                </span>
+              </span>
+            </div>
+            <div class="entry-actions">
+              <button v-if="t.status === 'active'" class="btn btn-quiet" type="button" :disabled="running"
+                @click="setTopicStatus(t, 'archived')">归档</button>
+              <button v-else class="btn btn-quiet" type="button" :disabled="running"
+                @click="setTopicStatus(t, 'active')">恢复</button>
+              <MoreActionsMenu :actions="[{ key: 'delete', label: '删除', danger: true }]"
+                @pick="() => askDeleteTopic(t)" />
+            </div>
           </div>
-          <div class="entry-actions">
-            <button v-if="t.status === 'active'" class="btn btn-quiet" type="button" :disabled="running"
-              @click="setTopicStatus(t, 'archived')">归档</button>
-            <button v-else class="btn btn-quiet" type="button" :disabled="running"
-              @click="setTopicStatus(t, 'active')">恢复</button>
-            <MoreActionsMenu :actions="[{ key: 'delete', label: '删除', danger: true }]"
-              @pick="() => askDeleteTopic(t)" />
-          </div>
-        </div>
+        </TransitionGroup>
         <p v-if="!sortedTopics.length && !topicsError" class="muted">暂无待聊话题。</p>
 
         <!-- 轨迹小方标的图例，放在左栏底部。 -->
@@ -68,30 +70,32 @@
           <button class="btn btn-quiet" type="button" @click="loadArcs">重试</button>
         </p>
 
-        <div v-for="arc in sortedArcs" :key="arc.id" class="entry" :class="{ dim: isArcSettled(arc) }">
-          <p class="entry-title">{{ arc.title }}
-            <span v-if="arc.mood_hint" class="tag">{{ arc.mood_hint }}</span>
-          </p>
-          <div class="entry-meta">
-            <span class="muted">{{ arc.summary }}</span>
-            <span v-if="arc.save_id" class="muted">存档 {{ arc.save_id }}</span>
+        <TransitionGroup name="list" tag="div" class="entries">
+          <div v-for="arc in sortedArcs" :key="arc.id" class="entry" :class="{ dim: isArcSettled(arc) }">
+            <p class="entry-title">{{ arc.title }}
+              <span v-if="arc.mood_hint" class="tag">{{ arc.mood_hint }}</span>
+            </p>
+            <div class="entry-meta">
+              <span class="muted">{{ arc.summary }}</span>
+              <span v-if="arc.save_id" class="muted">存档 {{ arc.save_id }}</span>
+            </div>
+            <div class="entry-actions">
+              <template v-if="arc.status === 'active'">
+                <button class="btn btn-quiet" type="button" :disabled="running" @click="openUpdateArc(arc)">更新进展</button>
+                <button class="btn btn-quiet" type="button" :disabled="running" @click="setArcStatus(arc, 'paused')">暂停</button>
+              </template>
+              <template v-else-if="arc.status === 'paused'">
+                <button class="btn btn-quiet" type="button" :disabled="running" @click="setArcStatus(arc, 'active')">恢复</button>
+                <button class="btn btn-quiet" type="button" :disabled="running" @click="setArcStatus(arc, 'completed')">完结</button>
+              </template>
+              <template v-else>
+                <button class="btn btn-quiet" type="button" :disabled="running" @click="setArcStatus(arc, 'active')">恢复</button>
+              </template>
+              <MoreActionsMenu :actions="[{ key: 'delete', label: '删除', danger: true }]"
+                @pick="() => askDeleteArc(arc)" />
+            </div>
           </div>
-          <div class="entry-actions">
-            <template v-if="arc.status === 'active'">
-              <button class="btn btn-quiet" type="button" :disabled="running" @click="openUpdateArc(arc)">更新进展</button>
-              <button class="btn btn-quiet" type="button" :disabled="running" @click="setArcStatus(arc, 'paused')">暂停</button>
-            </template>
-            <template v-else-if="arc.status === 'paused'">
-              <button class="btn btn-quiet" type="button" :disabled="running" @click="setArcStatus(arc, 'active')">恢复</button>
-              <button class="btn btn-quiet" type="button" :disabled="running" @click="setArcStatus(arc, 'completed')">完结</button>
-            </template>
-            <template v-else>
-              <button class="btn btn-quiet" type="button" :disabled="running" @click="setArcStatus(arc, 'active')">恢复</button>
-            </template>
-            <MoreActionsMenu :actions="[{ key: 'delete', label: '删除', danger: true }]"
-              @pick="() => askDeleteArc(arc)" />
-          </div>
-        </div>
+        </TransitionGroup>
         <p v-if="!sortedArcs.length && !arcsError" class="muted">暂无持续主线。</p>
       </section>
     </div>
@@ -421,12 +425,18 @@ onUnmounted(offBriefUpdated);
 }
 
 /* 条目行：标题一行，元信息一行小字，操作钮靠右垂直居中。 */
+.entries {
+  /* 离开列表的条目要脱离文档流（见 .list-leave-active），容器得是定位参考。 */
+  position: relative;
+}
+
 .entry {
   padding: 9px 0;
   border-top: 1px solid var(--rule);
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 0 12px;
+  transition: opacity var(--dur-2) var(--ease-std);
 }
 
 .entry-title {
@@ -479,19 +489,5 @@ onUnmounted(offBriefUpdated);
   margin: 6px 0 4px;
   padding-top: 8px;
   border-top: 1px solid var(--rule);
-}
-
-.load-error {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 8px;
-  margin: 8px 0;
-  padding: 6px 12px;
-  border: 1px solid #f3c4bf;
-  border-radius: var(--radius);
-  background: var(--red-soft);
-  color: var(--red);
-  font-size: var(--font-size-sm);
 }
 </style>

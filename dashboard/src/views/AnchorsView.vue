@@ -22,34 +22,37 @@
     </div>
 
     <div class="cards">
-      <article v-for="a in visibleAnchors" :key="a.id" class="anchor-card" :class="{ done: isEnded(a) }">
-        <p class="speech quote">「{{ a.verbatim }}」</p>
-        <div class="meta">
-          <span v-if="isNew(a)" class="tag tag-amber">新记下</span>
-          <span class="tag">{{ anchorTypeLabel(a.anchor_type) }}　{{ anchorStatusLabel(a.status) }}</span>
-          <span class="muted">概括：{{ a.content }}</span>
-          <span class="muted source-line">
-            <SourceMark :branch-id="a.branch_id" />
-            {{ formatDayTime(a.created_at_ms) }} 在{{ branchName(a.branch_id) }}说的
-          </span>
-          <span class="tag">{{ visibilityLabel(a.visibility) }}</span>
-        </div>
-        <div class="actions">
-          <!-- 待兑现的约定问“兑现了没有”；生效中的观点问“还是不是她的想法”；已结束的只留恢复。 -->
-          <template v-if="a.anchor_type === 'promise' && a.status === 'open'">
-            <button class="btn" type="button" :disabled="running" @click="setStatus(a, 'closed')">已兑现</button>
-            <button class="btn btn-quiet btn-danger" type="button" :disabled="running" @click="askVoid(a)">作废</button>
-          </template>
-          <template v-else-if="a.anchor_type === 'stance' && a.status === 'active'">
-            <button class="btn btn-quiet" type="button" :disabled="running" @click="setStatus(a, 'superseded')">已取代</button>
-            <button class="btn btn-quiet btn-danger" type="button" :disabled="running" @click="askVoid(a)">作废</button>
-          </template>
-          <template v-else-if="isEnded(a)">
-            <button class="btn btn-quiet" type="button" :disabled="running" @click="restore(a)">恢复</button>
-          </template>
-          <MoreActionsMenu :actions="[{ key: 'delete', label: '删除', danger: true }]" @pick="() => askDelete(a)" />
-        </div>
-      </article>
+      <!-- 换筛选时卡片不凭空消失：新进筛选的从上面落进来，筛掉的淡出，其余平滑补位。 -->
+      <TransitionGroup name="list" tag="div" class="card-list">
+        <article v-for="a in visibleAnchors" :key="a.id" class="anchor-card" :class="{ done: isEnded(a) }">
+          <p class="speech quote">「{{ a.verbatim }}」</p>
+          <div class="meta">
+            <span v-if="isNew(a)" class="tag tag-amber">新记下</span>
+            <span class="tag">{{ anchorTypeLabel(a.anchor_type) }}　{{ anchorStatusLabel(a.status) }}</span>
+            <span class="muted">概括：{{ a.content }}</span>
+            <span class="muted source-line">
+              <SourceMark :branch-id="a.branch_id" />
+              {{ formatDayTime(a.created_at_ms) }} 在{{ branchName(a.branch_id) }}说的
+            </span>
+            <span class="tag">{{ visibilityLabel(a.visibility) }}</span>
+          </div>
+          <div class="actions">
+            <!-- 待兑现的约定问“兑现了没有”；生效中的观点问“还是不是她的想法”；已结束的只留恢复。 -->
+            <template v-if="a.anchor_type === 'promise' && a.status === 'open'">
+              <button class="btn" type="button" :disabled="running" @click="setStatus(a, 'closed')">已兑现</button>
+              <button class="btn btn-quiet btn-danger" type="button" :disabled="running" @click="askVoid(a)">作废</button>
+            </template>
+            <template v-else-if="a.anchor_type === 'stance' && a.status === 'active'">
+              <button class="btn btn-quiet" type="button" :disabled="running" @click="setStatus(a, 'superseded')">已取代</button>
+              <button class="btn btn-quiet btn-danger" type="button" :disabled="running" @click="askVoid(a)">作废</button>
+            </template>
+            <template v-else-if="isEnded(a)">
+              <button class="btn btn-quiet" type="button" :disabled="running" @click="restore(a)">恢复</button>
+            </template>
+            <MoreActionsMenu :actions="[{ key: 'delete', label: '删除', danger: true }]" @pick="() => askDelete(a)" />
+          </div>
+        </article>
+      </TransitionGroup>
       <p v-if="!visibleAnchors.length && !loadError" class="muted">没有符合当前筛选的记录。</p>
     </div>
 
@@ -300,6 +303,20 @@ onUnmounted(offBriefUpdated);
 .filter-tag {
   cursor: pointer;
   font-size: var(--font-size-sm);
+  transition:
+    background-color var(--dur-1) var(--ease-std),
+    border-color var(--dur-1) var(--ease-std),
+    color var(--dur-1) var(--ease-std),
+    transform var(--dur-1) var(--ease-std);
+}
+
+.filter-tag:hover {
+  border-color: var(--rule-strong);
+  color: var(--ink);
+}
+
+.filter-tag:active {
+  transform: translateY(1px);
 }
 
 .filter-tag.filter-active {
@@ -314,6 +331,11 @@ onUnmounted(offBriefUpdated);
   color: var(--amber);
 }
 
+.filter-tag.filter-new:hover {
+  border-color: var(--amber);
+  color: var(--amber);
+}
+
 .filter-tag.filter-new.filter-active {
   border-color: var(--amber);
 }
@@ -321,6 +343,11 @@ onUnmounted(offBriefUpdated);
 /* 卡片列表：最宽 880px，原话楷体大字，元信息一行小字。 */
 .cards {
   max-width: 880px;
+}
+
+/* 离开列表的卡片要脱离文档流（见 .list-leave-active），容器得是定位参考。 */
+.card-list {
+  position: relative;
 }
 
 .anchor-card {
@@ -332,6 +359,15 @@ onUnmounted(offBriefUpdated);
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 2px 16px;
+  transition:
+    border-color var(--dur-1) var(--ease-std),
+    box-shadow var(--dur-2) var(--ease-std),
+    opacity var(--dur-2) var(--ease-std);
+}
+
+.anchor-card:hover {
+  border-color: var(--rule-strong);
+  box-shadow: var(--shadow-1);
 }
 
 .quote {
@@ -372,19 +408,5 @@ onUnmounted(offBriefUpdated);
 
 .anchor-card.done .quote {
   color: var(--ink2);
-}
-
-.load-error {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 8px;
-  margin: 0 0 12px;
-  padding: 8px 14px;
-  border: 1px solid #f3c4bf;
-  border-radius: var(--radius);
-  background: var(--red-soft);
-  color: var(--red);
-  font-size: var(--font-size-sm);
 }
 </style>

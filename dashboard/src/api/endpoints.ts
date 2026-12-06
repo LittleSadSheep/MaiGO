@@ -37,6 +37,12 @@ import type {
   PreviewViewResponse,
   QuickNoteRequest,
   QuickNoteResponse,
+  ScheduleExceptionPutRequest,
+  ScheduleExceptionResponse,
+  ScheduleItemCreateRequest,
+  ScheduleItemPatchRequest,
+  ScheduleItemResponse,
+  ScheduleResponse,
   SessionSignalsResponse,
   SimulateEventRequest,
   SimulateEventResponse,
@@ -326,4 +332,58 @@ export async function fetchBoardImage(materialId: number): Promise<string> {
   const res = await fetch(`${BASE}/board/materials/${materialId}`, { headers });
   if (!res.ok) throw new Error(`取附图失败 (${res.status})`);
   return URL.createObjectURL(await res.blob());
+}
+
+// ---- 日程安排与定期日历 ----
+
+export function getSchedule(params: {
+  start_date?: string;
+  end_date?: string;
+  include_cancelled?: boolean;
+} = {}): Promise<ScheduleResponse> {
+  const q = new URLSearchParams();
+  if (params.start_date) q.set("start_date", params.start_date);
+  if (params.end_date) q.set("end_date", params.end_date);
+  if (params.include_cancelled !== undefined) q.set("include_cancelled", String(params.include_cancelled));
+  const qs = q.toString();
+  return apiRequest<ScheduleResponse>(`${BASE}/schedule${qs ? `?${qs}` : ""}`);
+}
+
+export function createScheduleItem(payload: ScheduleItemCreateRequest): Promise<ScheduleItemResponse> {
+  return apiRequest<ScheduleItemResponse>(`${BASE}/schedule`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function patchScheduleItem(itemId: number, payload: ScheduleItemPatchRequest): Promise<ScheduleItemResponse> {
+  return apiRequest<ScheduleItemResponse>(`${BASE}/schedule/${itemId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteScheduleItem(itemId: number): Promise<OkResponse> {
+  return apiRequest<OkResponse>(`${BASE}/schedule/${itemId}`, { method: "DELETE" });
+}
+
+export function upsertScheduleException(
+  itemId: number,
+  occurrenceDate: string,
+  payload: ScheduleExceptionPutRequest,
+): Promise<ScheduleExceptionResponse> {
+  return apiRequest<ScheduleExceptionResponse>(
+    `${BASE}/schedule/${itemId}/exceptions/${encodeURIComponent(occurrenceDate)}`,
+    {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export function deleteScheduleException(itemId: number, occurrenceDate: string): Promise<OkResponse> {
+  return apiRequest<OkResponse>(
+    `${BASE}/schedule/${itemId}/exceptions/${encodeURIComponent(occurrenceDate)}`,
+    { method: "DELETE" },
+  );
 }

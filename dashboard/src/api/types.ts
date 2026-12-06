@@ -342,6 +342,150 @@ export interface TimelineResponse {
   branches: Array<BranchPresence & { label: string }>;
   day_window: { start_ms: number; end_ms: number };
   events_total: number | null;
+  schedule_occurrences?: ScheduleOccurrence[];
+}
+
+// ---- 日程安排（schedule_items / schedule_exceptions） ----
+
+export type ScheduleCategory = "live" | "event" | "task" | "rest";
+export type ScheduleCertainty = "confirmed" | "tentative";
+export type ScheduleStatus = "planned" | "done" | "cancelled";
+export type ScheduleTimeMode = "all_day" | "slot" | "exact";
+export type ScheduleSlotKey = "" | "morning" | "afternoon" | "evening" | "late_night";
+export type ScheduleRecurrence = "none" | "daily" | "weekly" | "monthly";
+
+/** 定期日程单次例外覆写记录（core.models.ScheduleExceptionRow）。 */
+export interface ScheduleException {
+  id: number;
+  item_id: number;
+  occurrence_date: string;
+  action: "override" | "cancelled" | "done";
+  override_date: string | null;
+  override_title: string | null;
+  override_notes: string | null;
+  override_time_mode: ScheduleTimeMode | null;
+  override_slot_key: ScheduleSlotKey | null;
+  override_start_time: string | null;
+  override_end_time: string | null;
+  override_certainty: ScheduleCertainty | null;
+  created_at_ms: number;
+  updated_at_ms: number;
+}
+
+/** 日程规划规则条目（core.models.ScheduleItemRow + 接口补的 time_label / exceptions）。 */
+export interface ScheduleItem {
+  id: number;
+  title: string;
+  notes: string;
+  category: ScheduleCategory;
+  certainty: ScheduleCertainty;
+  status: ScheduleStatus;
+  visibility: "public" | "group" | "private";
+  start_date: string;
+  time_mode: ScheduleTimeMode;
+  slot_key: ScheduleSlotKey;
+  start_time: string;
+  end_time: string;
+  recurrence: ScheduleRecurrence;
+  weekdays: number[];
+  month_day: number | null;
+  until_date: string | null;
+  pin_preview: boolean;
+  created_at_ms: number;
+  updated_at_ms: number;
+  time_label: string;
+  exceptions?: ScheduleException[];
+}
+
+/** 展开到某一天的具体日程实例（core.models.ScheduleOccurrence + time_label）。 */
+export interface ScheduleOccurrence {
+  item_id: number;
+  date_key: string;
+  original_date: string;
+  title: string;
+  notes: string;
+  category: ScheduleCategory;
+  certainty: ScheduleCertainty;
+  status: ScheduleStatus;
+  visibility: "public" | "group" | "private";
+  time_mode: ScheduleTimeMode;
+  slot_key: ScheduleSlotKey;
+  start_time: string;
+  end_time: string;
+  recurrence: ScheduleRecurrence;
+  is_recurring: boolean;
+  has_exception: boolean;
+  pin_preview: boolean;
+  is_pinned_preview: boolean;
+  time_label: string;
+}
+
+export interface ScheduleResponse {
+  current_day: string;
+  start_date: string;
+  end_date: string;
+  items: ScheduleItem[];
+  occurrences: ScheduleOccurrence[];
+}
+
+export interface ScheduleItemCreateRequest {
+  title: string;
+  notes: string;
+  category: ScheduleCategory;
+  certainty: ScheduleCertainty;
+  status?: ScheduleStatus;
+  visibility: "public" | "group" | "private";
+  start_date: string;
+  time_mode: ScheduleTimeMode;
+  slot_key: ScheduleSlotKey;
+  start_time: string;
+  end_time: string;
+  recurrence: ScheduleRecurrence;
+  weekdays: number[];
+  month_day: number | null;
+  until_date: string | null;
+  pin_preview: boolean;
+}
+
+export interface ScheduleItemPatchRequest {
+  title?: string;
+  notes?: string;
+  category?: ScheduleCategory;
+  certainty?: ScheduleCertainty;
+  status?: ScheduleStatus;
+  visibility?: "public" | "group" | "private";
+  start_date?: string;
+  time_mode?: ScheduleTimeMode;
+  slot_key?: ScheduleSlotKey;
+  start_time?: string;
+  end_time?: string;
+  recurrence?: ScheduleRecurrence;
+  weekdays?: number[];
+  month_day?: number | null;
+  until_date?: string | null;
+  pin_preview?: boolean;
+}
+
+export interface ScheduleExceptionPutRequest {
+  action: "override" | "cancelled" | "done";
+  override_date?: string | null;
+  override_title?: string | null;
+  override_notes?: string | null;
+  override_time_mode?: ScheduleTimeMode | null;
+  override_slot_key?: ScheduleSlotKey | null;
+  override_start_time?: string | null;
+  override_end_time?: string | null;
+  override_certainty?: ScheduleCertainty | null;
+}
+
+export interface ScheduleItemResponse {
+  ok: boolean;
+  item: ScheduleItem;
+}
+
+export interface ScheduleExceptionResponse {
+  ok: boolean;
+  exception: ScheduleException;
 }
 
 /** 运行状况里各层记录的条数（对应 maintenance.doctor_report 的 db.counts）。 */

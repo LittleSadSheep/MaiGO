@@ -11,7 +11,7 @@ export interface PageDefinition {
 }
 
 export const PAGES: PageDefinition[] = [
-  { id: "timeline", label: "今天" },
+  { id: "timeline", label: "日程" },
   { id: "anchors", label: "言行" },
   { id: "topics", label: "话题与主线" },
   { id: "persons", label: "人物" },
@@ -292,5 +292,76 @@ export function interactionBranchName(branchId: string): string {
 export function interactionSourceName(entry: { branch_id: string; kind: string }): string {
   if (entry.branch_id) return interactionBranchName(entry.branch_id);
   return entry.kind === "synthesis" ? "MaiGO 自己" : "未标明是哪个端";
+}
+
+// ---- 日程安排（schedule_items / schedule_exceptions） ----
+
+const SCHEDULE_CATEGORY_LABELS: Record<string, string> = {
+  live: "直播",
+  event: "活动",
+  task: "任务",
+  rest: "休息",
+};
+
+export function scheduleCategoryLabel(category: string): string {
+  return SCHEDULE_CATEGORY_LABELS[category] ?? category;
+}
+
+const SCHEDULE_CERTAINTY_LABELS: Record<string, string> = {
+  confirmed: "已敲定",
+  tentative: "暂定",
+};
+
+export function scheduleCertaintyLabel(certainty: string): string {
+  return SCHEDULE_CERTAINTY_LABELS[certainty] ?? certainty;
+}
+
+const SCHEDULE_STATUS_LABELS: Record<string, string> = {
+  planned: "计划中",
+  done: "已完成",
+  cancelled: "已取消",
+};
+
+export function scheduleStatusLabel(status: string): string {
+  return SCHEDULE_STATUS_LABELS[status] ?? status;
+}
+
+const SCHEDULE_RECURRENCE_LABELS: Record<string, string> = {
+  none: "一次性",
+  daily: "每天",
+  weekly: "每周",
+  monthly: "每月",
+};
+
+export function scheduleRecurrenceLabel(recurrence: string): string {
+  return SCHEDULE_RECURRENCE_LABELS[recurrence] ?? recurrence;
+}
+
+const ISO_WEEKDAY_SHORT: Record<number, string> = {
+  1: "周一",
+  2: "周二",
+  3: "周三",
+  4: "周四",
+  5: "周五",
+  6: "周六",
+  7: "周日",
+};
+
+export function scheduleRecurrenceSummary(item: {
+  recurrence: string;
+  weekdays?: number[];
+  month_day?: number | null;
+  until_date?: string | null;
+}): string {
+  let base = scheduleRecurrenceLabel(item.recurrence);
+  if (item.recurrence === "weekly" && item.weekdays && item.weekdays.length > 0) {
+    base = `每${item.weekdays.map((d) => ISO_WEEKDAY_SHORT[d] ?? String(d)).join("、")}`;
+  } else if (item.recurrence === "monthly" && item.month_day) {
+    base = `每月 ${item.month_day} 日`;
+  }
+  if (item.recurrence !== "none" && item.until_date) {
+    return `${base}（至 ${item.until_date}）`;
+  }
+  return base;
 }
 

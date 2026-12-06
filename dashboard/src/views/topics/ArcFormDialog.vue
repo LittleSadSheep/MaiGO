@@ -1,46 +1,48 @@
 <template>
-  <div v-if="visible" class="dialog-mask" @click.self="emit('close')">
-    <div class="dialog" role="dialog" aria-modal="true" :aria-label="isUpdate ? '更新主线进展' : '添加持续主线'">
-      <h3>{{ isUpdate ? "更新进展" : "添加主线" }}</h3>
-      <form class="stack" @submit.prevent="submit">
-        <template v-if="!isUpdate">
+  <Transition name="dialog">
+    <div v-if="visible" class="dialog-mask" @click.self="emit('close')">
+      <div class="dialog" role="dialog" aria-modal="true" :aria-label="isUpdate ? '更新主线进展' : '添加持续主线'">
+        <h3>{{ isUpdate ? "更新进展" : "添加主线" }}</h3>
+        <form class="stack" @submit.prevent="submit">
+          <template v-if="!isUpdate">
+            <label class="field">
+              <span class="field-label">标题</span>
+              <input v-model="form.title" required maxlength="120" placeholder="主线标题" />
+            </label>
+            <label class="field">
+              <span class="field-label">对外公开时的概要（可选）</span>
+              <textarea v-model="form.publicSummary" maxlength="1000" rows="2"
+                placeholder="公开场合用的概要，留空则用内部概要"></textarea>
+            </label>
+            <label class="field">
+              <span class="field-label">存档标识（可选）</span>
+              <input v-model="form.saveId" maxlength="128" placeholder="游戏存档标识，例如 save-lighthouse-01" />
+            </label>
+            <label class="field">
+              <span class="field-label">可见范围</span>
+              <select v-model="form.visibility">
+                <option value="public">公开</option>
+                <option value="group">群聊</option>
+                <option value="private">私聊</option>
+              </select>
+            </label>
+          </template>
           <label class="field">
-            <span class="field-label">标题</span>
-            <input v-model="form.title" required maxlength="120" placeholder="主线标题" />
+            <span class="field-label">概要</span>
+            <textarea v-model="form.summary" required maxlength="1000" rows="3" placeholder="目前进展到哪一步"></textarea>
           </label>
           <label class="field">
-            <span class="field-label">对外公开时的概要（可选）</span>
-            <textarea v-model="form.publicSummary" maxlength="1000" rows="2"
-              placeholder="公开场合用的概要，留空则用内部概要"></textarea>
+            <span class="field-label">状态标注（可选）</span>
+            <input v-model="form.moodHint" maxlength="80" placeholder="例如：顺利、等材料" />
           </label>
-          <label class="field">
-            <span class="field-label">存档标识（可选）</span>
-            <input v-model="form.saveId" maxlength="128" placeholder="游戏存档标识，例如 save-lighthouse-01" />
-          </label>
-          <label class="field">
-            <span class="field-label">可见范围</span>
-            <select v-model="form.visibility">
-              <option value="public">公开</option>
-              <option value="group">群聊</option>
-              <option value="private">私聊</option>
-            </select>
-          </label>
-        </template>
-        <label class="field">
-          <span class="field-label">概要</span>
-          <textarea v-model="form.summary" required maxlength="1000" rows="3" placeholder="目前进展到哪一步"></textarea>
-        </label>
-        <label class="field">
-          <span class="field-label">状态标注（可选）</span>
-          <input v-model="form.moodHint" maxlength="80" placeholder="例如：顺利、等材料" />
-        </label>
-        <div class="row row-end">
-          <button class="btn btn-quiet" type="button" @click="emit('close')">取消</button>
-          <button class="btn btn-ink" type="submit" :disabled="busy">{{ isUpdate ? "保存" : "添加" }}</button>
-        </div>
-      </form>
+          <div class="row row-end">
+            <button class="btn btn-quiet" type="button" @click="emit('close')">取消</button>
+            <button class="btn btn-ink" type="submit" :disabled="busy">{{ isUpdate ? "保存" : "添加" }}</button>
+          </div>
+        </form>
+      </div>
     </div>
-  </div>
+  </Transition>
 </template>
 
 <script setup lang="ts">

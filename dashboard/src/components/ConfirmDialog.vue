@@ -1,14 +1,17 @@
 <template>
-  <div v-if="visible" class="dialog-mask" @click.self="cancel">
-    <div class="dialog" role="dialog" aria-modal="true" :aria-label="title">
-      <h3>{{ title }}</h3>
-      <div class="muted dialog-message">{{ message }}</div>
-      <div class="row row-end">
-        <button class="btn btn-quiet" type="button" @click="cancel">取消</button>
-        <button class="btn btn-danger" type="button" @click="confirm">{{ confirmLabel }}</button>
+  <!-- 遮罩与面板一起淡入淡出，面板自己带一点上浮（过渡类在 styles.css 的 .dialog-*）。 -->
+  <Transition name="dialog">
+    <div v-if="visible" class="dialog-mask" @click.self="cancel">
+      <div class="dialog" role="dialog" aria-modal="true" :aria-label="title">
+        <h3>{{ title }}</h3>
+        <div class="muted dialog-message">{{ message }}</div>
+        <div class="row row-end">
+          <button class="btn btn-quiet" type="button" @click="cancel">取消</button>
+          <button class="btn btn-danger" type="button" @click="confirm">{{ confirmLabel }}</button>
+        </div>
       </div>
     </div>
-  </div>
+  </Transition>
 </template>
 
 <script setup lang="ts">

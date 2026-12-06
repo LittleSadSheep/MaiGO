@@ -1,35 +1,40 @@
 <template>
-  <div v-if="visible" class="dialog-mask" @click.self="emit('close')">
-    <div class="dialog">
-      <h3>记录导出</h3>
-      <p class="muted dialog-lede">
-        按天数与可见范围导出 Markdown 日常记录文本。这里的可见范围只决定导出文件本身包含哪些内容，和看板页面显示什么无关。
-      </p>
-      <div class="row">
-        <select v-model.number="days" aria-label="导出天数">
-          <option :value="1">最近 1 天</option>
-          <option :value="3">最近 3 天</option>
-          <option :value="7">最近 7 天</option>
-        </select>
-        <select v-model="visibility" aria-label="导出可见范围">
-          <option value="public">公开</option>
-          <option value="group">群聊</option>
-          <option value="private">私聊（完整含私聊）</option>
-        </select>
-        <button class="btn btn-ink" type="button" :disabled="running" @click="generate">
-          {{ running ? "生成中…" : "生成" }}
-        </button>
-        <button v-if="markdown.length > 0" class="btn" type="button" :disabled="running" @click="copyMarkdown">
-          {{ copied ? "已复制" : "复制全文" }}
-        </button>
-      </div>
-      <pre v-if="markdown.length > 0" class="preview">{{ markdown }}</pre>
-      <p v-else class="muted">点击“生成”按所选天数与可见范围输出记录文本。</p>
-      <div class="row row-end">
-        <button class="btn btn-quiet" type="button" @click="emit('close')">关闭</button>
+  <Transition name="dialog">
+    <div v-if="visible" class="dialog-mask" @click.self="emit('close')">
+      <div class="dialog">
+        <h3>记录导出</h3>
+        <p class="muted dialog-lede">
+          按天数与可见范围导出 Markdown 日常记录文本。这里的可见范围只决定导出文件本身包含哪些内容，和看板页面显示什么无关。
+        </p>
+        <div class="row">
+          <select v-model.number="days" aria-label="导出天数">
+            <option :value="1">最近 1 天</option>
+            <option :value="3">最近 3 天</option>
+            <option :value="7">最近 7 天</option>
+          </select>
+          <select v-model="visibility" aria-label="导出可见范围">
+            <option value="public">公开</option>
+            <option value="group">群聊</option>
+            <option value="private">私聊（完整含私聊）</option>
+          </select>
+          <button class="btn btn-ink" type="button" :disabled="running" @click="generate">
+            {{ running ? "生成中…" : "生成" }}
+          </button>
+          <button v-if="markdown.length > 0" class="btn" type="button" :disabled="running" @click="copyMarkdown">
+            {{ copied ? "已复制" : "复制全文" }}
+          </button>
+        </div>
+        <!-- 生成结果出现时淡入，不让一大块文字凭空跳出来。 -->
+        <Transition name="fade">
+          <pre v-if="markdown.length > 0" class="preview">{{ markdown }}</pre>
+          <p v-else class="muted">点击“生成”按所选天数与可见范围输出记录文本。</p>
+        </Transition>
+        <div class="row row-end">
+          <button class="btn btn-quiet" type="button" @click="emit('close')">关闭</button>
+        </div>
       </div>
     </div>
-  </div>
+  </Transition>
 </template>
 
 <script setup lang="ts">

@@ -1,49 +1,51 @@
 <template>
-  <div v-if="visible" class="dialog-mask" @click.self="emit('close')">
-    <div class="dialog" role="dialog" aria-modal="true" aria-label="手动添加言行">
-      <h3>手动添加一条</h3>
-      <form class="stack" @submit.prevent="submit">
-        <label class="field">
-          <span class="field-label">类型</span>
-          <select v-model="form.anchorType">
-            <option value="promise">约定</option>
-            <option value="stance">观点</option>
-          </select>
-        </label>
-        <label class="field">
-          <span class="field-label">概括</span>
-          <input v-model="form.content" required maxlength="500" placeholder="用一句话概括这条言行" />
-        </label>
-        <label class="field">
-          <span class="field-label">原话</span>
-          <textarea v-model="form.verbatim" required maxlength="2000" rows="3"
-            placeholder="她本人的原话，只收本人说过的话"></textarea>
-        </label>
-        <label class="field">
-          <span class="field-label">在哪个端说的</span>
-          <select v-model="form.branchId">
-            <option v-for="opt in branchOptions" :key="opt.branchId" :value="opt.branchId">{{ opt.label }}</option>
-          </select>
-        </label>
-        <label class="field">
-          <span class="field-label">可见范围</span>
-          <select v-model="form.visibility">
-            <option value="public">公开</option>
-            <option value="group">群聊</option>
-            <option value="private">私聊</option>
-          </select>
-        </label>
-        <label class="field">
-          <span class="field-label">存档标识（可选）</span>
-          <input v-model="form.saveId" maxlength="128" placeholder="游戏存档标识，例如 save-lighthouse-01" />
-        </label>
-        <div class="row row-end">
-          <button class="btn btn-quiet" type="button" @click="emit('close')">取消</button>
-          <button class="btn btn-ink" type="submit" :disabled="busy">添加</button>
-        </div>
-      </form>
+  <Transition name="dialog">
+    <div v-if="visible" class="dialog-mask" @click.self="emit('close')">
+      <div class="dialog" role="dialog" aria-modal="true" aria-label="手动添加言行">
+        <h3>手动添加一条</h3>
+        <form class="stack" @submit.prevent="submit">
+          <label class="field">
+            <span class="field-label">类型</span>
+            <select v-model="form.anchorType">
+              <option value="promise">约定</option>
+              <option value="stance">观点</option>
+            </select>
+          </label>
+          <label class="field">
+            <span class="field-label">概括</span>
+            <input v-model="form.content" required maxlength="500" placeholder="用一句话概括这条言行" />
+          </label>
+          <label class="field">
+            <span class="field-label">原话</span>
+            <textarea v-model="form.verbatim" required maxlength="2000" rows="3"
+              placeholder="她本人的原话，只收本人说过的话"></textarea>
+          </label>
+          <label class="field">
+            <span class="field-label">在哪个端说的</span>
+            <select v-model="form.branchId">
+              <option v-for="opt in branchOptions" :key="opt.branchId" :value="opt.branchId">{{ opt.label }}</option>
+            </select>
+          </label>
+          <label class="field">
+            <span class="field-label">可见范围</span>
+            <select v-model="form.visibility">
+              <option value="public">公开</option>
+              <option value="group">群聊</option>
+              <option value="private">私聊</option>
+            </select>
+          </label>
+          <label class="field">
+            <span class="field-label">存档标识（可选）</span>
+            <input v-model="form.saveId" maxlength="128" placeholder="游戏存档标识，例如 save-lighthouse-01" />
+          </label>
+          <div class="row row-end">
+            <button class="btn btn-quiet" type="button" @click="emit('close')">取消</button>
+            <button class="btn btn-ink" type="submit" :disabled="busy">添加</button>
+          </div>
+        </form>
+      </div>
     </div>
-  </div>
+  </Transition>
 </template>
 
 <script setup lang="ts">

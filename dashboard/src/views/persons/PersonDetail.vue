@@ -52,11 +52,13 @@
         </select>
         <button class="btn" type="button" :disabled="running" @click="submitIssueToken">签发口令</button>
       </div>
-      <div v-if="issuedToken" class="issued-token">
-        <span>新口令（对方在对应平台提交它即可自助绑定）：</span>
-        <code>{{ issuedToken }}</code>
-        <button class="btn btn-quiet" type="button" @click="copyToken">复制</button>
-      </div>
+      <Transition name="fade">
+        <div v-if="issuedToken" class="issued-token">
+          <span>新口令（对方在对应平台提交它即可自助绑定）：</span>
+          <code>{{ issuedToken }}</code>
+          <button class="btn btn-quiet" type="button" @click="copyToken">复制</button>
+        </div>
+      </Transition>
       <form class="row form-line redeem-form" @submit.prevent="submitRedeem">
         <input v-model="redeemForm.token" placeholder="口令 MAI-…" required />
         <input v-model="redeemForm.platform" placeholder="平台" required />
@@ -93,9 +95,11 @@
         <input v-model="forgetForm.externalId" placeholder="平台账号 / UUID" required />
         <button class="btn btn-danger" type="submit" :disabled="running">遗忘清除</button>
       </form>
-      <div v-if="forgetStats" class="forget-stats">
-        已完成遗忘清除：清理互动记录 {{ forgetStats.cleared_interactions }} 条，抹去事件里的账号名 {{ forgetStats.scrubbed_events }} 处。
-      </div>
+      <Transition name="fade">
+        <div v-if="forgetStats" class="forget-stats">
+          已完成遗忘清除：清理互动记录 {{ forgetStats.cleared_interactions }} 条，抹去事件里的账号名 {{ forgetStats.scrubbed_events }} 处。
+        </div>
+      </Transition>
     </div>
 
     <!-- 解绑确认 -->
@@ -119,22 +123,24 @@
     />
 
     <!-- 遗忘清除对话框：破坏性最强，要求把平台账号原样敲进去才能确认 -->
-    <div v-if="forgetConfirmVisible" class="dialog-mask" @click.self="forgetConfirmVisible = false">
-      <div class="dialog" role="dialog" aria-modal="true" aria-label="执行遗忘清除">
-        <h3>执行遗忘清除</h3>
-        <div class="muted dialog-message">
-          将对 {{ forgetForm.platform }}:{{ forgetForm.externalId }} 永久停止记录，并抹去已入库事件里的这个账号与相关互动。此操作不可撤销。
-          请在下面输入这个平台账号（{{ forgetForm.externalId }}）以确认。
-        </div>
-        <input v-model="forgetTypedId" class="forget-input" placeholder="输入平台账号以确认" />
-        <div class="row row-end">
-          <button class="btn btn-quiet" type="button" @click="forgetConfirmVisible = false">取消</button>
-          <button class="btn btn-danger" type="button" :disabled="forgetTypedId !== forgetForm.externalId || running" @click="doForget">
-            确认遗忘
-          </button>
+    <Transition name="dialog">
+      <div v-if="forgetConfirmVisible" class="dialog-mask" @click.self="forgetConfirmVisible = false">
+        <div class="dialog" role="dialog" aria-modal="true" aria-label="执行遗忘清除">
+          <h3>执行遗忘清除</h3>
+          <div class="muted dialog-message">
+            将对 {{ forgetForm.platform }}:{{ forgetForm.externalId }} 永久停止记录，并抹去已入库事件里的这个账号与相关互动。此操作不可撤销。
+            请在下面输入这个平台账号（{{ forgetForm.externalId }}）以确认。
+          </div>
+          <input v-model="forgetTypedId" class="forget-input" placeholder="输入平台账号以确认" />
+          <div class="row row-end">
+            <button class="btn btn-quiet" type="button" @click="forgetConfirmVisible = false">取消</button>
+            <button class="btn btn-danger" type="button" :disabled="forgetTypedId !== forgetForm.externalId || running" @click="doForget">
+              确认遗忘
+            </button>
+          </div>
         </div>
       </div>
-    </div>
+    </Transition>
   </div>
 </template>
 
@@ -345,6 +351,11 @@ async function doForget(): Promise<void> {
   font-size: 14px;
   font-weight: 650;
 }
+/* 详情里每一块之间用一条细线分开，破坏性最强的“遗忘清除”用虚线再隔一道。 */
+.section + .section {
+  padding-top: 10px;
+  border-top: 1px solid var(--rule);
+}
 .id-list {
   gap: 6px;
   margin-bottom: 10px;
@@ -360,6 +371,13 @@ async function doForget(): Promise<void> {
   border-radius: var(--radius);
   background: var(--white);
   font-size: 13.5px;
+  transition:
+    border-color var(--dur-1) var(--ease-std),
+    box-shadow var(--dur-2) var(--ease-std);
+}
+.id-row:hover {
+  border-color: var(--rule-strong);
+  box-shadow: var(--shadow-1);
 }
 .id-info {
   display: flex;
@@ -416,29 +434,6 @@ async function doForget(): Promise<void> {
 .redeem-form {
   align-items: center;
 }
-.seg {
-  display: inline-flex;
-  border: 1px solid var(--rule);
-  border-radius: 6px;
-  overflow: hidden;
-  background: var(--white);
-}
-.seg button {
-  padding: 3px 10px;
-  font-size: 13px;
-  color: var(--ink2);
-  background: none;
-  border: 0;
-  border-left: 1px solid var(--rule);
-  cursor: pointer;
-}
-.seg button:first-child {
-  border-left: 0;
-}
-.seg button.on {
-  background: var(--ink);
-  color: #fff;
-}
 .preview-box {
   margin: 8px 0 0;
   padding: 10px 14px;
@@ -450,9 +445,8 @@ async function doForget(): Promise<void> {
   background: var(--soft);
   border-radius: var(--radius);
 }
-.forget-section {
-  border-top: 1px dashed var(--rule);
-  padding-top: 12px;
+.section.forget-section {
+  border-top-style: dashed;
 }
 .forget-stats {
   margin-top: 8px;

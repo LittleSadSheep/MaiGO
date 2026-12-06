@@ -1,45 +1,47 @@
 <template>
-  <div v-if="visible" class="dialog-mask" @click.self="close">
-    <div class="dialog" role="dialog" aria-modal="true" aria-label="快捷录入">
-      <h3>快捷录入</h3>
-      <p class="muted dialog-lede">补记单条日常浏览、笔记、发言或游戏高光。</p>
-      <form class="stack" @submit.prevent="submit">
-        <div class="row">
-          <select v-model="form.kind" aria-label="录入种类">
-            <option value="browsed">浏览见闻</option>
-            <option value="note">日常笔记</option>
-            <option value="speech">本人发言</option>
-            <option value="game_moment">游戏高光</option>
-          </select>
-          <select v-model="form.visibility" aria-label="可见范围">
-            <option value="public">公开</option>
-            <option value="group">群聊</option>
-            <option value="private">私聊</option>
-          </select>
-        </div>
-        <!-- 算在哪个端：缺省是手动录入；选了某个端，这条记录就画在那个端的行上 -->
-        <label class="field">
-          <span class="field-label">算在哪个端</span>
-          <select v-model="form.branch_id">
-            <option v-for="opt in branchOptions" :key="opt.id" :value="opt.id">{{ opt.label }}</option>
-          </select>
-        </label>
-        <input v-model="form.save_id" placeholder="存档标识（可选）" aria-label="存档标识" />
-        <input v-model="form.content" placeholder="事件内容或浏览摘要" required aria-label="内容" />
-        <input v-model="form.reaction" placeholder="主观评价或备注（可选）" aria-label="主观评价" />
-        <div class="row row-between">
-          <label class="row muted clickable-label">
-            <input v-model="form.synthesize_now" type="checkbox" />
-            录入后立即整理进时间线
-          </label>
+  <Transition name="dialog">
+    <div v-if="visible" class="dialog-mask" @click.self="close">
+      <div class="dialog" role="dialog" aria-modal="true" aria-label="快捷录入">
+        <h3>快捷录入</h3>
+        <p class="muted dialog-lede">补记单条日常浏览、笔记、发言或游戏高光。</p>
+        <form class="stack" @submit.prevent="submit">
           <div class="row">
-            <button class="btn btn-quiet" type="button" @click="close">取消</button>
-            <button class="btn btn-ink" type="submit" :disabled="running">{{ running ? "写入中…" : "保存记录" }}</button>
+            <select v-model="form.kind" aria-label="录入种类">
+              <option value="browsed">浏览见闻</option>
+              <option value="note">日常笔记</option>
+              <option value="speech">本人发言</option>
+              <option value="game_moment">游戏高光</option>
+            </select>
+            <select v-model="form.visibility" aria-label="可见范围">
+              <option value="public">公开</option>
+              <option value="group">群聊</option>
+              <option value="private">私聊</option>
+            </select>
           </div>
-        </div>
-      </form>
+          <!-- 算在哪个端：缺省是手动录入；选了某个端，这条记录就画在那个端的行上 -->
+          <label class="field">
+            <span class="field-label">算在哪个端</span>
+            <select v-model="form.branch_id">
+              <option v-for="opt in branchOptions" :key="opt.id" :value="opt.id">{{ opt.label }}</option>
+            </select>
+          </label>
+          <input v-model="form.save_id" placeholder="存档标识（可选）" aria-label="存档标识" />
+          <input v-model="form.content" placeholder="事件内容或浏览摘要" required aria-label="内容" />
+          <input v-model="form.reaction" placeholder="主观评价或备注（可选）" aria-label="主观评价" />
+          <div class="row row-between">
+            <label class="row muted clickable-label">
+              <input v-model="form.synthesize_now" type="checkbox" />
+              录入后立即整理进时间线
+            </label>
+            <div class="row">
+              <button class="btn btn-quiet" type="button" @click="close">取消</button>
+              <button class="btn btn-ink" type="submit" :disabled="running">{{ running ? "写入中…" : "保存记录" }}</button>
+            </div>
+          </div>
+        </form>
+      </div>
     </div>
-  </div>
+  </Transition>
 </template>
 
 <script setup lang="ts">

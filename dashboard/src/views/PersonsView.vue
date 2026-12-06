@@ -19,7 +19,8 @@
       <!-- 待审候选：疑似同人，要运营做决定，从列表里提出来放最上面 -->
       <div v-if="pendingCandidates.length" class="panel candidates-panel">
         <h3 class="panel-title">疑似同人，等你确认<span class="title-note">只有你确认是同一人才会合并</span></h3>
-        <div class="stack cand-list">
+        <!-- 确认或驳回后那张卡片淡出，其余卡片平滑补位。 -->
+        <TransitionGroup name="list" tag="div" class="stack cand-list">
           <div v-for="c in pendingCandidates" :key="c.id" class="cand-card">
             <div class="cand-accounts">
               <div class="cand-account">
@@ -39,7 +40,7 @@
               <button class="btn btn-quiet" type="button" :disabled="running" @click="reject(c.id)">不是</button>
             </div>
           </div>
-        </div>
+        </TransitionGroup>
       </div>
 
       <div class="catalog">
@@ -64,31 +65,36 @@
 
         <!-- 右：选中人物的详情展开 -->
         <div class="panel detail-panel">
-          <PersonDetail v-if="selectedPerson" :person="selectedPerson" @changed="loadAll" />
-          <p v-else class="hint">从左边选一个人物，绑定账号、签发口令、脱敏预览都在这里做。</p>
+          <!-- 换人时详情整块换一次：旧详情淡掉，新详情从下面浮上来。 -->
+          <Transition name="swap" mode="out-in">
+            <PersonDetail v-if="selectedPerson" :key="selectedPerson.id" :person="selectedPerson" @changed="loadAll" />
+            <p v-else class="hint">从左边选一个人物，绑定账号、签发口令、脱敏预览都在这里做。</p>
+          </Transition>
         </div>
       </div>
     </template>
 
     <!-- 创建档案：点开才出现的表单 -->
-    <div v-if="createOpen" class="dialog-mask" @click.self="createOpen = false">
-      <div class="dialog" role="dialog" aria-modal="true" aria-label="创建人物档案">
-        <h3>创建人物档案</h3>
-        <form class="stack create-form" @submit.prevent="submitCreate">
-          <input v-model="createForm.displayName" placeholder="统一公开称呼（必填）" required />
-          <input v-model="createForm.notes" placeholder="备注（可空）" />
-          <select v-model="createForm.visibilityTier">
-            <option value="public">可见范围：公开</option>
-            <option value="group">可见范围：群聊</option>
-            <option value="private">可见范围：私聊</option>
-          </select>
-          <div class="row row-end">
-            <button class="btn btn-quiet" type="button" @click="createOpen = false">取消</button>
-            <button class="btn btn-ink" type="submit" :disabled="running">创建</button>
-          </div>
-        </form>
+    <Transition name="dialog">
+      <div v-if="createOpen" class="dialog-mask" @click.self="createOpen = false">
+        <div class="dialog" role="dialog" aria-modal="true" aria-label="创建人物档案">
+          <h3>创建人物档案</h3>
+          <form class="stack create-form" @submit.prevent="submitCreate">
+            <input v-model="createForm.displayName" placeholder="统一公开称呼（必填）" required />
+            <input v-model="createForm.notes" placeholder="备注（可空）" />
+            <select v-model="createForm.visibilityTier">
+              <option value="public">可见范围：公开</option>
+              <option value="group">可见范围：群聊</option>
+              <option value="private">可见范围：私聊</option>
+            </select>
+            <div class="row row-end">
+              <button class="btn btn-quiet" type="button" @click="createOpen = false">取消</button>
+              <button class="btn btn-ink" type="submit" :disabled="running">创建</button>
+            </div>
+          </form>
+        </div>
       </div>
-    </div>
+    </Transition>
   </div>
 </template>
 
@@ -254,6 +260,8 @@ onUnmounted(() => {
 }
 .cand-list {
   gap: 10px;
+  /* 离开列表的卡片要脱离文档流（见 .list-leave-active），容器得是定位参考。 */
+  position: relative;
 }
 .cand-card {
   display: grid;
@@ -263,6 +271,12 @@ onUnmounted(() => {
   border-left: 3px solid var(--amber);
   border-radius: var(--radius);
   background: var(--white);
+  transition:
+    border-color var(--dur-1) var(--ease-std),
+    box-shadow var(--dur-2) var(--ease-std);
+}
+.cand-card:hover {
+  box-shadow: var(--shadow-1);
 }
 .cand-accounts {
   display: grid;
@@ -325,6 +339,10 @@ onUnmounted(() => {
   cursor: pointer;
   font-size: 14px;
   color: var(--ink);
+  /* 悬停、选中、取消选中都只换底色和字色，不让目录条目跳。 */
+  transition:
+    background-color var(--dur-1) var(--ease-std),
+    color var(--dur-1) var(--ease-std);
 }
 .person-item:hover {
   background: var(--soft);

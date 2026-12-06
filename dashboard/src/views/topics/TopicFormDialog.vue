@@ -1,41 +1,43 @@
 <template>
-  <div v-if="visible" class="dialog-mask" @click.self="emit('close')">
-    <div class="dialog" role="dialog" aria-modal="true" aria-label="添加待聊话题">
-      <h3>添加话题</h3>
-      <form class="stack" @submit.prevent="submit">
-        <label class="field">
-          <span class="field-label">标题</span>
-          <input v-model="form.title" required maxlength="120" placeholder="话题标题" />
-        </label>
-        <label class="field">
-          <span class="field-label">概要</span>
-          <textarea v-model="form.summary" required maxlength="1000" rows="3" placeholder="见闻概要"></textarea>
-        </label>
-        <label class="field">
-          <span class="field-label">想法或评价（可选）</span>
-          <textarea v-model="form.reaction" maxlength="1000" rows="2" placeholder="她的主观评价或补充感想"></textarea>
-        </label>
-        <label class="field">
-          <span class="field-label">来源端</span>
-          <select v-model="form.sourceBranch">
-            <option v-for="opt in branchOptions" :key="opt.branchId" :value="opt.branchId">{{ opt.label }}</option>
-          </select>
-        </label>
-        <label class="field">
-          <span class="field-label">可见范围</span>
-          <select v-model="form.visibility">
-            <option value="public">公开</option>
-            <option value="group">群聊</option>
-            <option value="private">私聊</option>
-          </select>
-        </label>
-        <div class="row row-end">
-          <button class="btn btn-quiet" type="button" @click="emit('close')">取消</button>
-          <button class="btn btn-ink" type="submit" :disabled="busy">添加</button>
-        </div>
-      </form>
+  <Transition name="dialog">
+    <div v-if="visible" class="dialog-mask" @click.self="emit('close')">
+      <div class="dialog" role="dialog" aria-modal="true" aria-label="添加待聊话题">
+        <h3>添加话题</h3>
+        <form class="stack" @submit.prevent="submit">
+          <label class="field">
+            <span class="field-label">标题</span>
+            <input v-model="form.title" required maxlength="120" placeholder="话题标题" />
+          </label>
+          <label class="field">
+            <span class="field-label">概要</span>
+            <textarea v-model="form.summary" required maxlength="1000" rows="3" placeholder="见闻概要"></textarea>
+          </label>
+          <label class="field">
+            <span class="field-label">想法或评价（可选）</span>
+            <textarea v-model="form.reaction" maxlength="1000" rows="2" placeholder="她的主观评价或补充感想"></textarea>
+          </label>
+          <label class="field">
+            <span class="field-label">来源端</span>
+            <select v-model="form.sourceBranch">
+              <option v-for="opt in branchOptions" :key="opt.branchId" :value="opt.branchId">{{ opt.label }}</option>
+            </select>
+          </label>
+          <label class="field">
+            <span class="field-label">可见范围</span>
+            <select v-model="form.visibility">
+              <option value="public">公开</option>
+              <option value="group">群聊</option>
+              <option value="private">私聊</option>
+            </select>
+          </label>
+          <div class="row row-end">
+            <button class="btn btn-quiet" type="button" @click="emit('close')">取消</button>
+            <button class="btn btn-ink" type="submit" :disabled="busy">添加</button>
+          </div>
+        </form>
+      </div>
     </div>
-  </div>
+  </Transition>
 </template>
 
 <script setup lang="ts">

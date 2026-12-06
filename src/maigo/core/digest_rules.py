@@ -49,10 +49,16 @@ _MOOD_RULES: Tuple[Tuple[Tuple[str, ...], str], ...] = (
 _HOLLOW_INTERACTION_RE = re.compile(r"发生游戏互动（(?:greet|gift|spar|helped|together|interaction)）")
 _HASH_SAVE_TITLE_RE = re.compile(r"^(?:存档\s*)?[0-9a-fA-F]{12,}(?:\s*近况)?$")
 _HEX_HASH_RE = re.compile(r"[0-9a-fA-F]{16,}")
-_LEADING_TIME_SLOT_RE = re.compile(r"^(?:(?:今天|昨天|昨日|今日)(?:凌晨|上午|中午|下午|傍晚|晚上|深夜|夜间)[：:\s]*)+")
-_DUP_CARRY_PREFIX_RE = re.compile(
-    r"昨天(凌晨|上午|中午|下午|傍晚|晚上|深夜|夜间)(?:[：:\s]*(?:今天|昨天|昨日|今日)(?:凌晨|上午|中午|下午|傍晚|晚上|深夜|夜间)[：:\s]*)+"
+_LEADING_TIME_SLOT_RE = re.compile(
+    r"^(?:(?:今天|昨天|昨日|今日)(?:凌晨|早上|清晨|上午|中午|下午|傍晚|晚上|深夜|夜间)[：:，,\s]*|"
+    r"(?:凌晨|早上|清晨|上午|中午|下午|傍晚|晚上|深夜|夜间)(?![茶点班餐])[：:，,\s]*)+"
 )
+_DUP_CARRY_PREFIX_RE = re.compile(
+    r"昨天(凌晨|上午|中午|下午|傍晚|晚上|深夜|夜间)"
+    r"(?:[：:，,\s]*(?:(?:今天|昨天|昨日|今日)(?:凌晨|早上|清晨|上午|中午|下午|傍晚|晚上|深夜|夜间)|"
+    r"(?:凌晨|早上|清晨|上午|中午|下午|傍晚|晚上|深夜|夜间)(?![茶点班餐]))[：:，,\s]*)+"
+)
+_CHAT_WINDOW_DUMP_RE = re.compile(r"^(?:在[^，。；\n]{0,20}聊了一段（\d+轮）|\[[^\]]{1,40}说「)")
 _META_DEV_RE = re.compile(
     r"(?i)(?:\b(?:pr|commit|git|pytest|ruff|repo|api|mcp|ci|cd|bug|fix|schema|prompt)\b|"
     r"(?:改代码|修\s*bug|提\s*pr|合入(?:主线|分支|dev|master)|代码审查|跑测试|回归测试|"
@@ -85,6 +91,14 @@ def is_meta_dev_discussion(text: str, ev: Optional[ExperienceEventRow] = None) -
     if not text:
         return False
     return bool(_META_DEV_RE.search(text))
+
+
+def is_chat_window_dump(text: str) -> bool:
+    """识别多轮群聊流水汇总或原始引用串，避免被误存为独立的长期观点或待兑现约定。"""
+    cleaned = str(text or "").strip()
+    if not cleaned:
+        return False
+    return bool(_CHAT_WINDOW_DUMP_RE.search(cleaned))
 
 
 def humanize_arc_title(
@@ -266,20 +280,21 @@ class OpenAISynthesisClient:
         arc_hint = "\n".join(f"- [{a.status}] {a.title}: {a.summary}" for a in existing_arcs[:6]) or "（暂无）"
         prompt = (
             f"你是虚拟主播「{persona_name}」的 24 小时跨端日内时间线整理器。\n"
-            f"请把下面同一时段的多端碎片梳理成连贯、有因果和口语生活感的 JSON（严禁写相对时间词）：\n"
+            f"请只根据下面「事件列表」中本时段新发生的多端碎片，梳理成连贯、有因果和口语生活感的 JSON（严禁写相对时间词）：\n"
             f"作息日={day_key} 时段={SLOT_LABELS.get(slot_key, slot_key)}\n"
-            f"当前已有立场（如有明确改变可填 supersedes_id）：\n{stance_hint}\n"
-            f"近期进行中主线：\n{arc_hint}\n"
+            f"当前已有立场（仅作去重与演化对照，如有明确改变可填 supersedes_id，严禁当成本时段新事件写进日记）：\n{stance_hint}\n"
+            f"近期进行中主线（仅作标题延续与完结对照，严禁把未出现在事件列表里的旧主线改写成本时段经历）：\n{arc_hint}\n"
             "输出字段：\n"
-            '{"body": "第一人称主线+插曲时段日记（含私聊）", '
-            '"public_body": "去掉所有private并把群聊趣事自然改写为公开口吻的日记", '
-            '"group_body": "去掉private事件的群聊可见日记", '
+            '{"body": "第一人称本时段主线+插曲日记（含私聊，严禁把旧背景写成此刻刚发生）", '
+            '"public_body": "去掉所有private并把群聊趣事自然改写为公开口吻的本时段日记", '
+            '"group_body": "去掉private事件的群聊可见本时段日记", '
             '"mood_tag": "2~6字当前情绪标注", '
             '"unfinished_thread": "15~30字未完事项或还没聊透的事（无则空串）", '
             '"anchors": [{"anchor_type": "stance|promise", "content": "...", "source_event_id": 1, "status": "active|open|closed|void", "supersedes_id": null}], '
             '"topics": [{"title": "...", "summary": "...", "reaction": "...", "source_event_id": 1}], '
-            '"arcs": [{"title": "...", "summary": "...", "public_summary": "...", "save_id": null, "mood_hint": "...", "source_event_id": 1}]}\n'
-            "硬约束：anchors 只能从 actor_role=self 的事件提取，严禁把 peer 的话当成自己的立场或承诺；"
+            '"arcs": [{"title": "...", "summary": "...", "public_summary": "...", "status": "active|paused|completed", "save_id": null, "mood_hint": "...", "source_event_id": 1}]}\n'
+            "硬约束：anchors 只能从 actor_role=self 的事件提取，严禁把 peer 的话或整段多轮群聊流水当成自己的立场或承诺；"
+            "arcs 如属上方已有主线的推进或完结，必须原样沿用已有标题并在结束时将 status 设为 completed，不要换词另建重复主线；"
             "arcs.title 必须使用简短自然的人类可读标题（如“Minecraft 营地建设”），严禁把 save_id 哈希串写进标题。\n"
             "事件列表：\n" + "\n".join(lines)
         )
@@ -329,6 +344,11 @@ class OpenAISynthesisClient:
                     ),
                     summary=str(ar.get("summary", "")).strip(),
                     public_summary=str(ar.get("public_summary", "")).strip(),
+                    status=(
+                        str(ar.get("status") or "active").strip().lower()
+                        if str(ar.get("status") or "active").strip().lower() in ("active", "paused", "completed")
+                        else "active"
+                    ),
                     save_id=str(ar["save_id"]) if ar.get("save_id") else None,
                     mood_hint=str(ar.get("mood_hint", "")).strip(),
                     source_event_id=int(ar["source_event_id"]) if ar.get("source_event_id") is not None else None,
@@ -519,6 +539,10 @@ def _extract_rule_anchors(ev: ExperienceEventRow, out: List[AnchorCandidate]) ->
                     save_id=ev.save_id,
                 )
             )
+        return
+
+    # 多轮群聊汇总窗口（无显式 promise_content）包含多方闲聊上下文，不直接走关键词规则抽取，避免把整段聊天流水记成承诺或立场
+    if ev.kind == "speech" and not meta.get("promise_content") and is_chat_window_dump(ev.summary):
         return
 
     text = f"{ev.summary} {ev.verbatim}".strip()

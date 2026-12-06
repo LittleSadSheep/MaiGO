@@ -3,11 +3,47 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
-from typing import Any, List, Optional, Sequence
+from typing import Any, List, Optional, Sequence, Set
 
 from maigo.core.models import LifeArcRow
 from maigo.runtime import ClockMs, now_ms
+
+_ARC_FILLER_RE = re.compile(r"(?:直播中|持续|继续|近期|目前|当前|计划|主线|近况|进展|任务|项目|的)")
+_ARC_PUNCT_RE = re.compile(r"[\s·•\-—_:：,，。！？!?()（）【】\[\]「」《》\"'、/]+")
+
+
+def _normalize_arc_title(title: str) -> str:
+    """规范化主线标题用于近义归并：去标点空白与泛化修饰词，保留核心主题词。"""
+    compact = _ARC_PUNCT_RE.sub("", str(title or "").strip().lower())
+    stripped = _ARC_FILLER_RE.sub("", compact)
+    return stripped or compact
+
+
+def _char_bigrams(text: str) -> Set[str]:
+    if len(text) < 2:
+        return {text} if text else set()
+    return {text[i : i + 2] for i in range(len(text) - 1)}
+
+
+def _arc_title_match_score(a: str, b: str) -> float:
+    """计算两个主线标题的相似度：完全一致或有效包含返回高分，否则按二元字组 Dice 系数判定。"""
+    na = _normalize_arc_title(a)
+    nb = _normalize_arc_title(b)
+    if not na or not nb:
+        return 0.0
+    if na == nb:
+        return 1.0
+    shorter, longer = (na, nb) if len(na) <= len(nb) else (nb, na)
+    if len(shorter) >= 3 and shorter in longer:
+        return 0.85
+    ba = _char_bigrams(na)
+    bb = _char_bigrams(nb)
+    if not ba or not bb:
+        return 0.0
+    overlap = len(ba & bb)
+    return (2.0 * overlap) / (len(ba) + len(bb))
 
 
 def _row_to_arc(row: sqlite3.Row) -> LifeArcRow:
@@ -57,7 +93,7 @@ class LifeArcRepo:
         title: str,
         save_id: Optional[str] = None,
     ) -> Optional[LifeArcRow]:
-        """按游戏存档或精确标题查找尚未完结的主线以便延续而非重复建条。"""
+        """按游戏存档、精确标题或核心词相似标题查找尚未完结的主线，避免换词导致主线分裂。"""
         if save_id:
             row = conn.execute(
                 "SELECT * FROM life_arcs WHERE save_id = ? AND status IN ('active', 'paused') ORDER BY id DESC LIMIT 1",
@@ -72,7 +108,21 @@ class LifeArcRepo:
             "SELECT * FROM life_arcs WHERE title = ? AND status IN ('active', 'paused') ORDER BY id DESC LIMIT 1",
             (cleaned,),
         ).fetchone()
-        return _row_to_arc(row) if row is not None else None
+        if row is not None:
+            return _row_to_arc(row)
+
+        # 未精确命中时在现行/暂停主线里按规范化标题做近义归并，防止同一件事因换几个字被拆成多条并行主线
+        candidates = conn.execute(
+            "SELECT * FROM life_arcs WHERE status IN ('active', 'paused') ORDER BY last_event_at_ms DESC, id DESC LIMIT 50"
+        ).fetchall()
+        best_row: Optional[sqlite3.Row] = None
+        best_score = 0.0
+        for cand in candidates:
+            score = _arc_title_match_score(cleaned, str(cand["title"]))
+            if score >= 0.45 and score > best_score:
+                best_score = score
+                best_row = cand
+        return _row_to_arc(best_row) if best_row is not None else None
 
     def upsert_or_create(
         self,
@@ -94,8 +144,14 @@ class LifeArcRepo:
         existing = self.find_matching(conn, title=title, save_id=save_id)
         if existing is not None:
             merged_ids = _merge_ids(existing.source_event_ids, source_event_ids)
-            next_pub = public_summary.strip() or existing.public_summary
-            next_mood = mood_hint.strip() or existing.mood_hint
+            # 较旧的补传或滞后群聊事件不得用旧进度覆盖更新的主线摘要，仅合并来源事件 ID
+            is_stale_update = event_ts < existing.last_event_at_ms and status == existing.status
+            next_title = existing.title if is_stale_update else (title.strip() or existing.title)
+            next_sum = existing.summary if is_stale_update else (summary.strip() or existing.summary)
+            next_pub = (
+                existing.public_summary if is_stale_update else (public_summary.strip() or existing.public_summary)
+            )
+            next_mood = existing.mood_hint if is_stale_update else (mood_hint.strip() or existing.mood_hint)
             conn.execute(
                 """
                 UPDATE life_arcs
@@ -105,8 +161,8 @@ class LifeArcRepo:
                 WHERE id = ?
                 """,
                 (
-                    title.strip() or existing.title,
-                    summary.strip() or existing.summary,
+                    next_title,
+                    next_sum,
                     next_pub,
                     status,
                     visibility,

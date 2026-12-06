@@ -18,6 +18,7 @@ from maigo.core.digest_rules import (
     build_rule_draft,
     compress_yesterday,
     compute_day_and_slot,
+    is_chat_window_dump,
     is_meta_dev_discussion,
     prioritize_slot_events,
     slot_rank,
@@ -56,15 +57,15 @@ def build_synthesis_summary(trigger: str, report: SynthesisReport) -> str:
     """
     body = f"处理 {report.processed_events} 条" if report.processed_events > 0 else "没有要处理的事件"
     segments = (
-            ("封存 {n} 个时段", report.sealed_slots),
-            ("新增观点与约定 {n} 条", report.created_anchors),
-            ("更新观点与约定 {n} 条", report.updated_anchors),
-            ("拦下 {n} 条可疑言行", report.blocked_poison_anchors),
-            ("新增话题 {n} 条", report.created_topics),
-            ("标记话题聊过 {n} 条", report.marked_topic_consumptions),
-            ("更新主线 {n} 条", report.upserted_arcs),
-            ("过期约定 {n} 条", report.staled_promises),
-        )
+        ("封存 {n} 个时段", report.sealed_slots),
+        ("新增观点与约定 {n} 条", report.created_anchors),
+        ("更新观点与约定 {n} 条", report.updated_anchors),
+        ("拦下 {n} 条可疑言行", report.blocked_poison_anchors),
+        ("新增话题 {n} 条", report.created_topics),
+        ("标记话题聊过 {n} 条", report.marked_topic_consumptions),
+        ("更新主线 {n} 条", report.upserted_arcs),
+        ("过期约定 {n} 条", report.staled_promises),
+    )
     for template, value in segments:
         if value > 0:
             body += f" · {template.format(n=value)}"
@@ -571,6 +572,12 @@ class ChronicleSynthesizer:
             seen_keys.add((cand.anchor_type, clean_content))
 
             resolved_type = cand.anchor_type if cand.anchor_type in ("stance", "promise") else "stance"
+            if is_chat_window_dump(clean_content):
+                blocked += 1
+                logger.info(
+                    f"过滤多轮群聊流水锚点候选: event_id={src.id} type={resolved_type} content={clean_content[:40]!r}"
+                )
+                continue
             if resolved_type == "stance" and is_meta_dev_discussion(
                 f"{clean_content} {src.summary} {src.verbatim}", src
             ):
@@ -592,7 +599,11 @@ class ChronicleSynthesizer:
                     updated += 1
                 continue
 
-            existing = self._anchors.find_by_content(conn, anchor_type=resolved_type, content=clean_content)
+            existing = (
+                self._anchors.find_similar(conn, anchor_type=resolved_type, content=clean_content)
+                if resolved_type == "promise"
+                else self._anchors.find_by_content(conn, anchor_type=resolved_type, content=clean_content)
+            )
             if existing is not None:
                 if cand.status in ("closed", "void") and existing.status != cand.status:
                     self._anchors.update(conn, existing.id, status=cand.status, note=cand.note or existing.note)

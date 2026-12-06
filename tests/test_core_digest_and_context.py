@@ -15,11 +15,16 @@ from maigo.core import (
     SlotSynthesisDraft,
     ViewProjector,
 )
-from maigo.core.digest_rules import build_rule_draft, compress_yesterday
+from maigo.core.digest_rules import (
+    ArcCandidate,
+    build_rule_draft,
+    compress_yesterday,
+    normalize_yesterday_carry_text,
+)
 from maigo.core.models import DailyChronicleRow
 from maigo.core.privacy import sanitize_for_model
 from maigo.storage import ActorRef, ExperienceEventRow, NewExperienceEvent, MaiGODatabase
-from maigo.storage.repos import DailyChronicleRepo, ExperienceEventRepo, PersonaAnchorRepo, TopicSeedRepo
+from maigo.storage.repos import DailyChronicleRepo, ExperienceEventRepo, LifeArcRepo, PersonaAnchorRepo, TopicSeedRepo
 
 
 def _ms(year: int, month: int, day: int, hour: int, minute: int = 0) -> int:
@@ -837,4 +842,181 @@ async def test_stable_brief_time_prefix_dedup_chat_placeholder_and_meta_dev_filt
     ev_rows = await db.run(lambda c: [event_repo.get_by_id(c, meta_eid), event_repo.get_by_id(c, life_eid)])
     draft_rule = build_rule_draft([r for r in ev_rows if r is not None], known_external_ids=())
     assert all("pytest" not in a.content and "PR" not in a.content for a in draft_rule.anchors)
+    await db.close()
+
+
+async def test_arc_dedup_freshness_bare_prefix_and_chat_dump_guard(tmp_path) -> None:
+    """回归：无「今天」的裸时段前缀去重、主线近义归并与防旧写新、多轮群聊流水与重复约定拦截。"""
+    bare_rows = [
+        DailyChronicleRow(
+            id=1,
+            day_key="2026-12-04",
+            slot_key="morning",
+            status="sealed",
+            body="早上起来去矿洞探路。",
+            public_body="早上起来去矿洞探路。",
+            group_body="早上起来去矿洞探路。",
+            source_event_ids=[1],
+            sealed_at_ms=1000,
+            updated_at_ms=1000,
+        ),
+        DailyChronicleRow(
+            id=2,
+            day_key="2026-12-04",
+            slot_key="afternoon",
+            status="sealed",
+            body="下午在工坊搭了一座水车。",
+            public_body="下午在工坊搭了一座水车。",
+            group_body="下午在工坊搭了一座水车。",
+            source_event_ids=[2],
+            sealed_at_ms=2000,
+            updated_at_ms=2000,
+        ),
+    ]
+    assert compress_yesterday(bare_rows, "public_body") == "昨天上午起来去矿洞探路。 昨天下午在工坊搭了一座水车。"
+    assert (
+        normalize_yesterday_carry_text("昨天下午下午在工坊忙活。 昨天上午早上起床。")
+        == "昨天下午在工坊忙活。 昨天上午起床。"
+    )
+
+    clock = MutableClock(_ms(2026, 12, 5, 22, 0))
+    db = MaiGODatabase(tmp_path / "arc_dedup.sqlite3", clock_ms=clock)
+    await db.initialize()
+    arcs_repo = LifeArcRepo(clock_ms=clock)
+    anchors_repo = PersonaAnchorRepo(clock_ms=clock)
+    event_repo = ExperienceEventRepo(clock_ms=clock)
+    identity = IdentityService(db, clock_ms=clock)
+
+    # 1. 同主题换词主线应归并到同一条，且较旧时间戳不得覆盖较新摘要
+    def _test_arcs(conn: sqlite3.Connection) -> None:
+        a1 = arcs_repo.upsert_or_create(
+            conn,
+            title="寻找水晶晶洞",
+            summary="已经找到晶洞并采了六十颗碎片",
+            public_summary="已经找到晶洞并采了六十颗碎片",
+            source_event_ids=[10],
+            last_event_at_ms=_ms(2026, 12, 5, 20, 0),
+        )
+        a2 = arcs_repo.upsert_or_create(
+            conn,
+            title="直播中寻找水晶晶洞计划",
+            summary="还在矿洞乱钻没找到主体",
+            public_summary="还在矿洞乱钻没找到主体",
+            source_event_ids=[9],
+            last_event_at_ms=_ms(2026, 12, 5, 19, 0),
+        )
+        assert a2.id == a1.id
+        assert a2.summary == "已经找到晶洞并采了六十颗碎片"
+        assert set(a2.source_event_ids) == {9, 10}
+        a3 = arcs_repo.upsert_or_create(
+            conn,
+            title="寻找水晶晶洞",
+            summary="晶洞采集全部完工",
+            status="completed",
+            source_event_ids=[11],
+            last_event_at_ms=_ms(2026, 12, 5, 21, 0),
+        )
+        assert a3.id == a1.id
+        assert a3.status == "completed"
+
+    await db.run(_test_arcs)
+
+    # 2. 多轮群聊流水摘要不进锚点，且措辞微调的重复约定不再反复建条
+    def _seed_events(conn: sqlite3.Connection) -> tuple[int, int, int]:
+        ing = event_repo.ingest_batch(
+            conn,
+            [
+                NewExperienceEvent(
+                    idempotency_key="dump-1",
+                    branch_id="maibot",
+                    occurred_at_ms=_ms(2026, 12, 5, 20, 10),
+                    kind="speech",
+                    actor_role="self",
+                    visibility="group",
+                    summary="在群聊了一段（5轮）：大家聊今晚直播要不要去海边钓鱼",
+                    verbatim="今晚直播去海边钓鱼吧",
+                ),
+                NewExperienceEvent(
+                    idempotency_key="prom-1",
+                    branch_id="amaidesu",
+                    occurred_at_ms=_ms(2026, 12, 5, 20, 20),
+                    kind="speech",
+                    actor_role="self",
+                    visibility="public",
+                    summary="答应帮同伴往仓库放一桶水",
+                    verbatim="等我回营地就帮你往仓库放一桶水",
+                ),
+                NewExperienceEvent(
+                    idempotency_key="prom-2",
+                    branch_id="maibot",
+                    occurred_at_ms=_ms(2026, 12, 5, 20, 30),
+                    kind="speech",
+                    actor_role="self",
+                    visibility="group",
+                    summary="答应给同伴往营地仓库放一桶水",
+                    verbatim="记得的，往营地仓库放一桶水",
+                ),
+            ],
+        )
+        return ing.inserted_ids[0], ing.inserted_ids[1], ing.inserted_ids[2]
+
+    dump_eid, prom1_eid, prom2_eid = await db.run(_seed_events)
+
+    # 规则草稿跳过多轮群聊流水
+    dump_row = await db.run(lambda c: event_repo.get_by_id(c, dump_eid))
+    assert dump_row is not None
+    assert build_rule_draft([dump_row], known_external_ids=()).anchors == []
+
+    class DupPromiseLLM:
+        async def summarize_slot_with_context(
+            self, *, day_key, slot_key, events, existing_stances=(), existing_arcs=(), persona_name="麦麦"
+        ):
+            del day_key, slot_key, events, existing_stances, existing_arcs, persona_name
+            return SlotSynthesisDraft(
+                body="晚上在营地补了仓库物资。",
+                public_body="晚上在营地补了仓库物资。",
+                group_body="晚上在营地补了仓库物资。",
+                anchors=[
+                    AnchorCandidate(
+                        anchor_type="promise",
+                        content="在群聊了一段（5轮）：大家聊今晚直播要不要去海边钓鱼",
+                        source_event_id=dump_eid,
+                        status="open",
+                    ),
+                    AnchorCandidate(
+                        anchor_type="promise",
+                        content="答应帮同伴往仓库放一桶水",
+                        source_event_id=prom1_eid,
+                        status="open",
+                    ),
+                    AnchorCandidate(
+                        anchor_type="promise",
+                        content="答应给同伴往营地仓库放一桶水",
+                        source_event_id=prom2_eid,
+                        status="open",
+                    ),
+                ],
+                arcs=[
+                    ArcCandidate(
+                        title="海边工坊建设",
+                        summary="新建水车并验收通过",
+                        status="completed",
+                        source_event_id=prom1_eid,
+                    )
+                ],
+            )
+
+    synth = ChronicleSynthesizer(
+        db,
+        identity=identity,
+        config=SynthesizerConfig(auto_background=False),
+        clock_ms=clock,
+        llm_client=DupPromiseLLM(),
+    )
+    report = await synth.synthesize_pending(force_seal=True)
+    assert report.blocked_poison_anchors == 1
+    promises = await db.run(lambda c: anchors_repo.list_anchors(c, anchor_type="promise", statuses=["open"]))
+    assert len(promises) == 1
+    completed_arcs = await db.run(lambda c: arcs_repo.list_arcs(c, statuses=["completed"]))
+    assert any(a.title == "海边工坊建设" for a in completed_arcs)
     await db.close()

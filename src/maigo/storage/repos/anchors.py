@@ -2,11 +2,45 @@
 
 from __future__ import annotations
 
+import re
 import sqlite3
-from typing import Any, List, Optional, Sequence
+from typing import Any, List, Optional, Sequence, Set
 
 from maigo.core.models import PersonaAnchorRow
 from maigo.runtime import ClockMs, now_ms
+
+_ANCHOR_PUNCT_RE = re.compile(r"[\s·•\-—_:：,，。！？!?()（）【】\[\]「」《》\"'、/]+")
+_ANCHOR_LEAD_RE = re.compile(r"^(?:答应|约定|承诺|打算|准备|要给|要帮|帮|给)+")
+
+
+def _normalize_anchor_text(text: str) -> str:
+    """规范化锚点正文用于近义去重：移除标点空白与常见承诺前导词。"""
+    compact = _ANCHOR_PUNCT_RE.sub("", str(text or "").strip().lower())
+    stripped = _ANCHOR_LEAD_RE.sub("", compact)
+    return stripped or compact
+
+
+def _anchor_bigrams(text: str) -> Set[str]:
+    if len(text) < 2:
+        return {text} if text else set()
+    return {text[i : i + 2] for i in range(len(text) - 1)}
+
+
+def _anchor_similarity(a: str, b: str) -> float:
+    na = _normalize_anchor_text(a)
+    nb = _normalize_anchor_text(b)
+    if not na or not nb:
+        return 0.0
+    if na == nb:
+        return 1.0
+    shorter, longer = (na, nb) if len(na) <= len(nb) else (nb, na)
+    if len(shorter) >= 6 and shorter in longer:
+        return 0.85
+    ba = _anchor_bigrams(na)
+    bb = _anchor_bigrams(nb)
+    if not ba or not bb:
+        return 0.0
+    return (2.0 * len(ba & bb)) / (len(ba) + len(bb))
 
 
 def _row_to_anchor(row: sqlite3.Row) -> PersonaAnchorRow:
@@ -109,6 +143,39 @@ class PersonaAnchorRepo:
             (anchor_type, content, *target_statuses),
         ).fetchone()
         return _row_to_anchor(row) if row is not None else None
+
+    def find_similar(
+        self,
+        conn: sqlite3.Connection,
+        *,
+        anchor_type: str,
+        content: str,
+        statuses: Optional[Sequence[str]] = None,
+        min_score: float = 0.65,
+    ) -> Optional[PersonaAnchorRow]:
+        """在指定状态的同类锚点中查找高度相似项，防止同一约定因措辞微调重复堆积。"""
+        exact = self.find_by_content(conn, anchor_type=anchor_type, content=content, statuses=statuses)
+        if exact is not None:
+            return exact
+        target_statuses = tuple(statuses) if statuses else ("active", "open")
+        placeholders = ",".join("?" for _ in target_statuses)
+        rows = conn.execute(
+            f"""
+            SELECT * FROM persona_anchors
+            WHERE anchor_type = ? AND status IN ({placeholders})
+            ORDER BY updated_at_ms DESC, id DESC
+            LIMIT 50
+            """,
+            (anchor_type, *target_statuses),
+        ).fetchall()
+        best_row: Optional[sqlite3.Row] = None
+        best_score = 0.0
+        for row in rows:
+            score = _anchor_similarity(content, str(row["content"]))
+            if score >= min_score and score > best_score:
+                best_score = score
+                best_row = row
+        return _row_to_anchor(best_row) if best_row is not None else None
 
     def find_by_source_event(
         self,

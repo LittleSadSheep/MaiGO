@@ -704,7 +704,7 @@ class SessionUseCases:
                         )
                         updated_promises += 1
                     continue
-                existing = self._anchors_repo.find_by_content(conn, anchor_type="promise", content=prom.content)
+                existing = self._anchors_repo.find_similar(conn, anchor_type="promise", content=prom.content)
                 if existing is not None:
                     self._anchors_repo.update(conn, existing.id, status=prom.status, note=prom.note or existing.note)
                     updated_promises += 1

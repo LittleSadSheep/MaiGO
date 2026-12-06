@@ -25,7 +25,14 @@ from maigo.core.digest_rules import (
     strip_leading_time_slot_prefix,
 )
 from maigo.core.identity import ActorCardProjection, IdentityService, PersonDirectoryEntry
+from maigo.core.board import (
+    BOARD_UNREAD_LIMIT,
+    BoardMessageProjection,
+    render_live_lines,
+    to_projection,
+)
 from maigo.core.models import (
+    BoardMessageRow,
     CheckoutSessionRow,
     DailyChronicleRow,
     EpisodeRow,
@@ -44,6 +51,7 @@ from maigo.core.privacy import (
 from maigo.runtime import ClockMs, now_ms
 from maigo.storage.db import MaiGODatabase
 from maigo.storage.repos import (
+    BoardRepo,
     DailyChronicleRepo,
     EpisodeRepo,
     ExperienceEventRepo,
@@ -99,6 +107,8 @@ class ContextProjection:
     save_brief: str = ""
     person_directory: List[PersonDirectoryEntry] = field(default_factory=list)
     pending_outbound_signals: List[SessionSignalRow] = field(default_factory=list)
+    # 提及请求方、它还没读的留言；只是读取，真正记成已读由调用它的路由决定
+    board_messages: List[BoardMessageProjection] = field(default_factory=list)
 
 
 _THIRD_PERSON_LEAD_RE = re.compile(r"^(?:这|本)场直播中?[，,、\s]*主播")
@@ -170,6 +180,7 @@ class ViewProjector:
         self._signals = SessionSignalRepo(clock_ms=clock_ms)
         self._arcs = LifeArcRepo(clock_ms=clock_ms)
         self._episodes = EpisodeRepo(clock_ms=clock_ms)
+        self._board = BoardRepo(clock_ms=clock_ms)
 
     async def build_context(
         self,
@@ -257,6 +268,14 @@ class ViewProjector:
                 if sigs:
                     session_signals_map[sess.checkout_id] = sigs[-8:]
             pending_outbound = self._signals.list_pending_outbound(conn, branch_id=branch_id, limit=15)
+            # 提及请求方的留言同样按它的目标场合过滤：私聊场合的留言不进公开的端。
+            # 提及时端标识统一存成小写，这里也照样归一，大小写不同的写法才对得上
+            board_rows = self._board.list_unread_for_branch(
+                conn,
+                target_branch=branch_id.strip().lower(),
+                visibilities=vis_allowed,
+                limit=BOARD_UNREAD_LIMIT,
+            )
             live_text = self._render_live_context(
                 branch_id=branch_id,
                 active_sessions=active_sessions,
@@ -264,6 +283,7 @@ class ViewProjector:
                 open_rows=open_rows,
                 recent_events=recent_events,
                 session_signals_map=session_signals_map,
+                board_messages=board_rows,
                 target_visibility=vis_level,
                 known_external_ids=all_ext_ids,
             )
@@ -335,6 +355,7 @@ class ViewProjector:
                 save_brief=save_brief,
                 person_directory=directory,
                 pending_outbound_signals=pending_outbound,
+                board_messages=[to_projection(row, all_ext_ids) for row in board_rows],
             )
 
         return await self._db.run(_op)
@@ -445,10 +466,11 @@ class ViewProjector:
         open_rows: Sequence[DailyChronicleRow],
         recent_events: Sequence[ExperienceEventRow],
         session_signals_map: Optional[dict[str, List[SessionSignalRow]]] = None,
+        board_messages: Sequence[BoardMessageRow] = (),
         target_visibility: str,
         known_external_ids: Sequence[str],
     ) -> str:
-        """渲染面向请求尾部的实时动态（含在播态与实时游戏近况、待办回执、刚下播态与高信号近期事件）。"""
+        """渲染面向请求尾部的实时动态（含在播态与实时游戏近况、待办回执、提及本端的留言、刚下播态与高信号近期事件）。"""
         parts: List[str] = []
         sig_map = session_signals_map or {}
         status_labels = {
@@ -520,6 +542,9 @@ class ViewProjector:
                         )
                         sig_lines.append(f"- [#{sig.id} · {st_word}] {clean_c}{req_part}")
                     parts.append("\n".join(sig_lines))
+
+        if board_messages:
+            parts.extend(render_live_lines(board_messages, known_external_ids))
 
         open_lines: List[str] = []
         for row in open_rows:

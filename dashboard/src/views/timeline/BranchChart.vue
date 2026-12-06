@@ -134,7 +134,7 @@
             <small>{{ slotStateText(slot) }}</small>
             <span v-if="slot.sourceCounts.length > 0" class="n">
               <span v-for="sc in slot.sourceCounts" :key="sc.branchId" class="npair">
-                <SourceMark :branch-id="sc.branchId" :inverse="slot.state === 'sealed'" />{{ sc.count }}
+                {{ branchName(sc.branchId) }} {{ sc.count }}
               </span>
             </span>
           </button>
@@ -165,8 +165,7 @@
 import { computed } from "vue";
 import type { LaneInfo, LaneSessionBlock, SlotBlock } from "./types";
 import { formatHHMM, formatMonthDayHHMM } from "./format";
-import { eventKindLabel, slotLabel } from "../../constants/labels";
-import SourceMark from "../../components/SourceMark.vue";
+import { branchName, eventKindLabel, slotLabel } from "../../constants/labels";
 
 const props = defineProps<{
   lanes: LaneInfo[];

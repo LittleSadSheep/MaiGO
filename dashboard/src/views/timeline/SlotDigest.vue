@@ -20,7 +20,7 @@
     <p v-if="hasDigestBody" class="srcs">
       由 {{ sourceTotal }} 条记录整理而来
       <span v-for="sc in matchedSourceCounts" :key="sc.branchId" class="srcpair">
-        <SourceMark :branch-id="sc.branchId" />{{ sc.count }}
+        {{ branchName(sc.branchId) }} {{ sc.count }}
       </span>
       <span v-if="missingCount > 0" class="hint">另有 {{ missingCount }} 条没取到</span>
     </p>
@@ -39,7 +39,7 @@
     <TransitionGroup v-if="events.length > 0" name="list" tag="ul" class="rec">
       <li v-for="ev in visibleEvents" :key="ev.id">
         <time>{{ formatHHMM(ev.occurred_at_ms) }}</time>
-        <span class="src"><SourceMark :branch-id="ev.branch_id" /></span>
+        <span class="src">{{ branchName(ev.branch_id) }}</span>
         <span class="meta">{{ eventKindLabel(ev.kind) }}</span>
         <span class="txt">
           <span v-if="ev.visibility === 'private'" class="tag tag-ink rec-priv">私聊</span>
@@ -60,9 +60,8 @@
  * 纪要正文来自日内时间线（daily_chronicles）；还没有正文时直接列出该时段时间范围内的原始记录。 */
 import { computed, ref, watch } from "vue";
 import type { ChronicleSlot, ExperienceEvent } from "../../api/types";
-import { eventKindLabel, slotLabel } from "../../constants/labels";
+import { branchName, eventKindLabel, slotLabel } from "../../constants/labels";
 import { formatHHMM } from "./format";
-import SourceMark from "../../components/SourceMark.vue";
 
 /** 原始记录默认列出前面这几条，其余折叠。 */
 const DEFAULT_VISIBLE_RECORDS = 8;

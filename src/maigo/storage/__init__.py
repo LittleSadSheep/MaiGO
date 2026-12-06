@@ -29,7 +29,7 @@ from maigo.core.models import (
     TopicSeedRow,
 )
 from maigo.storage.db import MaiGODatabase
-from maigo.storage.media import StoredMedia, TempMediaStore, is_valid_media_id
+from maigo.storage.media import DurableMediaStore, StoredMedia, TempMediaStore, is_valid_media_id
 from maigo.storage.migrations import apply_migrations, verify_expected_tables
 from maigo.storage.schema import EXPECTED_TABLES, SCHEMA_VERSION, build_schema_sql
 
@@ -39,6 +39,7 @@ __all__ = [
     "BranchPresenceRow",
     "CheckoutSessionRow",
     "DailyChronicleRow",
+    "DurableMediaStore",
     "EXPECTED_TABLES",
     "EmbeddingRow",
     "EpisodeRecordRow",

@@ -27,13 +27,12 @@
             </p>
             <div class="entry-meta">
               <span class="muted trail-line">
-                <SourceMark :branch-id="t.source_branch" /> 来自{{ branchName(t.source_branch) }}
+                来自{{ branchName(t.source_branch) }}
               </span>
               <span v-if="t.reaction" class="muted">{{ t.reaction }}</span>
               <span class="muted trail-line">聊过的端
                 <span class="trail">
-                  <SourceMark v-for="b in trailBranches(t)" :key="b" :branch-id="b"
-                    :off="!t.consumed_branches.includes(b)" />
+                  <span v-for="b in trailBranches(t)" :key="b" class="trail-name" :class="{ off: !t.consumed_branches.includes(b) }">{{ branchName(b) }}</span>
                 </span>
               </span>
             </div>
@@ -49,13 +48,8 @@
         </TransitionGroup>
         <p v-if="!sortedTopics.length && !topicsError" class="muted">暂无待聊话题。</p>
 
-        <!-- 轨迹小方标的图例，放在左栏底部。 -->
-        <p class="muted legend">轨迹里的小方标：
-          <span class="trail">
-            <SourceMark v-for="b in legendBranches" :key="b" :branch-id="b" :off="b === legendBranches[1]" />
-          </span>
-          深色是那个端聊过，浅色是没聊过。
-        </p>
+        <!-- “聊过的端”的颜色说明，放在左栏底部。 -->
+        <p class="muted legend">“聊过的端”一栏：颜色深的是那个端聊过，浅色是没聊过。</p>
       </section>
 
       <!-- 右栏：持续主线 -->
@@ -132,7 +126,6 @@ import { arcStatusLabel, branchName, topicStatusLabel } from "../constants/label
 import { useAction } from "../composables/useAction";
 import { useServerEvents } from "../composables/useServerEvents";
 import ConfirmDialog from "../components/ConfirmDialog.vue";
-import SourceMark from "../components/SourceMark.vue";
 import MoreActionsMenu from "./anchors/MoreActionsMenu.vue";
 import ArcFormDialog from "./topics/ArcFormDialog.vue";
 import type { ArcFormPayload } from "./topics/ArcFormDialog.vue";
@@ -239,7 +232,6 @@ function trailBranches(t: TopicSeed): string[] {
 }
 
 // 图例用两个示例端：第一个深色（聊过）、第二个浅色（没聊过）。
-const legendBranches = ["maibot", "amaidesu"];
 
 function setTopicStatus(t: TopicSeed, status: "active" | "archived"): void {
   void run(() => patchTopic(t.id, { status }), { actionName: "更新话题状态" }).then((res) => {
@@ -470,6 +462,10 @@ onUnmounted(offBriefUpdated);
   display: inline-flex;
   gap: 3px;
   vertical-align: middle;
+}
+
+.trail-name.off {
+  opacity: 0.4;
 }
 
 .entry-actions {

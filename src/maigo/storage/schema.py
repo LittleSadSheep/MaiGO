@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-SCHEMA_VERSION: int = 6
+SCHEMA_VERSION: int = 7
 
 EXPECTED_TABLES: tuple[str, ...] = (
     "schema_migrations",
@@ -36,6 +36,9 @@ EXPECTED_TABLES: tuple[str, ...] = (
     "knowledge_relations",
     "knowledge_relations_fts",
     "interaction_log",
+    "board_messages",
+    "board_targets",
+    "board_materials",
 )
 
 _SCHEMA_SQL = """
@@ -544,6 +547,43 @@ CREATE TABLE IF NOT EXISTS interaction_log (
 
 CREATE INDEX IF NOT EXISTS idx_interaction_log_id ON interaction_log (id DESC);
 CREATE INDEX IF NOT EXISTS idx_interaction_log_time ON interaction_log (occurred_ms, id);
+
+-- 留言板：一条留言指向它作为原始事件入库的那一行，文字不在这里重复存；
+-- source_branch 与 visibility 是从那条事件抄过来的不变值，抄一份是为了每条读取路径都能就地按可见范围过滤
+CREATE TABLE IF NOT EXISTS board_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_event_id INTEGER NOT NULL REFERENCES experience_events(id) ON DELETE CASCADE,
+    source_branch TEXT NOT NULL,
+    visibility TEXT NOT NULL CHECK (visibility IN ('public', 'group', 'private')),
+    created_at_ms INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_board_messages_created ON board_messages (created_at_ms DESC, id DESC);
+
+-- 提及记录：一条留言提及几个端就有几行；read_at_ms 为空表示那个端还没读（未读）
+CREATE TABLE IF NOT EXISTS board_targets (
+    message_id INTEGER NOT NULL REFERENCES board_messages(id) ON DELETE CASCADE,
+    target_branch TEXT NOT NULL,
+    read_at_ms INTEGER,
+    checkout_id TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (message_id, target_branch)
+);
+
+CREATE INDEX IF NOT EXISTS idx_board_targets_unread
+    ON board_targets (target_branch, read_at_ms);
+
+-- 留言的材料：链接直接存地址；图片内容存成文件（与临时图片同一套命名），这里只记文件名
+CREATE TABLE IF NOT EXISTS board_materials (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    message_id INTEGER NOT NULL REFERENCES board_messages(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK (kind IN ('image', 'link')),
+    url TEXT NOT NULL DEFAULT '',
+    title TEXT NOT NULL DEFAULT '',
+    mime_type TEXT NOT NULL DEFAULT '',
+    size_bytes INTEGER NOT NULL DEFAULT 0,
+    file_id TEXT NOT NULL DEFAULT '',
+    created_at_ms INTEGER NOT NULL
+);
 """
 
 

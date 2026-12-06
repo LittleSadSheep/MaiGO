@@ -1,7 +1,7 @@
 /** 看板后端接口的薄封装：每个路由一个类型化函数，内部统一走 apiRequest。
  * 路由清单对应 src/maigo/server/routes/dashboard.py 与 sessions.py 的信令查询。
  */
-import { apiRequest } from "./client";
+import { apiRequest, getStoredToken } from "./client";
 import type {
   AnchorCreateRequest,
   AnchorItemResponse,
@@ -13,6 +13,8 @@ import type {
   BindTokenIssueRequest,
   BindTokenIssueResponse,
   BindTokenRedeemRequest,
+  BoardListQuery,
+  BoardListResponse,
   BranchesResponse,
   DiaryExportResponse,
   ForgetIdentityRequest,
@@ -298,4 +300,30 @@ export function getInteractionsSummary(range: InteractionsSummaryRange = {}): Pr
   if (range.last_ms !== undefined) q.set("last_ms", String(range.last_ms));
   const qs = q.toString();
   return apiRequest<InteractionsSummaryResponse>(`${BASE}/interactions/summary${qs ? `?${qs}` : ""}`);
+}
+
+// ---- 留言板 ----
+
+export function listBoard(query: BoardListQuery = {}): Promise<BoardListResponse> {
+  const q = new URLSearchParams();
+  if (query.source_branch) q.set("source_branch", query.source_branch);
+  if (query.target_branch) q.set("target_branch", query.target_branch);
+  if (query.unread_only) q.set("unread_only", "true");
+  if (query.since_ms !== undefined) q.set("since_ms", String(query.since_ms));
+  if (query.until_ms !== undefined) q.set("until_ms", String(query.until_ms));
+  if (query.limit !== undefined) q.set("limit", String(query.limit));
+  if (query.before_id !== undefined) q.set("before_id", String(query.before_id));
+  const qs = q.toString();
+  return apiRequest<BoardListResponse>(`${BASE}/board${qs ? `?${qs}` : ""}`);
+}
+
+/** 取一条留言的附图。设了访问令牌时 `<img>` 标签带不上 Authorization 头，所以用请求取回来再转成对象地址；
+ * 返回的地址用完要 `URL.revokeObjectURL`。 */
+export async function fetchBoardImage(materialId: number): Promise<string> {
+  const headers = new Headers();
+  const token = getStoredToken();
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  const res = await fetch(`${BASE}/board/materials/${materialId}`, { headers });
+  if (!res.ok) throw new Error(`取附图失败 (${res.status})`);
+  return URL.createObjectURL(await res.blob());
 }

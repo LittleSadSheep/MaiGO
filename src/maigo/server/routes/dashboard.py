@@ -8,7 +8,7 @@ import uuid
 from dataclasses import asdict
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from maigo.core.context import parse_active_actors
 from maigo.core.digest_rules import SLOT_LABELS, compute_day_and_slot, compute_day_window_ms
@@ -17,6 +17,7 @@ from maigo.core.interactions import (
     KIND_OPERATOR,
     note_interaction,
 )
+from maigo.core.models import BoardMessageRow
 from maigo.core.privacy import branch_label, known_branch_labels, normalize_visibility
 from maigo.runtime import get_logger
 from maigo.server.auth import CtxDep, require_auth
@@ -25,6 +26,10 @@ from maigo.server.schemas import (
     AnchorPatchIn,
     BindTokenIssueIn,
     BindTokenRedeemIn,
+    BoardTargetOut,
+    BoardListOut,
+    BoardMaterialOut,
+    BoardMessageDetailOut,
     EventIn,
     ForgetIdentityIn,
     IdentityBindIn,
@@ -800,3 +805,70 @@ async def interactions_summary(
         ),
         "today_window": {"start_ms": window_start_ms, "end_ms": window_end_ms},
     }
+
+
+def _board_detail_out(row: BoardMessageRow) -> BoardMessageDetailOut:
+    """把一条留言连同它的提及记录和材料转成给看板的输出；看板给运营看全部内容，文字不脱敏。"""
+    return BoardMessageDetailOut(
+        id=row.id,
+        source_branch=row.source_branch,
+        kind=row.kind,
+        visibility=row.visibility,
+        summary=row.summary,
+        reaction=row.reaction,
+        verbatim=row.verbatim,
+        created_at_ms=row.created_at_ms,
+        event_id=row.source_event_id,
+        materials=[
+            BoardMaterialOut(
+                kind=item.kind,
+                url=item.url,
+                title=item.title,
+                material_id=item.id if item.kind == "image" else None,
+                mime_type=item.mime_type,
+            )
+            for item in row.materials
+        ],
+        targets=[
+            BoardTargetOut(
+                target_branch=item.target_branch,
+                read_at_ms=item.read_at_ms,
+                checkout_id=item.checkout_id,
+            )
+            for item in row.targets
+        ],
+    )
+
+
+@router.get("/board", response_model=BoardListOut)
+async def list_board(
+    ctx: CtxDep,
+    source_branch: Optional[str] = Query(default=None),
+    target_branch: Optional[str] = Query(default=None),
+    unread_only: bool = Query(default=False),
+    limit: int = Query(default=50, ge=1, le=200),
+    before_id: Optional[int] = Query(default=None, ge=1),
+    since_ms: Optional[int] = Query(default=None, ge=0),
+    until_ms: Optional[int] = Query(default=None, ge=0),
+) -> BoardListOut:
+    """按时间倒序读留言板（新的在前），给看板的“留言板”页；可按贴的端、被提及的端、留言时间段筛。"""
+    rows = await ctx.board.list_messages(
+        source_branch=(source_branch or "").strip().lower() or None,
+        target_branch=(target_branch or "").strip().lower() or None,
+        unread_only=unread_only,
+        before_id=before_id,
+        limit=limit,
+        since_ms=since_ms,
+        until_ms=until_ms,
+    )
+    return BoardListOut(messages=[_board_detail_out(row) for row in rows], now_ms=int(ctx.clock_ms()))
+
+
+@router.get("/board/materials/{material_id}")
+async def get_board_material(ctx: CtxDep, material_id: int) -> Response:
+    """取一条留言的附图；不是图片或文件已经不在了按 404 回。"""
+    found = await ctx.board.read_material(material_id)
+    if found is None:
+        raise HTTPException(status_code=404, detail="留言附图不存在")
+    row, data = found
+    return Response(content=data, media_type=row.mime_type or "application/octet-stream")

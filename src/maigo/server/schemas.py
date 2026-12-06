@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Literal, Optional, Union
+from typing import TYPE_CHECKING, Any, Dict, List, Literal, Optional, Union
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
 
 from maigo.core.models import ActorRef, NewExperienceEvent
+
+if TYPE_CHECKING:
+    from maigo.core.board import BoardMessageProjection
 
 
 class ActorRefIn(BaseModel):
@@ -211,6 +214,139 @@ class SessionSignalsListOut(BaseModel):
     signals: List[SessionSignalOut] = Field(default_factory=list)
 
 
+class BoardMaterialIn(BaseModel):
+    """留言附带的一条材料：链接，或先用临时图片接口上传得到的图片。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["image", "link"]
+    media_id: str = Field(default="", max_length=128)
+    url: str = Field(default="", max_length=2048)
+    title: str = Field(default="", max_length=200)
+
+
+class BoardMessageIn(EventIn):
+    """贴留言的请求体：一条原始事件，加提及对象和带了什么材料。"""
+
+    to: List[str] = Field(..., min_length=1, max_length=8)
+    materials: List[BoardMaterialIn] = Field(default_factory=list, max_length=8)
+
+    @field_validator("to")
+    @classmethod
+    def _check_targets(cls, value: List[str], info: ValidationInfo) -> List[str]:
+        """端标识统一去空白、转小写；空的、重复的、提及自己的都不收。"""
+        cleaned: List[str] = []
+        for item in value:
+            text = item.strip().lower()
+            if not text:
+                raise ValueError("提及的端不能是空串")
+            if text in cleaned:
+                raise ValueError("同一个端提及了两次")
+            cleaned.append(text)
+        own = str(info.data.get("branch_id") or "").strip().lower()
+        if own in cleaned:
+            raise ValueError("不能提及自己")
+        return cleaned
+
+    @field_validator("materials")
+    @classmethod
+    def _check_materials(cls, value: List[BoardMaterialIn]) -> List[BoardMaterialIn]:
+        """图片必须带 media_id，链接必须是网页地址；一条留言最多附 3 张图片。"""
+        image_count = 0
+        for item in value:
+            if item.kind == "image":
+                if not item.media_id.strip():
+                    raise ValueError("图片材料必须带 media_id")
+                image_count += 1
+            else:
+                url = item.url.strip().lower()
+                if not url:
+                    raise ValueError("链接材料必须带 url")
+                # 只收网页地址：别的协议（比如 javascript:）在看板上一点就会被执行
+                if not url.startswith(("http://", "https://")):
+                    raise ValueError("链接材料只支持 http 或 https 地址")
+        if image_count > 3:
+            raise ValueError("一条留言最多附 3 张图片")
+        return value
+
+
+class BoardMaterialOut(BaseModel):
+    """给接入端或看板的一条留言材料。"""
+
+    kind: str
+    url: str = ""
+    title: str = ""
+    material_id: Optional[int] = None
+    mime_type: str = ""
+
+
+class BoardMessageOut(BaseModel):
+    """给接入端的一条留言（文字已脱敏）。"""
+
+    id: int
+    source_branch: str
+    kind: str
+    summary: str
+    reaction: str = ""
+    created_at_ms: int
+    materials: List[BoardMaterialOut] = Field(default_factory=list)
+
+
+class BoardPostOut(BaseModel):
+    """贴留言的响应；重复的去重编号返回已有的那条，不报错。"""
+
+    ok: bool = True
+    message_id: int
+    event_id: int
+    deduplicated: bool = False
+
+
+class BoardTargetOut(BaseModel):
+    """某个被提及的端读没读这条留言。"""
+
+    target_branch: str
+    read_at_ms: Optional[int] = None
+    checkout_id: str = ""
+
+
+class BoardMessageDetailOut(BoardMessageOut):
+    """给看板的一条留言：比给接入端的多可见范围、原话和每个端读没读。"""
+
+    visibility: str = "public"
+    verbatim: str = ""
+    event_id: int
+    targets: List[BoardTargetOut] = Field(default_factory=list)
+
+
+class BoardListOut(BaseModel):
+    """看板读留言板的响应，留言新的在前。"""
+
+    messages: List[BoardMessageDetailOut] = Field(default_factory=list)
+    now_ms: int
+
+
+def to_board_message_out(item: BoardMessageProjection) -> BoardMessageOut:
+    """把投影给接入端的留言条目转成响应字段；签出快照和拉取上下文共用，两处给端的样子才一致。"""
+    return BoardMessageOut(
+        id=item.id,
+        source_branch=item.source_branch,
+        kind=item.kind,
+        summary=item.summary,
+        reaction=item.reaction,
+        created_at_ms=item.created_at_ms,
+        materials=[
+            BoardMaterialOut(
+                kind=material.kind,
+                url=material.url,
+                title=material.title,
+                material_id=material.material_id,
+                mime_type=material.mime_type,
+            )
+            for material in item.materials
+        ],
+    )
+
+
 class ContextViewOut(BaseModel):
     """流式端拉取的上下文视图，含稳定背景与实时动态。"""
 
@@ -224,6 +360,7 @@ class ContextViewOut(BaseModel):
     active_sessions: List[ActiveSessionOut] = Field(default_factory=list)
     save_brief: str = ""
     pending_outbound_signals: List[SessionSignalOut] = Field(default_factory=list)
+    board_messages: List[BoardMessageOut] = Field(default_factory=list)
 
 
 class TopicConsumeIn(BaseModel):
@@ -271,6 +408,7 @@ class CheckoutResponse(BaseModel):
     topic_cards: List[TopicProjectionOut] = Field(default_factory=list)
     person_directory: List[PersonDirectoryEntryOut] = Field(default_factory=list)
     save_brief: str = ""
+    board_messages: List[BoardMessageOut] = Field(default_factory=list)
 
 
 class HeartbeatRequest(BaseModel):

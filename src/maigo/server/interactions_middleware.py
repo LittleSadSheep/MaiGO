@@ -59,6 +59,8 @@ _API_ROUTES: List[Tuple[str, Tuple[str, ...], str]] = [
     ("GET", ("api", "v1", "views", "recall"), "recall"),
     ("POST", ("api", "v1", "media"), "media"),
     ("GET", ("api", "v1", "media", "{*}"), "media"),
+    ("POST", ("api", "v1", "board", "messages"), "board"),
+    ("GET", ("api", "v1", "board", "materials", "{*}"), "media"),
 ]
 
 

@@ -31,7 +31,6 @@
             <span class="tag">{{ anchorTypeLabel(a.anchor_type) }}　{{ anchorStatusLabel(a.status) }}</span>
             <span class="muted">概括：{{ a.content }}</span>
             <span class="muted source-line">
-              <SourceMark :branch-id="a.branch_id" />
               {{ formatDayTime(a.created_at_ms) }} 在{{ branchName(a.branch_id) }}说的
             </span>
             <span class="tag">{{ visibilityLabel(a.visibility) }}</span>
@@ -81,7 +80,6 @@ import { anchorStatusLabel, anchorTypeLabel, branchName, visibilityLabel } from 
 import { useAction } from "../composables/useAction";
 import { useServerEvents } from "../composables/useServerEvents";
 import ConfirmDialog from "../components/ConfirmDialog.vue";
-import SourceMark from "../components/SourceMark.vue";
 import AnchorFormDialog from "./anchors/AnchorFormDialog.vue";
 import type { AnchorFormPayload, BranchOption } from "./anchors/AnchorFormDialog.vue";
 import MoreActionsMenu from "./anchors/MoreActionsMenu.vue";

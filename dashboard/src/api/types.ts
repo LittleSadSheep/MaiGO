@@ -622,3 +622,66 @@ export interface InteractionsSummaryResponse {
   /** 当前作息日的起止时间，页面上的“今天”用它。 */
   today_window: { start_ms: number; end_ms: number };
 }
+
+/** 留言的一条材料：链接或图片。图片用 material_id 向后端取。 */
+export interface BoardMaterial {
+  kind: "image" | "link";
+  /** 链接地址；图片为空串。 */
+  url: string;
+  title: string;
+  /** 图片的材料编号；链接为 null。 */
+  material_id: number | null;
+  /** 图片的文件类型；链接为空串。 */
+  mime_type: string;
+}
+
+/** 某条留言提及的一个端读没读它。 */
+export interface BoardTarget {
+  target_branch: string;
+  /** 读的时间（毫秒时间戳）；未读为 null。 */
+  read_at_ms: number | null;
+  /** 是哪一场签出时读的；经拉取上下文读的为空串。 */
+  checkout_id: string;
+}
+
+/** 一条留言：谁贴的、几点、内容、材料，以及提及了谁、谁读了。
+ * 留言同时也是贴留言那个端的一条原始事件，kind 与文字取自那条事件。 */
+export interface BoardMessage {
+  id: number;
+  /** 贴留言的端。 */
+  source_branch: string;
+  /** 作为哪种原始事件记的，取值同 experience_events.kind。 */
+  kind: string;
+  visibility: string;
+  summary: string;
+  reaction: string;
+  verbatim: string;
+  created_at_ms: number;
+  /** 对应的原始事件编号。 */
+  event_id: number;
+  materials: BoardMaterial[];
+  targets: BoardTarget[];
+}
+
+/** GET /dashboard/board 的查询参数。 */
+export interface BoardListQuery {
+  /** 只看某个端贴的。 */
+  source_branch?: string;
+  /** 只看提及某个端的。 */
+  target_branch?: string;
+  /** 只看还有端没读的。 */
+  unread_only?: boolean;
+  /** 只看这段时间贴的（毫秒时间戳，含头不含尾）。 */
+  since_ms?: number;
+  until_ms?: number;
+  limit?: number;
+  /** 只取编号比它小的留言，用来加载更早的一段。 */
+  before_id?: number;
+}
+
+/** GET /dashboard/board 响应，messages 新的在前。 */
+export interface BoardListResponse {
+  messages: BoardMessage[];
+  /** 服务端当前时间，页面用它算“等了多久”。 */
+  now_ms: number;
+}

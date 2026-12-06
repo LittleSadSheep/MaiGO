@@ -298,7 +298,7 @@ async def test_v3_to_v4_migration_preserves_sessions_and_adds_signals(tmp_path: 
         return ver, live_json, sig_cnt
 
     ver, live_json, sig_cnt = await db.run(_check)
-    assert ver == SCHEMA_VERSION == 6
+    assert ver == SCHEMA_VERSION == 7
     assert live_json == "{}"
     assert sig_cnt == 0
     await db.close()
@@ -521,7 +521,7 @@ async def test_v4_to_v5_migration_preserves_signals_and_enables_idea_media(tmp_p
         return ver, str(old_row[0]), str(old_row[1])
 
     ver, old_content, old_media = await db.run(_verify)
-    assert ver == SCHEMA_VERSION == 6
+    assert ver == SCHEMA_VERSION == 7
     assert old_content == "旧托付事项"
     assert old_media == ""
     await db.close()

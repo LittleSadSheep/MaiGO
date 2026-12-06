@@ -2,6 +2,7 @@
 
 from maigo.storage.repos.anchors import PersonaAnchorRepo
 from maigo.storage.repos.arcs import LifeArcRepo
+from maigo.storage.repos.board import BoardRepo
 from maigo.storage.repos.embeddings import EmbeddingRepo
 from maigo.storage.repos.episodes import EpisodeRepo
 from maigo.storage.repos.events import ExperienceEventRepo, IngestResult
@@ -14,6 +15,7 @@ from maigo.storage.repos.timeline import DailyChronicleRepo
 from maigo.storage.repos.topics import TopicSeedRepo
 
 __all__ = [
+    "BoardRepo",
     "DailyChronicleRepo",
     "EmbeddingRepo",
     "EpisodeRepo",

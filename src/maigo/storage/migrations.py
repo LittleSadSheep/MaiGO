@@ -266,6 +266,52 @@ def _migrate_v6(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
+def _migrate_v7(conn: sqlite3.Connection) -> None:
+    """升级版本 7：启用留言板的三张表 board_messages、board_targets、board_materials。
+
+    建表语句已随 apply_migrations 开头的幂等建表脚本执行，这里只兜底确认表与索引就位，
+    避免异常残留的旧库带着残缺表运行。
+    """
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS board_messages (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            source_event_id INTEGER NOT NULL REFERENCES experience_events(id) ON DELETE CASCADE,
+            source_branch TEXT NOT NULL,
+            visibility TEXT NOT NULL CHECK (visibility IN ('public', 'group', 'private')),
+            created_at_ms INTEGER NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_board_messages_created
+            ON board_messages (created_at_ms DESC, id DESC);
+
+        CREATE TABLE IF NOT EXISTS board_targets (
+            message_id INTEGER NOT NULL REFERENCES board_messages(id) ON DELETE CASCADE,
+            target_branch TEXT NOT NULL,
+            read_at_ms INTEGER,
+            checkout_id TEXT NOT NULL DEFAULT '',
+            PRIMARY KEY (message_id, target_branch)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_board_targets_unread
+            ON board_targets (target_branch, read_at_ms);
+
+        CREATE TABLE IF NOT EXISTS board_materials (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            message_id INTEGER NOT NULL REFERENCES board_messages(id) ON DELETE CASCADE,
+            kind TEXT NOT NULL CHECK (kind IN ('image', 'link')),
+            url TEXT NOT NULL DEFAULT '',
+            title TEXT NOT NULL DEFAULT '',
+            mime_type TEXT NOT NULL DEFAULT '',
+            size_bytes INTEGER NOT NULL DEFAULT 0,
+            file_id TEXT NOT NULL DEFAULT '',
+            created_at_ms INTEGER NOT NULL
+        );
+        """
+    )
+    conn.commit()
+
+
 MIGRATIONS: List[Tuple[int, MigrationFn]] = [
     (1, _migrate_v1),
     (2, _migrate_v2),
@@ -273,6 +319,7 @@ MIGRATIONS: List[Tuple[int, MigrationFn]] = [
     (4, _migrate_v4),
     (5, _migrate_v5),
     (6, _migrate_v6),
+    (7, _migrate_v7),
 ]
 
 

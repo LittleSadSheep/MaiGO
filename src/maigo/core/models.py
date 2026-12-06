@@ -682,3 +682,74 @@ class CheckinResult:
     ingested_relations: int = 0
     updated_promises: int = 0
     to_embed: List[Tuple[str, int, str]] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class BoardTargetRow:
+    """某个被点名的端读没读某条留言；checkout_id 记它是经哪一场签出读到的。"""
+
+    target_branch: str
+    read_at_ms: Optional[int]
+    checkout_id: str
+
+
+@dataclass(frozen=True)
+class BoardMaterialRow:
+    """留言附带的一条材料：链接存地址，图片只记文件名（内容是文件）。"""
+
+    id: int
+    message_id: int
+    kind: str
+    url: str
+    title: str
+    mime_type: str
+    size_bytes: int
+    file_id: str
+    created_at_ms: int
+
+
+@dataclass(frozen=True)
+class NewBoardMaterial:
+    """待写入的一条留言材料。"""
+
+    kind: str
+    url: str = ""
+    title: str = ""
+    mime_type: str = ""
+    size_bytes: int = 0
+    file_id: str = ""
+
+
+@dataclass(frozen=True)
+class BoardMaterialDraft:
+    """端贴留言时送来的一条材料：链接的地址与标题，或一张待收作附图的临时图片编号。"""
+
+    kind: str
+    media_id: str = ""
+    url: str = ""
+    title: str = ""
+
+
+@dataclass(frozen=True)
+class BoardMessageRow:
+    """留言板的一条留言；种类与文字取自它作为原始事件入库的那一行。"""
+
+    id: int
+    source_event_id: int
+    source_branch: str
+    visibility: str
+    created_at_ms: int
+    kind: str
+    summary: str
+    reaction: str
+    verbatim: str
+    targets: List[BoardTargetRow] = field(default_factory=list)
+    materials: List[BoardMaterialRow] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class BoardPostResult:
+    """贴留言的结果；重复的去重编号返回已有的那条，不报错。"""
+
+    message: BoardMessageRow
+    deduplicated: bool = False

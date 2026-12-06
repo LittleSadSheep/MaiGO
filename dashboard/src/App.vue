@@ -175,7 +175,7 @@ onUnmounted(() => {
   gap: 28px;
   min-height: 52px;
   padding: 6px 24px;
-  background: rgba(255, 255, 255, 0.92);
+  background: var(--topbar-bg);
   backdrop-filter: saturate(1.4) blur(10px);
   border-bottom: 1px solid var(--rule);
   transition:
@@ -185,9 +185,7 @@ onUnmounted(() => {
 
 .topbar.is-scrolled {
   border-bottom-color: transparent;
-  box-shadow:
-    0 1px 2px rgba(22, 24, 29, 0.06),
-    0 8px 24px rgba(22, 24, 29, 0.06);
+  box-shadow: var(--topbar-shadow);
 }
 
 .topbar-nav {

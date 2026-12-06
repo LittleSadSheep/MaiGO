@@ -513,7 +513,7 @@ onUnmounted(stopLoop);
   stroke: var(--ink);
 }
 .rp-svg .node.center text {
-  fill: #fff;
+  fill: var(--on-ink);
   font-weight: 650;
 }
 .rp-svg .node .mark-box {

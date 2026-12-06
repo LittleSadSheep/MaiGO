@@ -464,19 +464,19 @@ function emptyText(lane: LaneInfo): string {
 }
 
 .band-morning {
-  fill: #ffffff;
+  fill: var(--band-1);
 }
 
 .band-afternoon {
-  fill: #fbfbf9;
+  fill: var(--band-2);
 }
 
 .band-evening {
-  fill: #f6f6f3;
+  fill: var(--band-3);
 }
 
 .band-late_night {
-  fill: #efefeb;
+  fill: var(--band-4);
 }
 
 .gridline {
@@ -485,7 +485,7 @@ function emptyText(lane: LaneInfo): string {
 }
 
 .cut {
-  stroke: #b4b7bd;
+  stroke: var(--cut);
   stroke-width: 1;
 }
 
@@ -531,16 +531,16 @@ function emptyText(lane: LaneInfo): string {
 }
 
 .mark.sys {
-  fill: #a9adb5;
+  fill: var(--mark-sys);
 }
 
 .mark.bar {
-  fill: #a9adb5;
+  fill: var(--mark-sys);
 }
 
 .sess {
   fill: var(--soft);
-  stroke: #bfc2c8;
+  stroke: var(--sess-stroke);
   stroke-width: 1;
 }
 
@@ -608,7 +608,7 @@ function emptyText(lane: LaneInfo): string {
 }
 
 .slotblock.sealed:hover {
-  background: #505763;
+  background: var(--seal-hover);
 }
 
 .slotblock.open:hover {
@@ -665,11 +665,11 @@ function emptyText(lane: LaneInfo): string {
 
 .slotblock.sealed {
   background: var(--seal);
-  color: #fff;
+  color: var(--on-seal);
 }
 
 .slotblock.sealed small {
-  color: #d5d7dc;
+  color: var(--on-seal-muted);
 }
 
 .slotblock.open {
@@ -684,7 +684,7 @@ function emptyText(lane: LaneInfo): string {
 
 .slotblock.later {
   color: var(--ink2);
-  outline: 1px dashed #c4c7cd;
+  outline: 1px dashed var(--rule-strong);
   outline-offset: -5px;
 }
 
@@ -740,21 +740,21 @@ function emptyText(lane: LaneInfo): string {
   height: 14px;
   border-radius: 4px;
   background: var(--soft);
-  border: 1px solid #bfc2c8;
+  border: 1px solid var(--sess-stroke);
 }
 
 .legend i.lg-bar {
   width: 4px;
   height: 16px;
   border-radius: 2px;
-  background: #a9adb5;
+  background: var(--mark-sys);
 }
 
 .legend i.lg-sys {
   width: 16px;
   height: 3px;
   border-radius: 1.5px;
-  background: #a9adb5;
+  background: var(--mark-sys);
 }
 
 .legend i.lg-now {

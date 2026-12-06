@@ -328,7 +328,7 @@ onUnmounted(offBriefUpdated);
 
 .filter-tag.filter-new {
   background: var(--amber-soft);
-  border-color: #ead2a0;
+  border-color: var(--amber-rule);
   color: var(--amber);
 }
 

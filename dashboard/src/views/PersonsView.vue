@@ -354,14 +354,14 @@ onUnmounted(() => {
 }
 .person-item.on {
   background: var(--ink);
-  color: #fff;
+  color: var(--on-ink);
 }
 /* 指示器量到位置以后，选中条目自己的底色让给指示器。 */
 .person-list.has-ind .person-item.on {
   background: none;
 }
 .person-item.on .muted {
-  color: rgba(255, 255, 255, 0.75);
+  color: var(--on-ink-muted);
 }
 .person-item b {
   font-weight: 600;

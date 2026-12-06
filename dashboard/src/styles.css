@@ -3,10 +3,16 @@
    黄只给“要你处理”。其余全是深浅不同的灰。
    这里只放各页面共用的变量和通用类，页面特有的样式写在各自组件的 <style scoped> 里。
    动效与层次也在这里定基座：时长、曲线、阴影、层级各一组变量，
-   加上 <Transition> / <TransitionGroup> 用到的过渡类，组件里只管写 name。 */
+   加上 <Transition> / <TransitionGroup> 用到的过渡类，组件里只管写 name。
+
+   深色模式：所有颜色都走下面的变量，跟随系统的“外观”设置切换，组件里不写死颜色。
+   语义不变——墨色还是正文与选中态，红还是“正在进行”和破坏性操作，黄还是“要你处理”；
+   变的只是纸面变暗、墨色变亮。 */
 
 :root {
-  color-scheme: light;
+  color-scheme: light dark;
+
+  /* ---- 纸面与墨色 ---- */
   --paper: #f5f5f3;
   --white: #ffffff;
   --ink: #16181d;
@@ -14,13 +20,51 @@
   --rule: #d9dbdf;
   --rule-strong: #c4c7cd;
   --soft: #ecece8;
+  /* 列表行的悬停底色：浅色下比面板暗一点，深色下比面板亮一点。 */
+  --row-hover: #f5f5f3;
+  /* 压在墨色块上的字（主按钮、选中态、标签）。 */
+  --on-ink: #ffffff;
+  --on-ink-muted: rgba(255, 255, 255, 0.75);
+  --ink-hover: #2b2f38;
+
+  /* ---- 红：正在进行与破坏性操作 ---- */
   --red: #d7342b;
   --red-soft: #fbeae8;
   --red-rule: #f3c4bf;
+
+  /* ---- 黄：要你处理 ---- */
   --amber: #8a5600;
   --amber-soft: #f8ebcb;
+  --amber-rule: #ead2a0;
   --amber-dot: #e3a93a;
+
+  /* ---- 已封存：深色块，两种模式下都是深底白字 ---- */
   --seal: #464c59;
+  --seal-hover: #505763;
+  --on-seal: #ffffff;
+  --on-seal-muted: #d5d7dc;
+
+  /* ---- 时间图：四个时段的底色逐段加深 ---- */
+  --band-1: #ffffff;
+  --band-2: #fbfbf9;
+  --band-3: #f6f6f3;
+  --band-4: #efefeb;
+  /* 系统标记与手动记录的中性灰、时段分界线、场次块描边。 */
+  --mark-sys: #a9adb5;
+  --cut: #b4b7bd;
+  --sess-stroke: #bfc2c8;
+  /* 表格里“当前端”那一列的底色。 */
+  --cur-col: #f1f1ed;
+
+  /* ---- 半透明层：聚焦光环、对话框遮罩、吸顶导航、骨架屏扫光 ---- */
+  --focus-ring: rgba(22, 24, 29, 0.1);
+  --mask: rgba(22, 24, 29, 0.4);
+  --topbar-bg: rgba(255, 255, 255, 0.92);
+  --topbar-shadow:
+    0 1px 2px rgba(22, 24, 29, 0.06),
+    0 8px 24px rgba(22, 24, 29, 0.06);
+  --skeleton-shine: rgba(255, 255, 255, 0.65);
+
   --radius: 6px;
   --radius-lg: 10px;
   --font-sans: system-ui, "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
@@ -52,6 +96,59 @@
   --z-popover: 20;
   --z-dialog: 50;
   --z-toast: 60;
+}
+
+/* 深色：纸面变暗、墨色变亮，三种有含义的颜色各自调亮到在暗底上读得清。 */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #14161a;
+    --white: #1c1f25;
+    --ink: #e6e8ec;
+    --ink2: #9da3b0;
+    --rule: #30353f;
+    --rule-strong: #474d59;
+    --soft: #262a32;
+    --row-hover: #242830;
+    --on-ink: #14161a;
+    --on-ink-muted: rgba(20, 22, 26, 0.7);
+    --ink-hover: #d5d8de;
+
+    --red: #ef5a4f;
+    --red-soft: #3a1e1c;
+    --red-rule: #6a2e29;
+
+    --amber: #e0a94a;
+    --amber-soft: #3a2e16;
+    --amber-rule: #6b5322;
+    --amber-dot: #e3a93a;
+
+    --seal: #4a5160;
+    --seal-hover: #565e6e;
+    --on-seal: #ffffff;
+    --on-seal-muted: #cfd3da;
+
+    --band-1: #1c1f25;
+    --band-2: #1f2229;
+    --band-3: #22262d;
+    --band-4: #272b33;
+    --mark-sys: #6c7380;
+    --cut: #4d5360;
+    --sess-stroke: #4a505c;
+    --cur-col: #262a32;
+
+    --focus-ring: rgba(230, 232, 236, 0.16);
+    --mask: rgba(0, 0, 0, 0.6);
+    --topbar-bg: rgba(28, 31, 37, 0.88);
+    --topbar-shadow:
+      0 1px 2px rgba(0, 0, 0, 0.4),
+      0 8px 24px rgba(0, 0, 0, 0.35);
+    --skeleton-shine: rgba(255, 255, 255, 0.08);
+
+    /* 暗底上的投影要比亮底上重，否则看不出层次。 */
+    --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.35);
+    --shadow-2: 0 6px 18px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.3);
+    --shadow-3: 0 20px 56px rgba(0, 0, 0, 0.6), 0 2px 10px rgba(0, 0, 0, 0.4);
+  }
 }
 
 * {
@@ -100,7 +197,7 @@ body {
 .btn-ink {
   background: var(--ink);
   border-color: var(--ink);
-  color: #fff;
+  color: var(--on-ink);
   font-weight: 600;
 }
 
@@ -130,8 +227,8 @@ body {
 }
 
 .btn-ink:hover:not([disabled]) {
-  background: #2b2f38;
-  border-color: #2b2f38;
+  background: var(--ink-hover);
+  border-color: var(--ink-hover);
 }
 
 .btn-quiet:hover:not([disabled]) {
@@ -188,7 +285,7 @@ body {
 
 .seg button.on {
   background: var(--ink);
-  color: #fff;
+  color: var(--on-ink);
 }
 
 /* 指示器量到位置以后，选中格自己的底色与左边线让给指示器。 */
@@ -240,7 +337,7 @@ body {
 
 .tag-amber {
   background: var(--amber-soft);
-  border-color: #ead2a0;
+  border-color: var(--amber-rule);
   color: var(--amber);
   font-weight: 600;
 }
@@ -248,7 +345,7 @@ body {
 .tag-ink {
   background: var(--ink);
   border-color: var(--ink);
-  color: #fff;
+  color: var(--on-ink);
   font-weight: 600;
 }
 
@@ -408,7 +505,7 @@ select:focus-visible,
 textarea:focus-visible {
   outline: none;
   border-color: var(--ink);
-  box-shadow: 0 0 0 3px rgba(22, 24, 29, 0.1);
+  box-shadow: 0 0 0 3px var(--focus-ring);
 }
 
 textarea {
@@ -420,7 +517,7 @@ textarea {
 .dialog-mask {
   position: fixed;
   inset: 0;
-  background: rgba(22, 24, 29, 0.4);
+  background: var(--mask);
   backdrop-filter: blur(2px);
   display: flex;
   align-items: center;
@@ -964,7 +1061,7 @@ textarea {
   stroke-width: 2;
 }
 
-/* 首帧直接摆到位（见指令里的 is-live），之后每次换当前项都滑过去。 */
+/* 首帧直接摆到位（见指令里的 is-live），之后每次换目标项都滑过去。 */
 .slide-ind.is-live rect {
   transition:
     x var(--dur-3) var(--ease-out),
@@ -985,7 +1082,7 @@ textarea {
   content: "";
   position: absolute;
   inset: 0;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.65), transparent);
+  background: linear-gradient(90deg, transparent, var(--skeleton-shine), transparent);
   animation: shimmer 1.5s var(--ease-std) infinite;
 }
 

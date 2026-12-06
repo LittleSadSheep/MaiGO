@@ -553,7 +553,7 @@ onUnmounted(() => {
   width: 100%;
 }
 .mx .cur {
-  background: #f1f1ed;
+  background: var(--cur-col);
 }
 .mx i {
   display: inline-block;
@@ -564,6 +564,6 @@ onUnmounted(() => {
 }
 .mx i.no {
   background: transparent;
-  box-shadow: inset 0 0 0 1.5px #b4b7bd;
+  box-shadow: inset 0 0 0 1.5px var(--cut);
 }
 </style>

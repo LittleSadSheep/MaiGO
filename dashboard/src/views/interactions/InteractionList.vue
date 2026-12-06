@@ -253,7 +253,7 @@ function problemResultText(entry: InteractionEntry): string {
 
 /* 鼠标落在哪一行，哪一行底色变浅并在左侧立起一道标记；被拒或失败的行保持红底不动。 */
 .lrow:not(.fail):hover {
-  background: var(--paper);
+  background: var(--row-hover);
   box-shadow: inset 3px 0 0 var(--rule-strong);
 }
 
@@ -322,7 +322,7 @@ function problemResultText(entry: InteractionEntry): string {
 }
 
 .ldetail {
-  border-top: 1px dashed #f3c4bf;
+  border-top: 1px dashed var(--red-rule);
   background: var(--red-soft);
   padding: 8px 10px 10px 80px;
   font-size: var(--font-size-sm);

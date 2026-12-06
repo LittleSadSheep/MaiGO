@@ -124,7 +124,7 @@ onUnmounted(offPresence);
 /* 鼠标落在哪一行，哪一行底色变浅。 */
 .branch-row:hover,
 .session-row:hover {
-  background: var(--paper);
+  background: var(--row-hover);
 }
 
 .branch-row:first-child {

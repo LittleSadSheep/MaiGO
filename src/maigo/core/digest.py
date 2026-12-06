@@ -23,6 +23,13 @@ from maigo.core.digest_rules import (
     slot_rank,
 )
 from maigo.core.identity import IdentityService
+from maigo.core.interactions import (
+    KIND_SYNTHESIS,
+    STATUS_FAILED,
+    STATUS_OK,
+    InteractionEntry,
+    InteractionLog,
+)
 from maigo.core.models import DailyChronicleRow, ExperienceEventRow, TopicSeedRow
 from maigo.core.privacy import sanitize_for_model
 from maigo.runtime import ClockMs, get_logger, now_ms
@@ -40,6 +47,28 @@ if TYPE_CHECKING:
     from maigo.core.recall import HybridRecallService
 
 logger = get_logger("services.synthesizer")
+
+
+def build_synthesis_summary(trigger: str, report: SynthesisReport) -> str:
+    """把一轮整理的触发来源与各项数量拼成往来记录要点（只接数量不为 0 的段）。
+
+    没有要处理的事件的一轮也可能封存时段、给过期约定降权，所以各项照样接在后面。
+    """
+    body = f"处理 {report.processed_events} 条" if report.processed_events > 0 else "没有要处理的事件"
+    segments = (
+            ("封存 {n} 个时段", report.sealed_slots),
+            ("新增观点与约定 {n} 条", report.created_anchors),
+            ("更新观点与约定 {n} 条", report.updated_anchors),
+            ("拦下 {n} 条可疑言行", report.blocked_poison_anchors),
+            ("新增话题 {n} 条", report.created_topics),
+            ("标记话题聊过 {n} 条", report.marked_topic_consumptions),
+            ("更新主线 {n} 条", report.upserted_arcs),
+            ("过期约定 {n} 条", report.staled_promises),
+        )
+    for template, value in segments:
+        if value > 0:
+            body += f" · {template.format(n=value)}"
+    return f"{trigger} · {body}" if trigger else body
 
 
 @dataclass(frozen=True)
@@ -749,12 +778,14 @@ class BackgroundSynthesizer:
         *,
         clock_ms: ClockMs = now_ms,
         on_brief_updated: Optional[Callable[[], object]] = None,
+        interaction_log: Optional[InteractionLog] = None,
     ) -> None:
         self._db = db
         self._synthesizer = synthesizer
         self._config = config
         self._clock_ms = clock_ms
         self._on_brief_updated = on_brief_updated
+        self._interaction_log = interaction_log
         self._events = ExperienceEventRepo(clock_ms=clock_ms)
         self._wakeup = asyncio.Event()
         self._run_lock = asyncio.Lock()
@@ -812,7 +843,7 @@ class BackgroundSynthesizer:
                 to_embed, retrieval, auto_index, force_seal = item
                 if auto_index and to_embed and retrieval is not None:
                     await retrieval.index_items(to_embed)  # type: ignore[attr-defined]
-                await self.trigger_now(force_seal=force_seal)
+                await self.trigger_now(force_seal=force_seal, trigger="签入后触发")
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
@@ -820,16 +851,52 @@ class BackgroundSynthesizer:
             finally:
                 self._post_checkin_queue.task_done()
 
+    def _record_synthesis_entry(
+        self,
+        trigger: str,
+        started_ms: int,
+        *,
+        report: Optional[SynthesisReport],
+        error_name: Optional[str],
+    ) -> None:
+        """把一轮整理记成一条往来记录（整理引擎自身动作，branch_id 留空、无状态码）。"""
+        if self._interaction_log is None:
+            return
+        if report is not None:
+            summary = build_synthesis_summary(trigger, report)
+        else:
+            summary = f"{trigger} · 整理失败" if trigger else "整理失败"
+        self._interaction_log.record(
+            InteractionEntry(
+                occurred_ms=started_ms,
+                kind=KIND_SYNTHESIS,
+                status=STATUS_FAILED if report is None else STATUS_OK,
+                summary=summary,
+                duration_ms=max(0, int(self._clock_ms()) - started_ms),
+                detail=error_name or "",
+            )
+        )
+
     def notify_new_events(self, pending_hint: Optional[int] = None) -> None:
         """当入库积累超过阈值时立即唤醒后台循环。"""
         if pending_hint is not None and pending_hint >= self._config.batch_event_threshold:
             self._wakeup.set()
 
-    async def trigger_now(self, *, force_seal: bool = False) -> SynthesisReport:
-        """立即执行一轮日内整理（串行锁防并发重复调用外部整理模型，供签入或看板触发）。"""
+    async def trigger_now(self, *, force_seal: bool = False, trigger: str = "") -> SynthesisReport:
+        """立即执行一轮日内整理（串行锁防并发重复调用外部整理模型，供签入或看板触发）。
+
+        ``trigger`` 说明这一轮是谁触发的（如“自动触发（新事件满 X 条）”“签入后触发”），
+        每一轮连同触发来源与各项数量记一条往来记录；整理抛异常时记失败并照常往上抛。
+        """
         async with self._run_lock:
-            report = await self._synthesizer.synthesize_pending(force_seal=force_seal)
+            started_ms = int(self._clock_ms())
+            try:
+                report = await self._synthesizer.synthesize_pending(force_seal=force_seal)
+            except Exception as exc:
+                self._record_synthesis_entry(trigger, started_ms, report=None, error_name=type(exc).__name__)
+                raise
             self._last_run_ms = int(self._clock_ms())
+        self._record_synthesis_entry(trigger, started_ms, report=report, error_name=None)
         if (
             report.sealed_slots > 0 or report.created_anchors > 0 or report.updated_anchors > 0
         ) and self._on_brief_updated:
@@ -864,8 +931,18 @@ class BackgroundSynthesizer:
                         self._last_maintenance_ms = now_val
                     continue
                 elapsed = now_val - self._last_run_ms
-                if pending >= self._config.batch_event_threshold or elapsed >= self._config.min_interval_ms:
-                    await self.trigger_now(force_seal=False)
+                if pending >= self._config.batch_event_threshold:
+                    # 新事件攒批到门槛：立即整理，触发来源写明门槛数值
+                    await self.trigger_now(
+                        force_seal=False,
+                        trigger=f"自动触发（新事件满 {self._config.batch_event_threshold} 条）",
+                    )
+                elif elapsed >= self._config.min_interval_ms:
+                    # 距上一轮满最小间隔：兜底整理，触发来源写明间隔分钟数
+                    await self.trigger_now(
+                        force_seal=False,
+                        trigger=f"自动触发（距上一轮满 {max(1, self._config.min_interval_ms // 60000)} 分钟）",
+                    )
             except asyncio.CancelledError:
                 break
             except Exception as exc:

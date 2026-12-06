@@ -18,6 +18,7 @@ from maigo.core import (
     ViewProjector,
 )
 from maigo.core.ingest import EventIngestService
+from maigo.core.interactions import InteractionLog
 from maigo.core.sessions import SessionUseCases
 from maigo.core.digest_rules import SynthesisLLMClient
 from maigo.runtime import ClockMs, get_logger, now_ms
@@ -83,6 +84,8 @@ class MaiGOContext:
     projector: ViewProjector
     media_store: TempMediaStore
     broker: NotificationBroker = field(default_factory=NotificationBroker)
+    # 往来记录器；build_context 会先组装好再传入，直接建上下文时留空则按默认参数补建
+    interactions: Optional[InteractionLog] = None
     events_repo: ExperienceEventRepo = field(init=False)
     chronicle_repo: DailyChronicleRepo = field(init=False)
     arcs_repo: LifeArcRepo = field(init=False)
@@ -98,6 +101,11 @@ class MaiGOContext:
     session_use_cases: SessionUseCases = field(init=False)
 
     def __post_init__(self) -> None:
+        # 往来记录器：注入广播回调后由后台协程节流推送 interaction_logged 给看板；
+        # 未显式传入时（如测试直接构造上下文）按默认参数补建
+        self.interactions = self.interactions or InteractionLog(
+            db=self.db, clock_ms=self.clock_ms, notifier=self.broker.publish
+        )
         self.events_repo = ExperienceEventRepo(clock_ms=self.clock_ms)
         self.chronicle_repo = DailyChronicleRepo(clock_ms=self.clock_ms)
         self.arcs_repo = LifeArcRepo(clock_ms=self.clock_ms)
@@ -182,6 +190,8 @@ def build_context(
         auto_index_embeddings=config.embedding.auto_index,
     )
     broker = NotificationBroker()
+    # 往来记录器先于整理引擎组装：整理引擎每一轮的触发来源与处理数量要经它落库
+    interactions = InteractionLog(db=db, clock_ms=clock_ms, notifier=broker.publish)
 
     def _on_brief_updated() -> None:
         broker.publish("brief_updated", {"ts_ms": int(clock_ms())})
@@ -192,6 +202,7 @@ def build_context(
         config.synthesizer,
         clock_ms=clock_ms,
         on_brief_updated=_on_brief_updated,
+        interaction_log=interactions,
     )
     projector = ViewProjector(
         db,
@@ -215,4 +226,5 @@ def build_context(
         projector=projector,
         media_store=media_store,
         broker=broker,
+        interactions=interactions,
     )

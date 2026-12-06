@@ -46,6 +46,11 @@ export interface UsePendingItemsReturn {
   refresh: () => Promise<void>;
   /** 把一组待兑现约定标记为“已在页面上展示过”，不再计入待处理。 */
   markPromisesSeen: (anchorIds: number[]) => void;
+  /** “把待处理面板指给用户看”的请求序号：顶栏的小黄点被点时加一，
+   *  “今天”页的待处理面板收到后把自己滚进视野并亮一下。 */
+  ping: Ref<number>;
+  /** 发一次“把待处理面板指给用户看”的请求。 */
+  requestPing: () => void;
 }
 
 /** 从 localStorage 读“已看过”的约定 id 集合；本地存储损坏时按空集合处理。 */
@@ -69,6 +74,8 @@ function writeSeenPromiseIds(ids: Set<number>): void {
 
 const singletonGroups = ref<PendingGroup[]>([]);
 const singletonTotal = computed(() => singletonGroups.value.reduce((sum, g) => sum + g.items.length, 0));
+/** “把待处理面板指给用户看”的请求序号；只增不减，谁点的都算。 */
+const singletonPing = ref(0);
 
 let refreshInFlight: Promise<void> | null = null;
 let initialized = false;
@@ -152,6 +159,10 @@ export function usePendingItems(): UsePendingItemsReturn {
     groups: singletonGroups,
     refresh: refreshSingleton,
     markPromisesSeen,
+    ping: singletonPing,
+    requestPing: () => {
+      singletonPing.value += 1;
+    },
   };
 }
 
@@ -161,4 +172,5 @@ export function resetPendingItemsForTest(): void {
   unsubscribeEvents = null;
   initialized = false;
   singletonGroups.value = [];
+  singletonPing.value = 0;
 }

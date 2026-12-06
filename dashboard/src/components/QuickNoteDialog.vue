@@ -1,5 +1,5 @@
 <template>
-  <Transition name="dialog">
+  <DialogTransition>
     <div v-if="visible" class="dialog-mask" @click.self="close">
       <div class="dialog" role="dialog" aria-modal="true" aria-label="快捷录入">
         <h3>快捷录入</h3>
@@ -41,7 +41,7 @@
         </form>
       </div>
     </div>
-  </Transition>
+  </DialogTransition>
 </template>
 
 <script setup lang="ts">
@@ -53,6 +53,7 @@ import { submitQuickNote } from "../api/endpoints";
 import type { QuickNoteRequest } from "../api/types";
 import { useAction } from "../composables/useAction";
 import { useEscapeClose } from "../composables/useEscapeClose";
+import DialogTransition from "./DialogTransition.vue";
 
 const props = defineProps<{
   visible: boolean;

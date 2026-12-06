@@ -251,9 +251,25 @@ function problemResultText(entry: InteractionEntry): string {
     box-shadow var(--dur-1) var(--ease-std);
 }
 
-/* 鼠标落在哪一行，哪一行底色变浅；被拒或失败的行保持红底不动。 */
+/* 鼠标落在哪一行，哪一行底色变浅并在左侧立起一道标记；被拒或失败的行保持红底不动。 */
 .lrow:not(.fail):hover {
   background: var(--paper);
+  box-shadow: inset 3px 0 0 var(--rule-strong);
+}
+
+/* 新落进列表的行先带一层浅底再褪掉，让人看得出哪几行是刚来的。 */
+.rows .list-enter-active {
+  animation: row-flash 1.6s var(--ease-std) both;
+}
+
+@keyframes row-flash {
+  from {
+    background-color: var(--soft);
+  }
+
+  to {
+    background-color: transparent;
+  }
 }
 
 .lrow time {

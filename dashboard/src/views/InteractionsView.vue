@@ -6,7 +6,7 @@
         <p>各个端和 MaiGO 之间的每一次往来，连同你在看板上做的操作：谁、几点、做了什么、结果怎样。出了问题，在这里按时间查。</p>
       </div>
       <div class="page-head-right">
-        <div class="seg">
+        <div class="seg" v-slide-indicator>
           <button type="button" :class="{ on: timeRange === 'fifteen' }" @click="timeRange = 'fifteen'">最近 15 分钟</button>
           <button type="button" :class="{ on: timeRange === 'hour' }" @click="timeRange = 'hour'">最近 1 小时</button>
           <button type="button" :class="{ on: timeRange === 'today' }" @click="timeRange = 'today'">今天</button>
@@ -14,7 +14,7 @@
         <button class="btn" type="button" :class="{ 'btn-ink': problemsOnly }" @click="problemsOnly = !problemsOnly">
           只看被拒和失败
         </button>
-        <div class="seg">
+        <div class="seg" v-slide-indicator>
           <button type="button" :class="{ on: viewMode === 'list' }" @click="viewMode = 'list'">列表</button>
           <button type="button" :class="{ on: viewMode === 'replay' }" @click="viewMode = 'replay'">动画</button>
         </div>
@@ -87,7 +87,10 @@
       </div>
     </template>
 
-    <p v-else class="muted is-loading">正在读取往来的数据…</p>
+    <!-- 读取中先摆一块和列表同形的灰块，数据回来时整块淡入。 -->
+    <Transition v-else name="fade">
+      <div key="loading" class="skeleton sk-list" aria-hidden="true"></div>
+    </Transition>
   </div>
 </template>
 
@@ -398,6 +401,11 @@ onUnmounted(() => {
   border-color: var(--ink);
   color: var(--ink);
   font-weight: 600;
+  animation: chip-pop var(--dur-3) var(--ease-out);
+}
+
+.sk-list {
+  height: 420px;
 }
 
 /* 主体两栏：左边往来列表，右边 300px 的各端概况；窄屏上下排 */

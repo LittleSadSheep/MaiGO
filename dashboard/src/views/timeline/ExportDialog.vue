@@ -1,5 +1,5 @@
 <template>
-  <Transition name="dialog">
+  <DialogTransition>
     <div v-if="visible" class="dialog-mask" @click.self="emit('close')">
       <div class="dialog">
         <h3>记录导出</h3>
@@ -34,7 +34,7 @@
         </div>
       </div>
     </div>
-  </Transition>
+  </DialogTransition>
 </template>
 
 <script setup lang="ts">
@@ -45,6 +45,7 @@ import { exportDiary } from "../../api/endpoints";
 import { useAction } from "../../composables/useAction";
 import { useEscapeClose } from "../../composables/useEscapeClose";
 import { useMessages } from "../../composables/useMessages";
+import DialogTransition from "../../components/DialogTransition.vue";
 
 const props = defineProps<{
   visible: boolean;

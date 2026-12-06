@@ -7,16 +7,27 @@
       </div>
       <div class="page-head-right">
         <div class="days">
+          <!-- 日期文字按点击方向换：点了后一天，旧的往左走、新的从右边来。 -->
           <button class="btn btn-quiet" type="button" @click="shiftDay(-1)">
-            {{ formatDayLabel(shiftDayKey(selectedDay, -1)) }}
+            <Transition :name="daySwap" mode="out-in">
+              <span :key="formatDayLabel(shiftDayKey(selectedDay, -1))" class="day-label">{{
+                formatDayLabel(shiftDayKey(selectedDay, -1))
+              }}</span>
+            </Transition>
           </button>
-          <b>{{ formatDayLabel(selectedDay) }}</b>
+          <Transition :name="daySwap" mode="out-in">
+            <b :key="selectedDay" class="day-now">{{ formatDayLabel(selectedDay) }}</b>
+          </Transition>
           <button class="btn btn-quiet" type="button" :disabled="nextDayDisabled" @click="shiftDay(1)">
-            {{ formatDayLabel(shiftDayKey(selectedDay, 1)) }}
+            <Transition :name="daySwap" mode="out-in">
+              <span :key="formatDayLabel(shiftDayKey(selectedDay, 1))" class="day-label">{{
+                formatDayLabel(shiftDayKey(selectedDay, 1))
+              }}</span>
+            </Transition>
           </button>
           <button v-if="!isViewingToday" class="btn btn-quiet" type="button" @click="goToday">回到今天</button>
         </div>
-        <div class="seg">
+        <div class="seg" v-slide-indicator>
           <button type="button" :class="{ on: viewMode === 'day' }" @click="viewMode = 'day'">全天</button>
           <button
             type="button"
@@ -48,51 +59,66 @@
       <span>没能取到今天的数据：{{ loadError }}</span>
       <button class="btn" type="button" @click="reloadAll">重试</button>
     </div>
-    <p v-else-if="!timeline" class="muted is-loading">正在读取今天的数据…</p>
 
-    <template v-else>
-      <p v-if="hiddenEventCount > 0" class="hint total-note">
-        这一天共 {{ timeline.events_total }} 条记录，图上只画了最新的 {{ timeline.events.length }} 条。
-      </p>
-
-      <div class="body-grid">
-        <div class="main-col">
-          <BranchChart
-            :lanes="lanes"
-            :slots="slotBlocks"
-            :view-start-ms="viewWindow.startMs"
-            :view-end-ms="viewWindow.endMs"
-            :is-full-day="viewMode === 'day'"
-            :now-ms="chartNowMs"
-            :selected-slot-key="selectedSlot"
-            :axis-corner-label="axisCornerLabel"
-            :is-today="isViewingToday"
-            @select-slot="onSelectSlot"
-          />
-          <section ref="digestSection">
-            <!-- 换时段时整块纪要换一次：旧内容淡掉，新内容从下面浮上来（key 跟着选中的时段走）。 -->
-            <Transition name="swap" mode="out-in">
-              <SlotDigest
-                :key="selectedSlot"
-                :slot-key="selectedSlot"
-                :chronicle="selectedChronicle"
-                :events="selectedEventsAsc"
-                :matched-events="matchedEvents"
-                :missing-count="missingCount"
-                :in-progress="selectedInProgress"
-                :is-today="isViewingToday"
-                :acting="synthRunning"
-                @synthesize="doSynthesize"
-              />
-            </Transition>
-          </section>
+    <!-- 读取中先摆和内容同形的灰块，数据回来时整块淡入替换掉。 -->
+    <Transition v-else name="fade">
+      <div v-if="!timeline" key="loading" class="loading" aria-hidden="true">
+        <div class="skeleton sk-status"></div>
+        <div class="body-grid">
+          <div class="main-col">
+            <div class="skeleton sk-chart"></div>
+            <div class="skeleton sk-digest"></div>
+          </div>
+          <div class="aside-col">
+            <div class="skeleton sk-panel"></div>
+            <div class="skeleton sk-panel"></div>
+          </div>
         </div>
-        <aside class="aside-col">
-          <PendingPanel />
-          <ArcsSummary :arcs="timeline.arcs" />
-        </aside>
       </div>
-    </template>
+      <div v-else key="body" class="loaded">
+        <p v-if="hiddenEventCount > 0" class="hint total-note">
+          这一天共 {{ timeline.events_total }} 条记录，图上只画了最新的 {{ timeline.events.length }} 条。
+        </p>
+
+        <div class="body-grid">
+          <div class="main-col">
+            <BranchChart
+              :lanes="lanes"
+              :slots="slotBlocks"
+              :view-start-ms="viewWindow.startMs"
+              :view-end-ms="viewWindow.endMs"
+              :is-full-day="viewMode === 'day'"
+              :now-ms="chartNowMs"
+              :selected-slot-key="selectedSlot"
+              :axis-corner-label="axisCornerLabel"
+              :is-today="isViewingToday"
+              @select-slot="onSelectSlot"
+            />
+            <section ref="digestSection">
+              <!-- 换时段时整块纪要换一次，方向跟着点击走：点了右边的时段，新内容从右边进来。 -->
+              <Transition :name="digestSwap" mode="out-in">
+                <SlotDigest
+                  :key="selectedSlot"
+                  :slot-key="selectedSlot"
+                  :chronicle="selectedChronicle"
+                  :events="selectedEventsAsc"
+                  :matched-events="matchedEvents"
+                  :missing-count="missingCount"
+                  :in-progress="selectedInProgress"
+                  :is-today="isViewingToday"
+                  :acting="synthRunning"
+                  @synthesize="doSynthesize"
+                />
+              </Transition>
+            </section>
+          </div>
+          <aside class="aside-col">
+            <PendingPanel />
+            <ArcsSummary :arcs="timeline.arcs" />
+          </aside>
+        </div>
+      </div>
+    </Transition>
 
     <ExportDialog :visible="exportVisible" :day-key="selectedDay" @close="exportVisible = false" />
   </div>
@@ -140,6 +166,10 @@ const selectedSlot = ref<string>("afternoon");
 /** 用户是否手动点过时段块；没点过时每次取数后自动选默认时段。 */
 const slotTouched = ref<boolean>(false);
 const exportVisible = ref<boolean>(false);
+/** 日期文字的换向：点了后一天就往右换（swap-next），点了前一天往左换。 */
+const daySwap = ref<"swap-next" | "swap-prev">("swap-next");
+/** 纪要的换向：点的时段在当前时段的右边就往右换，在左边就往左换。 */
+const digestSwap = ref<"swap-next" | "swap-prev">("swap-next");
 /** 当前时刻的时间戳，取数时刷新；当前时刻线只在取数或事件到达时挪动。 */
 const nowMs = ref<number>(Date.now());
 
@@ -251,6 +281,7 @@ const nextDayDisabled = computed<boolean>(() => {
 function shiftDay(delta: number): void {
   const next = shiftDayKey(selectedDay.value, delta);
   if (next === selectedDay.value) return;
+  daySwap.value = delta > 0 ? "swap-next" : "swap-prev";
   selectedDay.value = next;
   slotTouched.value = false;
   // “最近 1 小时”只在查看今天时可用，切走时收回全天。
@@ -261,6 +292,7 @@ function shiftDay(delta: number): void {
 function goToday(): void {
   const current = timeline.value?.current_day ?? "";
   if (!current || selectedDay.value === current) return;
+  daySwap.value = "swap-next";
   selectedDay.value = current;
   slotTouched.value = false;
   void loadTimeline();
@@ -396,6 +428,10 @@ function defaultSlotKey(data: TimelineResponse): string {
 const digestSection = ref<HTMLElement | null>(null);
 
 function onSelectSlot(slotKey: string): void {
+  // 点的时段在当前时段的哪一侧，纪要就往哪一侧换：右边来的从右边进，左边来的从左边进。
+  const from = (SLOT_KEYS as readonly string[]).indexOf(selectedSlot.value);
+  const to = (SLOT_KEYS as readonly string[]).indexOf(slotKey);
+  digestSwap.value = to >= from ? "swap-next" : "swap-prev";
   slotTouched.value = true;
   selectedSlot.value = slotKey;
   // 点时段块后把纪要滚进视野（在下一帧等选中内容渲染完再滚）；关掉了动效的人直接跳过去，不做平滑滚动。
@@ -630,6 +666,32 @@ async function doSynthesize(forceSeal: boolean): Promise<void> {
 
 .days b {
   padding: 0 8px;
+}
+
+/* 日期文字要能左右位移，得是块级盒子；行内盒子的 transform 不生效。 */
+.days b,
+.day-label {
+  display: inline-block;
+}
+
+/* 读取中的占位：尺寸照真实内容估，状态条、时间图、纪要与右侧两块面板各一个灰块。 */
+.sk-status {
+  height: 36px;
+  margin-bottom: 12px;
+  border-radius: var(--radius);
+}
+
+.sk-chart {
+  height: 430px;
+}
+
+.sk-digest {
+  height: 190px;
+  margin-top: 18px;
+}
+
+.sk-panel {
+  height: 110px;
 }
 
 .total-note {

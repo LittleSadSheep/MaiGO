@@ -15,10 +15,10 @@
               y="31"
               :text-anchor="tick.anchor"
             >{{ tick.label }}</text>
-            <line v-if="nowPct !== null" class="nowline" :x1="`${nowPct}%`" y1="14" :x2="`${nowPct}%`" y2="40" />
+            <line v-if="nowPct !== null" class="nowline is-live" :x1="`${nowPct}%`" y1="14" :x2="`${nowPct}%`" y2="40" />
             <text
               v-if="nowPct !== null"
-              class="now-tip"
+              class="now-tip is-live"
               :x="`${nowTipPct}%`"
               y="11"
               :text-anchor="nowTipAnchor"
@@ -117,7 +117,10 @@
       <!-- 最下面一行：日内时间线，四个时段块，点击切换下面的纪要 -->
       <div class="lane">
         <div class="name">日内时间线</div>
-        <div class="track mem">
+        <div
+          class="track mem"
+          v-slide-indicator="{ variant: 'ring', selector: '.slotblock.picked' }"
+        >
           <button
             v-for="slot in slots"
             :key="slot.slotKey"
@@ -499,6 +502,20 @@ function emptyText(lane: LaneInfo): string {
     stroke var(--dur-2) var(--ease-std);
 }
 
+/* 新取到的标记从一个小点弹出来；场次块从开场时刻往右伸到结束。
+   缩放以图形自己的包围盒为准，SVG 里没有内联 transform 的元素才这样写。 */
+.mark {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: mark-pop var(--dur-3) var(--ease-out);
+}
+
+.sess {
+  transform-box: fill-box;
+  transform-origin: left center;
+  animation: sess-grow 420ms var(--ease-out);
+}
+
 .mark.self {
   fill: var(--ink);
 }
@@ -674,6 +691,11 @@ function emptyText(lane: LaneInfo): string {
 .slotblock.picked {
   outline: 2px solid var(--ink);
   outline-offset: -2px;
+}
+
+/* 选中框由 v-slide-indicator 画：从上一个时段块滑到这一个；量到位置后块自己的描边让给指示器。 */
+.track.mem.has-ind .slotblock.picked {
+  outline: none;
 }
 
 .mem-now {

@@ -1,6 +1,6 @@
 <template>
-  <!-- 遮罩与面板一起淡入淡出，面板自己带一点上浮（过渡类在 styles.css 的 .dialog-*）。 -->
-  <Transition name="dialog">
+  <!-- 遮罩淡入淡出，面板从触发它的那一点长出来、关掉时回到那一点。 -->
+  <DialogTransition>
     <div v-if="visible" class="dialog-mask" @click.self="cancel">
       <div class="dialog" role="dialog" aria-modal="true" :aria-label="title">
         <h3>{{ title }}</h3>
@@ -11,7 +11,7 @@
         </div>
       </div>
     </div>
-  </Transition>
+  </DialogTransition>
 </template>
 
 <script setup lang="ts">
@@ -21,6 +21,7 @@
  *   @confirm="doDelete" @cancel="b = false" />
  */
 import { onUnmounted, watch } from "vue";
+import DialogTransition from "./DialogTransition.vue";
 
 const props = defineProps<{
   visible: boolean;

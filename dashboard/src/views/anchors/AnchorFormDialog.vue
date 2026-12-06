@@ -1,5 +1,5 @@
 <template>
-  <Transition name="dialog">
+  <DialogTransition>
     <div v-if="visible" class="dialog-mask" @click.self="emit('close')">
       <div class="dialog" role="dialog" aria-modal="true" aria-label="手动添加言行">
         <h3>手动添加一条</h3>
@@ -45,7 +45,7 @@
         </form>
       </div>
     </div>
-  </Transition>
+  </DialogTransition>
 </template>
 
 <script setup lang="ts">
@@ -53,6 +53,7 @@
  * 提交只向上抛载荷，发请求与报错提示由页面统一走 useAction。 */
 import { reactive, watch } from "vue";
 import { useEscapeClose } from "../../composables/useEscapeClose";
+import DialogTransition from "../../components/DialogTransition.vue";
 
 /** 可见范围的内部取值，与后端 Literal 一致。 */
 export type VisibilityValue = "public" | "group" | "private";

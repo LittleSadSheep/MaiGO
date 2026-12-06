@@ -1,5 +1,5 @@
 <template>
-  <Transition name="dialog">
+  <DialogTransition>
     <div v-if="visible" class="dialog-mask" @click.self="emit('close')">
       <div class="dialog" role="dialog" aria-modal="true" :aria-label="isUpdate ? '更新主线进展' : '添加持续主线'">
         <h3>{{ isUpdate ? "更新进展" : "添加主线" }}</h3>
@@ -42,7 +42,7 @@
         </form>
       </div>
     </div>
-  </Transition>
+  </DialogTransition>
 </template>
 
 <script setup lang="ts">
@@ -52,6 +52,7 @@
 import { computed, reactive, watch } from "vue";
 import type { LifeArc } from "../../api/types";
 import { useEscapeClose } from "../../composables/useEscapeClose";
+import DialogTransition from "../../components/DialogTransition.vue";
 
 export interface ArcFormPayload {
   title: string;

@@ -1,7 +1,12 @@
 <template>
   <div class="app-shell">
     <header class="topbar" :class="{ 'is-scrolled': topbarScrolled }">
-      <nav class="topbar-nav" aria-label="页面导航">
+      <!-- 当前页的下划线由 v-slide-indicator 画：从上一个页签滑到这一个，方向跟着点击走。 -->
+      <nav
+        class="topbar-nav"
+        aria-label="页面导航"
+        v-slide-indicator="{ variant: 'underline', selector: '.nav-link.on' }"
+      >
         <span class="brand">MaiGO</span>
         <button
           v-for="page in PAGES"
@@ -16,13 +21,14 @@
         </button>
       </nav>
       <div class="topbar-right">
-        <span v-if="pendingTotal > 0" class="attention" role="status">
+        <!-- 点“待处理”：回到“今天”页，把待处理面板滚进视野并让它亮一下。 -->
+        <button v-if="pendingTotal > 0" class="attention" type="button" @click="goPending">
           <i class="attention-dot"></i>
           <!-- 件数变了就换一次数字：新数字从下面顶上来，旧数字往上走。 -->
           <Transition name="count" mode="out-in">
             <span :key="pendingTotal" class="attention-num">{{ pendingTotal }} 件待处理</span>
           </Transition>
-        </span>
+        </button>
         <button class="btn btn-ink" type="button" @click="quickNoteVisible = true">快捷录入</button>
       </div>
     </header>
@@ -35,8 +41,8 @@
     />
 
     <!-- keep-alive 保持页面组件不被销毁：筛选条件、滚动位置、已加载数据在切页后不丢。
-         外层 Transition 只管换页的那一下：旧页先淡掉，新页从下面浮上来。 -->
-    <Transition name="page" mode="out-in">
+         外层 Transition 只管换页的那一下：旧页往一侧让出去，新页从另一侧进来，方向按导航顺序定。 -->
+    <Transition :name="pageTransition" mode="out-in" @before-enter="scrollToTop">
       <keep-alive>
         <component :is="pageComponent" />
       </keep-alive>
@@ -77,12 +83,30 @@ const validPageIds = new Set(PAGES.map((p) => p.id));
 const { currentPage, goTo } = useHashPage((pageId) => validPageIds.has(pageId));
 const pageComponent = computed(() => PAGE_COMPONENTS[currentPage.value]);
 
-// 换页时回到顶部：新页面从页首开始淡入，不会停在上一页滚到的半腰上。
-watch(currentPage, () => {
-  window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+/** 换页方向：新页面在导航里更靠右就往右滑（page-next），更靠左就往左滑（page-prev）。
+ *  跟顶栏下划线的滑动方向一致，页面和导航的因果关系才对得上。 */
+const pageTransition = ref<"page-next" | "page-prev">("page-next");
+
+watch(currentPage, (next, prev) => {
+  const from = PAGES.findIndex((p) => p.id === prev);
+  const to = PAGES.findIndex((p) => p.id === next);
+  pageTransition.value = to >= from ? "page-next" : "page-prev";
 });
 
-const { total: pendingTotal } = usePendingItems();
+/** 新页进来之前回到页首：旧页已经让出去，新页面从页首开始滑入，不停在上一页滚到的半腰上。
+ *  挂在 before-enter 而不是 after-leave：out-in 模式下 Vue 会用内部的 afterLeave 顶掉对外事件。 */
+function scrollToTop(): void {
+  window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+}
+
+const { total: pendingTotal, requestPing } = usePendingItems();
+
+/** 点顶栏的“待处理”：回到“今天”页，并让那一页的待处理面板滚进视野、亮一下。 */
+function goPending(): void {
+  goTo("timeline");
+  requestPing();
+}
+
 const quickNoteVisible = ref(false);
 /** 快捷录入里“算在哪个端”的选项：固定的“手动”打头，后面是登记过的各端。 */
 const quickNoteBranchOptions = ref<Array<{ id: string; label: string }>>([{ id: "operator", label: "手动" }]);
@@ -167,6 +191,9 @@ onUnmounted(() => {
 }
 
 .topbar-nav {
+  /* 下划线指示器画在页签底下：容器做定位参考并自成一个层叠上下文。 */
+  position: relative;
+  isolation: isolate;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -204,6 +231,11 @@ onUnmounted(() => {
   border-bottom-color: var(--ink);
 }
 
+/* 指示器量到位置以后，当前页签自己的下划线让给指示器。 */
+.topbar-nav.has-ind .nav-link.on {
+  border-bottom-color: transparent;
+}
+
 .topbar-right {
   margin-left: auto;
   display: flex;
@@ -214,6 +246,23 @@ onUnmounted(() => {
 /* 数字要能上下位移，得是块级盒子；行内盒子的 transform 不生效。 */
 .attention-num {
   display: inline-block;
+}
+
+/* “待处理”做成按钮：悬停时底色换成浅黄，提示它可以点。 */
+.attention {
+  border: 0;
+  background: none;
+  font-family: inherit;
+  font-size: var(--font-size-sm);
+  font-weight: 650;
+  padding: 4px 8px;
+  border-radius: var(--radius);
+  cursor: pointer;
+  transition: background-color var(--dur-1) var(--ease-std);
+}
+
+.attention:hover {
+  background: var(--amber-soft);
 }
 
 /* 窄屏：页面导航自己换行以后，右侧的待处理与快捷录入另起一行靠右，不去挤导航 */

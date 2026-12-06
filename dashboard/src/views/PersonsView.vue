@@ -47,7 +47,8 @@
         <!-- 左：可搜索的人物目录 -->
         <div class="panel list-panel">
           <input v-model="search" class="search-input" placeholder="按称呼搜索" />
-          <div v-if="filteredPersons.length" class="person-list">
+          <!-- 选中底色由 v-slide-indicator 画：从上一个人物滑到这一个。 -->
+          <div v-if="filteredPersons.length" class="person-list" v-slide-indicator>
             <button
               v-for="p in filteredPersons"
               :key="p.id"
@@ -75,7 +76,7 @@
     </template>
 
     <!-- 创建档案：点开才出现的表单 -->
-    <Transition name="dialog">
+    <DialogTransition>
       <div v-if="createOpen" class="dialog-mask" @click.self="createOpen = false">
         <div class="dialog" role="dialog" aria-modal="true" aria-label="创建人物档案">
           <h3>创建人物档案</h3>
@@ -94,7 +95,7 @@
           </form>
         </div>
       </div>
-    </Transition>
+    </DialogTransition>
   </div>
 </template>
 
@@ -114,6 +115,7 @@ import type { IdentityCandidate, Person, PersonsResponse } from "../api/types";
 import { useAction } from "../composables/useAction";
 import { useEscapeClose } from "../composables/useEscapeClose";
 import { useServerEvents } from "../composables/useServerEvents";
+import DialogTransition from "../components/DialogTransition.vue";
 import PersonDetail from "./persons/PersonDetail.vue";
 
 const { running, run } = useAction();
@@ -321,6 +323,9 @@ onUnmounted(() => {
   color: var(--ink);
 }
 .person-list {
+  /* 选中底色画在条目底下：容器做定位参考并自成一个层叠上下文。 */
+  position: relative;
+  isolation: isolate;
   display: grid;
   gap: 2px;
 }
@@ -350,6 +355,10 @@ onUnmounted(() => {
 .person-item.on {
   background: var(--ink);
   color: #fff;
+}
+/* 指示器量到位置以后，选中条目自己的底色让给指示器。 */
+.person-list.has-ind .person-item.on {
+  background: none;
 }
 .person-item.on .muted {
   color: rgba(255, 255, 255, 0.75);

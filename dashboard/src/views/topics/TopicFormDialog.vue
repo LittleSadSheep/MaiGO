@@ -1,5 +1,5 @@
 <template>
-  <Transition name="dialog">
+  <DialogTransition>
     <div v-if="visible" class="dialog-mask" @click.self="emit('close')">
       <div class="dialog" role="dialog" aria-modal="true" aria-label="添加待聊话题">
         <h3>添加话题</h3>
@@ -37,7 +37,7 @@
         </form>
       </div>
     </div>
-  </Transition>
+  </DialogTransition>
 </template>
 
 <script setup lang="ts">
@@ -45,6 +45,7 @@
  * 存活期用后端配置的默认值（缺省 3 天），这里不给存活期输入框。 */
 import { reactive, watch } from "vue";
 import { useEscapeClose } from "../../composables/useEscapeClose";
+import DialogTransition from "../../components/DialogTransition.vue";
 
 export interface TopicFormPayload {
   title: string;

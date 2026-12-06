@@ -1,5 +1,6 @@
 <template>
-  <aside class="log-aside">
+  <!-- 选中框由 v-slide-indicator 画：点了哪个端，框就从上一个端滑到它。 -->
+  <aside class="log-aside" v-slide-indicator="{ variant: 'ring', radius: 10 }">
     <h3 class="panel-title">各端概况<span class="hint">（{{ rangeLabel }}）</span></h3>
     <p v-if="cards.length === 0" class="muted">这段时间没有往来。</p>
     <!-- 每个端一张卡片，最后是“MaiGO 自己”；点卡片把列表限定到这个端，再点一次取消 -->
@@ -102,6 +103,7 @@ function kindStatsParts(byKind: Record<string, number>): string[] {
 
 <style scoped>
 .log-aside {
+  position: relative;
   display: grid;
   gap: 14px;
   align-content: start;
@@ -136,6 +138,12 @@ function kindStatsParts(byKind: Record<string, number>): string[] {
 .ep-card.on {
   border-color: var(--ink);
   box-shadow: inset 0 0 0 1px var(--ink);
+}
+
+/* 指示器量到位置以后，选中卡片自己的描边让给指示器。 */
+.log-aside.has-ind .ep-card.on {
+  border-color: var(--rule);
+  box-shadow: none;
 }
 
 .ep-head {

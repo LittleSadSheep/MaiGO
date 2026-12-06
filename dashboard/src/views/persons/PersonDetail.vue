@@ -72,7 +72,7 @@
     <!-- 脱敏预览：看各场合下模型会拿到的人物摘要 -->
     <div class="section">
       <h4>预览脱敏后的样子</h4>
-      <div class="seg">
+      <div class="seg" v-slide-indicator>
         <button
           v-for="v in PREVIEW_LEVELS"
           :key="v.value"
@@ -123,7 +123,7 @@
     />
 
     <!-- 遗忘清除对话框：破坏性最强，要求把平台账号原样敲进去才能确认 -->
-    <Transition name="dialog">
+    <DialogTransition>
       <div v-if="forgetConfirmVisible" class="dialog-mask" @click.self="forgetConfirmVisible = false">
         <div class="dialog" role="dialog" aria-modal="true" aria-label="执行遗忘清除">
           <h3>执行遗忘清除</h3>
@@ -140,7 +140,7 @@
           </div>
         </div>
       </div>
-    </Transition>
+    </DialogTransition>
   </div>
 </template>
 
@@ -165,6 +165,7 @@ import { useAction } from "../../composables/useAction";
 import { useEscapeClose } from "../../composables/useEscapeClose";
 import { useMessages } from "../../composables/useMessages";
 import ConfirmDialog from "../../components/ConfirmDialog.vue";
+import DialogTransition from "../../components/DialogTransition.vue";
 
 const props = defineProps<{ person: Person & { identities: PersonIdentity[] } }>();
 

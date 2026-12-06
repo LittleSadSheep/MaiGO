@@ -323,6 +323,7 @@ onUnmounted(offBriefUpdated);
   border-color: var(--ink);
   color: var(--ink);
   font-weight: 600;
+  animation: chip-pop var(--dur-3) var(--ease-out);
 }
 
 .filter-tag.filter-new {

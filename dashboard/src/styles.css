@@ -5,12 +5,14 @@
    动效与层次也在这里定基座：时长、曲线、阴影、层级各一组变量，
    加上 <Transition> / <TransitionGroup> 用到的过渡类，组件里只管写 name。
 
-   深色模式：所有颜色都走下面的变量，跟随系统的“外观”设置切换，组件里不写死颜色。
+   深色模式：所有颜色都走下面的变量，组件里不写死颜色。
    语义不变——墨色还是正文与选中态，红还是“正在进行”和破坏性操作，黄还是“要你处理”；
-   变的只是纸面变暗、墨色变亮。 */
+   变的只是纸面变暗、墨色变亮。
+   用哪一套由 <html> 上的 data-theme 决定（useTheme.ts 解析后写进去）：
+   没写过就是跟随系统的“外观”设置；data-theme="light" / "dark" 是用户在顶栏手动选的。 */
 
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
 
   /* ---- 纸面与墨色 ---- */
   --paper: #f5f5f3;
@@ -98,57 +100,74 @@
   --z-toast: 60;
 }
 
-/* 深色：纸面变暗、墨色变亮，三种有含义的颜色各自调亮到在暗底上读得清。 */
-@media (prefers-color-scheme: dark) {
-  :root {
-    --paper: #14161a;
-    --white: #1c1f25;
-    --ink: #e6e8ec;
-    --ink2: #9da3b0;
-    --rule: #30353f;
-    --rule-strong: #474d59;
-    --soft: #262a32;
-    --row-hover: #242830;
-    --on-ink: #14161a;
-    --on-ink-muted: rgba(20, 22, 26, 0.7);
-    --ink-hover: #d5d8de;
+/* 深色：纸面变暗、墨色变亮，三种有含义的颜色各自调亮到在暗底上读得清。
+   走 data-theme 而不直接用媒体查询：index.html 的内联脚本在样式生效前就按“用户选的档位或系统外观”
+   把 data-theme 写好了，这里只有一套规则；用户选了“浅色”就不会被系统外观带着变。 */
+:root[data-theme="dark"] {
+  color-scheme: dark;
 
-    --red: #ef5a4f;
-    --red-soft: #3a1e1c;
-    --red-rule: #6a2e29;
+  --paper: #14161a;
+  --white: #1c1f25;
+  --ink: #e6e8ec;
+  --ink2: #9da3b0;
+  --rule: #30353f;
+  --rule-strong: #474d59;
+  --soft: #262a32;
+  --row-hover: #242830;
+  --on-ink: #14161a;
+  --on-ink-muted: rgba(20, 22, 26, 0.7);
+  --ink-hover: #d5d8de;
 
-    --amber: #e0a94a;
-    --amber-soft: #3a2e16;
-    --amber-rule: #6b5322;
-    --amber-dot: #e3a93a;
+  --red: #ef5a4f;
+  --red-soft: #3a1e1c;
+  --red-rule: #6a2e29;
 
-    --seal: #4a5160;
-    --seal-hover: #565e6e;
-    --on-seal: #ffffff;
-    --on-seal-muted: #cfd3da;
+  --amber: #e0a94a;
+  --amber-soft: #3a2e16;
+  --amber-rule: #6b5322;
+  --amber-dot: #e3a93a;
 
-    --band-1: #1c1f25;
-    --band-2: #1f2229;
-    --band-3: #22262d;
-    --band-4: #272b33;
-    --mark-sys: #6c7380;
-    --cut: #4d5360;
-    --sess-stroke: #4a505c;
-    --cur-col: #262a32;
+  --seal: #4a5160;
+  --seal-hover: #565e6e;
+  --on-seal: #ffffff;
+  --on-seal-muted: #cfd3da;
 
-    --focus-ring: rgba(230, 232, 236, 0.16);
-    --mask: rgba(0, 0, 0, 0.6);
-    --topbar-bg: rgba(28, 31, 37, 0.88);
-    --topbar-shadow:
-      0 1px 2px rgba(0, 0, 0, 0.4),
-      0 8px 24px rgba(0, 0, 0, 0.35);
-    --skeleton-shine: rgba(255, 255, 255, 0.08);
+  --band-1: #1c1f25;
+  --band-2: #1f2229;
+  --band-3: #22262d;
+  --band-4: #272b33;
+  --mark-sys: #6c7380;
+  --cut: #4d5360;
+  --sess-stroke: #4a505c;
+  --cur-col: #262a32;
 
-    /* 暗底上的投影要比亮底上重，否则看不出层次。 */
-    --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.35);
-    --shadow-2: 0 6px 18px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.3);
-    --shadow-3: 0 20px 56px rgba(0, 0, 0, 0.6), 0 2px 10px rgba(0, 0, 0, 0.4);
-  }
+  --focus-ring: rgba(230, 232, 236, 0.16);
+  --mask: rgba(0, 0, 0, 0.6);
+  --topbar-bg: rgba(28, 31, 37, 0.88);
+  --topbar-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.4),
+    0 8px 24px rgba(0, 0, 0, 0.35);
+  --skeleton-shine: rgba(255, 255, 255, 0.08);
+
+  /* 暗底上的投影要比亮底上重，否则看不出层次。 */
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-2: 0 6px 18px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.3);
+  --shadow-3: 0 20px 56px rgba(0, 0, 0, 0.6), 0 2px 10px rgba(0, 0, 0, 0.4);
+}
+
+/* 手动切外观的那一下：全页颜色一起过渡，而不是各元素按自己的时长零散地变。
+   平时不加这个类，只有切换的那三百多毫秒挂上（见 useTheme.ts 的 apply）。 */
+.theme-switching,
+.theme-switching *,
+.theme-switching *::before,
+.theme-switching *::after {
+  transition:
+    background-color 320ms var(--ease-std),
+    border-color 320ms var(--ease-std),
+    color 320ms var(--ease-std),
+    fill 320ms var(--ease-std),
+    stroke 320ms var(--ease-std),
+    box-shadow 320ms var(--ease-std) !important;
 }
 
 * {
@@ -1101,5 +1120,13 @@ textarea {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+
+  /* 切外观的整页颜色过渡也不做（写在后面，优先级与上面那条相同但靠后，压得住它的 !important）。 */
+  .theme-switching,
+  .theme-switching *,
+  .theme-switching *::before,
+  .theme-switching *::after {
+    transition-duration: 0.01ms !important;
   }
 }

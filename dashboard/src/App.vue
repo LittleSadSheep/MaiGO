@@ -22,6 +22,19 @@
         </button>
       </nav>
       <div class="topbar-right">
+        <!-- 外观：浅色 / 深色 / 跟随系统。选中块由 v-slide-indicator 画，在三档之间滑。 -->
+        <div class="seg seg-compact" role="group" aria-label="外观" v-slide-indicator>
+          <button
+            v-for="item in THEME_MODES"
+            :key="item.mode"
+            type="button"
+            :class="{ on: themeMode === item.mode }"
+            :aria-pressed="themeMode === item.mode"
+            @click="setThemeMode(item.mode)"
+          >
+            {{ item.label }}
+          </button>
+        </div>
         <!-- 点“待处理”：回到“今天”页，把待处理面板滚进视野并让它亮一下。 -->
         <button v-if="pendingTotal > 0" class="attention" type="button" @click="goPending">
           <i class="attention-dot"></i>
@@ -59,6 +72,7 @@ import { listBranches } from "./api/endpoints";
 import { useHashPage } from "./composables/useHashPage";
 import { useServerEvents } from "./composables/useServerEvents";
 import { usePendingItems } from "./composables/usePendingItems";
+import { THEME_MODES, useTheme } from "./composables/useTheme";
 import MessageBox from "./components/MessageBox.vue";
 import QuickNoteDialog from "./components/QuickNoteDialog.vue";
 import TimelineView from "./views/TimelineView.vue";
@@ -109,6 +123,8 @@ function goPending(): void {
 }
 
 const quickNoteVisible = ref(false);
+/** 外观：用户选的那一档（浅色 / 深色 / 跟随系统），记在浏览器本地。 */
+const { mode: themeMode, setMode: setThemeMode } = useTheme();
 /** 快捷录入里“算在哪个端”的选项：固定的“手动”打头，后面是登记过的各端。 */
 const quickNoteBranchOptions = ref<Array<{ id: string; label: string }>>([{ id: "operator", label: "手动" }]);
 
@@ -240,6 +256,13 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 14px;
+}
+
+/* 顶栏里的外观开关：比页面里的分段开关矮一号，不跟“快捷录入”抢。 */
+.seg-compact button {
+  padding: 2px 8px;
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
 }
 
 /* 数字要能上下位移，得是块级盒子；行内盒子的 transform 不生效。 */

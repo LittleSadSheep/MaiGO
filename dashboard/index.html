@@ -4,6 +4,20 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>MaiGO · 跨端记忆与日常时间线服务</title>
+    <!-- 首屏定外观：赶在样式生效前把解析好的浅色/深色写进 <html>，免得先亮一下再变暗。
+         存储键与 useTheme.ts 里的 STORAGE_KEY 是同一个字符串，改一处要一起改。 -->
+    <script>
+      (function () {
+        var dark = false;
+        try {
+          var mode = localStorage.getItem("maigo_theme");
+          dark = mode === "dark" || (mode !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+        } catch (e) {
+          dark = matchMedia("(prefers-color-scheme: dark)").matches;
+        }
+        document.documentElement.dataset.theme = dark ? "dark" : "light";
+      })();
+    </script>
   </head>
   <body>
     <div id="app"></div>

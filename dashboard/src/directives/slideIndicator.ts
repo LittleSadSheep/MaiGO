@@ -34,7 +34,8 @@ export interface SlideIndicatorValue {
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const READY_CLASS = "has-ind";
-const LIVE_CLASS = "is-live";
+/** 量到第一下之后给 <svg> 加这个类，过渡才开（见 styles.css 的 .slide-ind.is-tracking）。 */
+const TRACKING_CLASS = "is-tracking";
 const HOVER_CLASS = "is-hover";
 
 interface SlideState {
@@ -88,7 +89,7 @@ function place(el: HTMLElement): void {
     state.measured = true;
     el.classList.add(READY_CLASS);
     // 下一帧再开过渡：首帧的位置是直接摆过去的，不该从零滑过来。
-    window.requestAnimationFrame(() => state.svg.classList.add(LIVE_CLASS));
+    window.requestAnimationFrame(() => state.svg.classList.add(TRACKING_CLASS));
   }
 }
 

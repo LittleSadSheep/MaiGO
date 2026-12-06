@@ -15,10 +15,10 @@
               y="31"
               :text-anchor="tick.anchor"
             >{{ tick.label }}</text>
-            <line v-if="nowPct !== null" class="nowline is-live" :x1="`${nowPct}%`" y1="14" :x2="`${nowPct}%`" y2="40" />
+            <line v-if="nowPct !== null" class="nowline" :x1="`${nowPct}%`" y1="14" :x2="`${nowPct}%`" y2="40" />
             <text
               v-if="nowPct !== null"
-              class="now-tip is-live"
+              class="now-tip"
               :x="`${nowTipPct}%`"
               y="11"
               :text-anchor="nowTipAnchor"

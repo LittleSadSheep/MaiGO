@@ -1,5 +1,5 @@
 <template>
-  <div ref="panelEl" class="panel" :class="{ 'is-pinged': pinged }">
+  <div ref="panelEl" class="panel">
     <h3 class="panel-title">待处理 <span v-if="total > 0" class="cnt">{{ total }}</span></h3>
     <p v-if="total === 0" class="muted empty-line">现在没有要你处理的事。</p>
 
@@ -35,7 +35,7 @@
 <script setup lang="ts">
 /** “待处理”面板：三类要运营决定的事，各一张卡片。
  * 数据与顶栏共享 usePendingItems 的同一份模块级单例，这里不做取数。 */
-import { computed, nextTick, onActivated, onDeactivated, onUnmounted, ref, watch } from "vue";
+import { computed, nextTick, onActivated, onDeactivated, ref, watch } from "vue";
 import {
   usePendingItems,
   type PendingCandidates,
@@ -46,29 +46,19 @@ import {
 
 const { total, groups, markPromisesSeen, ping } = usePendingItems();
 
-// ---- 顶栏点了“待处理”：把自己滚进视野并亮一下 ----
+// ---- 顶栏点了“待处理”：把自己滚进视野 ----
 
 const panelEl = ref<HTMLElement | null>(null);
-const pinged = ref(false);
-/** 页面是否在前台：keep-alive 切走时为假，这时来的请求等回到前台再播。 */
+/** 页面是否在前台：keep-alive 切走时为假，这时来的请求等回到前台再滚动。 */
 const active = ref(true);
-/** 已经播过的请求序号。 */
+/** 已经处理过的请求序号。 */
 let playedPing = ping.value;
-let pingTimer: number | null = null;
 
 function playPing(): void {
   playedPing = ping.value;
-  // 先摘掉再挂上，保证连点两次也重播。
-  pinged.value = false;
   void nextTick(() => {
-    pinged.value = true;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     panelEl.value?.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "center" });
-    if (pingTimer !== null) window.clearTimeout(pingTimer);
-    pingTimer = window.setTimeout(() => {
-      pinged.value = false;
-      pingTimer = null;
-    }, 1500);
   });
 }
 
@@ -78,14 +68,11 @@ watch(ping, () => {
 
 onActivated(() => {
   active.value = true;
-  // 切走期间点的“待处理”：回到前台时补播。
+  // 切走期间点的“待处理”：回到前台时补一次滚动。
   if (playedPing !== ping.value) playPing();
 });
 onDeactivated(() => {
   active.value = false;
-});
-onUnmounted(() => {
-  if (pingTimer !== null) window.clearTimeout(pingTimer);
 });
 
 function findGroup<T extends PendingGroup>(kind: PendingGroup["kind"]): T | undefined {
@@ -121,11 +108,6 @@ function goTopics(): void {
 </script>
 
 <style scoped>
-/* 顶栏点了“待处理”时亮一下：一圈黄晕从面板边缘扩开再消失。 */
-.panel.is-pinged {
-  animation: panel-ping 1.5s var(--ease-out);
-}
-
 .cnt {
   color: var(--amber);
   margin-left: 6px;

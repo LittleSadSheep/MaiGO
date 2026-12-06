@@ -9,7 +9,7 @@
 
     <ul v-else class="branch-list">
       <li v-for="branch in orderedBranches" :key="branch.branch_id" class="branch-row">
-        <span :class="[dotClass(branch.status), { 'is-live': branch.status === 'live' }]" :title="branchStatusLabel(branch.status)"></span>
+        <span :class="dotClass(branch.status)" :title="branchStatusLabel(branch.status)"></span>
         <b>{{ branchName(branch.branch_id) }}</b>
         <span class="tag">{{ branchModeLabel(branch.mode) }}</span>
         <span>{{ branchStatusLabel(branch.status) }}</span>

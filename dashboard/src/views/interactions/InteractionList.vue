@@ -8,7 +8,7 @@
         <button v-if="hasNewPending" class="btn btn-xs live-btn" type="button" @click="emit('refresh')">
           有新往来，点这里刷新
         </button>
-        <template v-else><i class="is-live"></i>有新往来会自动出现</template>
+        <template v-else><i></i>有新往来会自动出现</template>
       </span>
     </div>
 
@@ -255,21 +255,6 @@ function problemResultText(entry: InteractionEntry): string {
 .lrow:not(.fail):hover {
   background: var(--row-hover);
   box-shadow: inset 3px 0 0 var(--rule-strong);
-}
-
-/* 新落进列表的行先带一层浅底再褪掉，让人看得出哪几行是刚来的。 */
-.rows .list-enter-active {
-  animation: row-flash 1.6s var(--ease-std) both;
-}
-
-@keyframes row-flash {
-  from {
-    background-color: var(--soft);
-  }
-
-  to {
-    background-color: transparent;
-  }
 }
 
 .lrow time {

@@ -58,14 +58,13 @@
   /* 表格里“当前端”那一列的底色。 */
   --cur-col: #f1f1ed;
 
-  /* ---- 半透明层：聚焦光环、对话框遮罩、吸顶导航、骨架屏扫光 ---- */
+  /* ---- 半透明层：聚焦光环、对话框遮罩、吸顶导航 ---- */
   --focus-ring: rgba(22, 24, 29, 0.1);
   --mask: rgba(22, 24, 29, 0.4);
   --topbar-bg: rgba(255, 255, 255, 0.92);
   --topbar-shadow:
     0 1px 2px rgba(22, 24, 29, 0.06),
     0 8px 24px rgba(22, 24, 29, 0.06);
-  --skeleton-shine: rgba(255, 255, 255, 0.65);
 
   --radius: 6px;
   --radius-lg: 10px;
@@ -148,7 +147,6 @@
   --topbar-shadow:
     0 1px 2px rgba(0, 0, 0, 0.4),
     0 8px 24px rgba(0, 0, 0, 0.35);
-  --skeleton-shine: rgba(255, 255, 255, 0.08);
 
   /* 暗底上的投影要比亮底上重，否则看不出层次。 */
   --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.35);
@@ -467,8 +465,6 @@ body {
   border-radius: 50%;
   background: var(--amber-dot);
   margin-right: 7px;
-  /* “要你处理”的黄点慢慢呼吸，不抢眼但看得出在等人。 */
-  animation: breathe 2.4s var(--ease-std) infinite;
 }
 
 .row {
@@ -637,28 +633,6 @@ textarea {
    4. 有人关掉了动效（prefers-reduced-motion）就全部停掉，见文末。
    ===================================================================== */
 
-@keyframes breathe {
-  0%,
-  100% {
-    opacity: 1;
-  }
-
-  50% {
-    opacity: 0.35;
-  }
-}
-
-@keyframes loading-pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-
-  50% {
-    opacity: 0.5;
-  }
-}
-
 @keyframes fade-up {
   from {
     opacity: 0;
@@ -730,40 +704,6 @@ textarea {
   to {
     transform: scaleX(0);
   }
-}
-
-/* 读取中的占位块：一道扫光从左到右。 */
-@keyframes shimmer {
-  from {
-    transform: translateX(-100%);
-  }
-
-  to {
-    transform: translateX(100%);
-  }
-}
-
-/* 面板被指给用户看：一圈黄晕从面板边缘扩开再消失。 */
-@keyframes panel-ping {
-  from {
-    border-color: var(--amber-dot);
-    box-shadow: 0 0 0 0 rgba(227, 169, 58, 0.55);
-  }
-
-  to {
-    border-color: var(--rule);
-    box-shadow: 0 0 0 14px rgba(227, 169, 58, 0);
-  }
-}
-
-/* 读取中：整块内容轻轻明暗交替。页面上有同形占位（.skeleton）时用那个，没有时用这个。 */
-.is-loading {
-  animation: loading-pulse 1.4s var(--ease-std) infinite;
-}
-
-/* 正在进行：红色的点或线呼吸，和“要你处理”的黄点同一节奏。 */
-.is-live {
-  animation: breathe 2.4s var(--ease-std) infinite;
 }
 
 /* v-show 切回来的块没法用 <Transition>，显示时重播一次入场动画。 */
@@ -1071,9 +1011,9 @@ textarea {
   fill: var(--rule-strong);
 }
 
-/* 首帧直接摆到位（见指令里的 is-live），之后每次换目标项都滑过去。
+/* 首帧直接摆到位（见指令里的 is-tracking），之后每次换目标项都滑过去。
    颜色不做过渡：换外观时整页换一套颜色，跟着过渡会把黑块、白字拖成灰的。 */
-.slide-ind.is-live rect {
+.slide-ind.is-tracking rect {
   transition:
     x var(--dur-3) var(--ease-out),
     y var(--dur-3) var(--ease-out),
@@ -1081,20 +1021,10 @@ textarea {
     height var(--dur-3) var(--ease-out);
 }
 
-/* ---- 读取中的占位：和内容同形的灰块加一道扫光，数据回来时整块淡入 ---- */
+/* ---- 读取中的占位：一块和内容同形的静态灰块，数据回来时整块淡入替换掉（不做扫光，免得一直闪） ---- */
 .skeleton {
-  position: relative;
-  overflow: hidden;
   background: var(--soft);
   border-radius: var(--radius-lg);
-}
-
-.skeleton::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(90deg, transparent, var(--skeleton-shine), transparent);
-  animation: shimmer 1.5s var(--ease-std) infinite;
 }
 
 /* ---- 关掉了动效：只留状态变化本身，不做位移与明暗过渡 ---- */

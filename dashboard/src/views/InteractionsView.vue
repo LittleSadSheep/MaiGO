@@ -74,7 +74,7 @@
           <p class="replay-error">没能取到回放的数据：{{ replayError }}</p>
         </section>
         <section v-else-if="replayLoading" class="panel">
-          <p class="muted is-loading">正在读取回放的数据…</p>
+          <p class="muted">正在读取回放的数据…</p>
         </section>
         <ReplayPanel
           v-else

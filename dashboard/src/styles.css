@@ -100,23 +100,24 @@
   --z-toast: 60;
 }
 
-/* 深色：纸面变暗、墨色变亮，三种有含义的颜色各自调亮到在暗底上读得清。
+/* 深色：纸面 #1b1b1b，往上每一层按同一档灰阶分层，不掺蓝。
    走 data-theme 而不直接用媒体查询：index.html 的内联脚本在样式生效前就按“用户选的档位或系统外观”
-   把 data-theme 写好了，这里只有一套规则；用户选了“浅色”就不会被系统外观带着变。 */
+   把 data-theme 写好了，这里只有一套规则；用户选了“浅色”就不会被系统外观带着变。
+   三种有含义的颜色（墨色、红、黄）语义不变，只是调亮到在暗底上读得清。 */
 :root[data-theme="dark"] {
   color-scheme: dark;
 
-  --paper: #14161a;
-  --white: #1c1f25;
-  --ink: #e6e8ec;
-  --ink2: #9da3b0;
-  --rule: #30353f;
-  --rule-strong: #474d59;
-  --soft: #262a32;
-  --row-hover: #242830;
-  --on-ink: #14161a;
-  --on-ink-muted: rgba(20, 22, 26, 0.7);
-  --ink-hover: #d5d8de;
+  --paper: #1b1b1b;
+  --white: #242424;
+  --ink: #e8e8e8;
+  --ink2: #a3a3a3;
+  --rule: #333333;
+  --rule-strong: #4a4a4a;
+  --soft: #2a2a2a;
+  --row-hover: #262626;
+  --on-ink: #1b1b1b;
+  --on-ink-muted: rgba(27, 27, 27, 0.7);
+  --ink-hover: #d6d6d6;
 
   --red: #ef5a4f;
   --red-soft: #3a1e1c;
@@ -127,23 +128,23 @@
   --amber-rule: #6b5322;
   --amber-dot: #e3a93a;
 
-  --seal: #4a5160;
-  --seal-hover: #565e6e;
+  --seal: #3f3f3f;
+  --seal-hover: #4a4a4a;
   --on-seal: #ffffff;
-  --on-seal-muted: #cfd3da;
+  --on-seal-muted: #cfcfcf;
 
-  --band-1: #1c1f25;
-  --band-2: #1f2229;
-  --band-3: #22262d;
-  --band-4: #272b33;
-  --mark-sys: #6c7380;
-  --cut: #4d5360;
-  --sess-stroke: #4a505c;
-  --cur-col: #262a32;
+  --band-1: #242424;
+  --band-2: #272727;
+  --band-3: #2a2a2a;
+  --band-4: #2e2e2e;
+  --mark-sys: #7a7a7a;
+  --cut: #4a4a4a;
+  --sess-stroke: #4a4a4a;
+  --cur-col: #2a2a2a;
 
-  --focus-ring: rgba(230, 232, 236, 0.16);
-  --mask: rgba(0, 0, 0, 0.6);
-  --topbar-bg: rgba(28, 31, 37, 0.88);
+  --focus-ring: rgba(232, 232, 232, 0.16);
+  --mask: rgba(0, 0, 0, 0.62);
+  --topbar-bg: rgba(27, 27, 27, 0.88);
   --topbar-shadow:
     0 1px 2px rgba(0, 0, 0, 0.4),
     0 8px 24px rgba(0, 0, 0, 0.35);
@@ -153,21 +154,6 @@
   --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.35);
   --shadow-2: 0 6px 18px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.3);
   --shadow-3: 0 20px 56px rgba(0, 0, 0, 0.6), 0 2px 10px rgba(0, 0, 0, 0.4);
-}
-
-/* 手动切外观的那一下：全页颜色一起过渡，而不是各元素按自己的时长零散地变。
-   平时不加这个类，只有切换的那三百多毫秒挂上（见 useTheme.ts 的 apply）。 */
-.theme-switching,
-.theme-switching *,
-.theme-switching *::before,
-.theme-switching *::after {
-  transition:
-    background-color 320ms var(--ease-std),
-    border-color 320ms var(--ease-std),
-    color 320ms var(--ease-std),
-    fill 320ms var(--ease-std),
-    stroke 320ms var(--ease-std),
-    box-shadow 320ms var(--ease-std) !important;
 }
 
 * {
@@ -1085,14 +1071,14 @@ textarea {
   fill: var(--rule-strong);
 }
 
-/* 首帧直接摆到位（见指令里的 is-live），之后每次换目标项都滑过去。 */
+/* 首帧直接摆到位（见指令里的 is-live），之后每次换目标项都滑过去。
+   颜色不做过渡：换外观时整页换一套颜色，跟着过渡会把黑块、白字拖成灰的。 */
 .slide-ind.is-live rect {
   transition:
     x var(--dur-3) var(--ease-out),
     y var(--dur-3) var(--ease-out),
     width var(--dur-3) var(--ease-out),
-    height var(--dur-3) var(--ease-out),
-    fill var(--dur-2) var(--ease-std);
+    height var(--dur-3) var(--ease-out);
 }
 
 /* ---- 读取中的占位：和内容同形的灰块加一道扫光，数据回来时整块淡入 ---- */
@@ -1120,13 +1106,5 @@ textarea {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
-  }
-
-  /* 切外观的整页颜色过渡也不做（写在后面，优先级与上面那条相同但靠后，压得住它的 !important）。 */
-  .theme-switching,
-  .theme-switching *,
-  .theme-switching *::before,
-  .theme-switching *::after {
-    transition-duration: 0.01ms !important;
   }
 }

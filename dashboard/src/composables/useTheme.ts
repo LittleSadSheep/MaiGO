@@ -18,11 +18,7 @@ export const THEME_MODES: Array<{ mode: ThemeMode; label: string }> = [
   { mode: "system", label: "跟随系统" },
 ];
 
-/** 全页颜色过渡的时长（毫秒），与 styles.css 里 .theme-switching 的时长一致，多留一点余量再摘类。 */
-const SWITCH_MS = 380;
-
 const currentMode = ref<ThemeMode>(readStoredMode());
-let switchTimer: number | null = null;
 let listening = false;
 
 function readStoredMode(): ThemeMode {
@@ -40,22 +36,14 @@ function resolve(mode: ThemeMode): ResolvedTheme {
   return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
 
-/** 把解析结果写进 <html>；animate 为真时给全页一次短暂的颜色过渡（见 styles.css 的 .theme-switching）。 */
-function apply(animate: boolean): void {
+/** 把解析结果写进 <html>。
+ *  换外观是整页换一套颜色，逐元素做过渡反而会把选中的黑块、白字一起拖成灰的（看着像闪），
+ *  所以直接换，不做过渡；进来会看到的只是一瞬间的新外观。 */
+function apply(): void {
   const root = document.documentElement;
   const next = resolve(currentMode.value);
   if (root.dataset.theme === next) return;
   root.dataset.theme = next;
-  if (!animate) return;
-  // 先摘再挂（中间强制重排一次），连点两下也能重新过渡；到点摘掉，全页恢复各自的常态过渡。
-  root.classList.remove("theme-switching");
-  void root.offsetWidth;
-  root.classList.add("theme-switching");
-  if (switchTimer !== null) window.clearTimeout(switchTimer);
-  switchTimer = window.setTimeout(() => {
-    root.classList.remove("theme-switching");
-    switchTimer = null;
-  }, SWITCH_MS);
 }
 
 export interface UseThemeReturn {
@@ -67,10 +55,10 @@ export interface UseThemeReturn {
 
 export function useTheme(): UseThemeReturn {
   // 首次调用时核对一次（内联脚本已经写过，通常什么都不用改），并开始听系统外观的变化。
-  apply(false);
+  apply();
   if (!listening) {
     listening = true;
-    window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => apply(true));
+    window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => apply());
   }
 
   function setMode(mode: ThemeMode): void {
@@ -81,7 +69,7 @@ export function useTheme(): UseThemeReturn {
     } catch {
       // 记不下来只影响下次打开时的默认外观，本次切换照常生效。
     }
-    apply(true);
+    apply();
   }
 
   return { mode: currentMode, setMode };

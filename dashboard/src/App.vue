@@ -230,9 +230,18 @@ onUnmounted(() => {
   border-bottom: 2px solid transparent;
   margin-bottom: -1px;
   cursor: pointer;
+  /* 页签之间是 flex 的 gap，不是链接自己的宽度：用一块透明的伪元素把左右各撑出半个 gap，
+     鼠标从“今天”扫到“言行”时中间不会落进空档，下划线才不来回跳。 */
+  position: relative;
   transition:
     color var(--dur-1) var(--ease-std),
     border-color var(--dur-1) var(--ease-std);
+}
+
+.nav-link::before {
+  content: "";
+  position: absolute;
+  inset: 0 -10px;
 }
 
 /* 悬停只换字色；下划线由指示器整条滑过来，不在每一格下面各亮一条。 */
@@ -258,11 +267,13 @@ onUnmounted(() => {
   gap: 14px;
 }
 
-/* 顶栏里的外观开关：比页面里的分段开关矮一号，不跟“快捷录入”抢。 */
+/* 顶栏里的外观开关：比页面里的分段开关矮一号，不跟“快捷录入”抢。
+   它自己不做颜色过渡：换外观时整页一起换色，这块跟着过渡会把黑底白字拖成灰的，看着像闪。 */
 .seg-compact button {
   padding: 2px 8px;
   font-size: var(--font-size-xs);
   white-space: nowrap;
+  transition: none;
 }
 
 /* 数字要能上下位移，得是块级盒子；行内盒子的 transform 不生效。 */

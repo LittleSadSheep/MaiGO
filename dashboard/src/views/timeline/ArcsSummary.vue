@@ -40,6 +40,14 @@ function goTopics(): void {
   padding: 0;
   cursor: pointer;
   font-family: inherit;
+  transition:
+    color var(--dur-1) var(--ease-std),
+    border-color var(--dur-1) var(--ease-std);
+}
+
+.lnk:hover {
+  color: var(--ink);
+  border-bottom-color: var(--ink);
 }
 
 .empty-line {

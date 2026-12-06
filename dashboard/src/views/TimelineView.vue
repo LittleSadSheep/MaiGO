@@ -1,17 +1,5 @@
 <template>
   <div class="page">
-    <!-- 页面自己的状态条（不归顶栏）：日期加星期；查看今天时补封存倒计时和各端在线灯 -->
-    <div v-if="timeline" class="status-bar">
-      <span class="status-title">{{ formatDayLabel(selectedDay) }} {{ formatWeekday(selectedDay) }}</span>
-      <template v-if="isViewingToday">
-        <span>{{ statusCountdownText }}</span>
-        <span class="status-lights">
-          <span v-for="light in statusBranches" :key="light.branchId" class="status-light-item">
-            <i class="light" :class="{ off: !light.online }"></i>{{ light.name }}
-          </span>
-        </span>
-      </template>
-    </div>
     <div class="page-head">
       <div>
         <h1>今天</h1>
@@ -43,11 +31,24 @@
       </div>
     </div>
 
+    <!-- 页面自己的状态条（不归顶栏）：排在标题下面，日期加星期；查看今天时补封存倒计时和各端在线灯 -->
+    <div v-if="timeline" class="status-bar">
+      <span class="status-title">{{ formatDayLabel(selectedDay) }} {{ formatWeekday(selectedDay) }}</span>
+      <template v-if="isViewingToday">
+        <span>{{ statusCountdownText }}</span>
+        <span class="status-lights">
+          <span v-for="light in statusBranches" :key="light.branchId" class="status-light-item">
+            <i class="light" :class="{ off: !light.online }"></i>{{ light.name }}
+          </span>
+        </span>
+      </template>
+    </div>
+
     <div v-if="loadError" class="load-error">
       <span>没能取到今天的数据：{{ loadError }}</span>
       <button class="btn" type="button" @click="reloadAll">重试</button>
     </div>
-    <p v-else-if="!timeline" class="muted">正在读取今天的数据…</p>
+    <p v-else-if="!timeline" class="muted is-loading">正在读取今天的数据…</p>
 
     <template v-else>
       <p v-if="hiddenEventCount > 0" class="hint total-note">
@@ -69,17 +70,21 @@
             @select-slot="onSelectSlot"
           />
           <section ref="digestSection">
-            <SlotDigest
-              :slot-key="selectedSlot"
-              :chronicle="selectedChronicle"
-              :events="selectedEventsAsc"
-              :matched-events="matchedEvents"
-              :missing-count="missingCount"
-              :in-progress="selectedInProgress"
-              :is-today="isViewingToday"
-              :acting="synthRunning"
-              @synthesize="doSynthesize"
-            />
+            <!-- 换时段时整块纪要换一次：旧内容淡掉，新内容从下面浮上来（key 跟着选中的时段走）。 -->
+            <Transition name="swap" mode="out-in">
+              <SlotDigest
+                :key="selectedSlot"
+                :slot-key="selectedSlot"
+                :chronicle="selectedChronicle"
+                :events="selectedEventsAsc"
+                :matched-events="matchedEvents"
+                :missing-count="missingCount"
+                :in-progress="selectedInProgress"
+                :is-today="isViewingToday"
+                :acting="synthRunning"
+                @synthesize="doSynthesize"
+              />
+            </Transition>
           </section>
         </div>
         <aside class="aside-col">
@@ -393,9 +398,10 @@ const digestSection = ref<HTMLElement | null>(null);
 function onSelectSlot(slotKey: string): void {
   slotTouched.value = true;
   selectedSlot.value = slotKey;
-  // 点时段块后把纪要滚进视野（在下一帧等选中内容渲染完再滚）。
+  // 点时段块后把纪要滚进视野（在下一帧等选中内容渲染完再滚）；关掉了动效的人直接跳过去，不做平滑滚动。
   void nextTick(() => {
-    digestSection.value?.scrollIntoView({ behavior: "smooth", block: "start" });
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    digestSection.value?.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
   });
 }
 
@@ -600,6 +606,11 @@ async function doSynthesize(forceSeal: boolean): Promise<void> {
   border-radius: 50%;
   background: var(--ink);
   margin-right: 6px;
+  /* 端上线、离线时灯的颜色跟着变，走中档过渡。 */
+  transition:
+    background-color var(--dur-2) var(--ease-std),
+    box-shadow var(--dur-2) var(--ease-std),
+    opacity var(--dur-2) var(--ease-std);
 }
 
 .light.off {
@@ -619,52 +630,6 @@ async function doSynthesize(forceSeal: boolean): Promise<void> {
 
 .days b {
   padding: 0 8px;
-}
-
-.seg {
-  display: inline-flex;
-  border: 1px solid var(--rule);
-  border-radius: var(--radius);
-  overflow: hidden;
-  background: var(--white);
-}
-
-.seg button {
-  border: 0;
-  background: none;
-  padding: 3px 10px;
-  font-size: 13px;
-  color: var(--ink2);
-  font-family: inherit;
-  cursor: pointer;
-}
-
-.seg button + button {
-  border-left: 1px solid var(--rule);
-}
-
-.seg button.on {
-  background: var(--ink);
-  color: #fff;
-}
-
-.seg button[disabled] {
-  opacity: 0.4;
-  cursor: default;
-}
-
-.load-error {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 16px;
-  margin-bottom: 14px;
-  border: 1px solid #f3c4bf;
-  border-radius: var(--radius);
-  background: var(--red-soft);
-  color: var(--red);
-  font-size: var(--font-size-sm);
 }
 
 .total-note {

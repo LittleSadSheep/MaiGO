@@ -35,7 +35,8 @@
       <span class="note">这一段只在私聊场合读得到。</span>
     </div>
 
-    <ul v-if="events.length > 0" class="rec">
+    <!-- 原始记录：展开时新露出来的条目从上往下落进列表（过渡类在 styles.css 的 .list-*）。 -->
+    <TransitionGroup v-if="events.length > 0" name="list" tag="ul" class="rec">
       <li v-for="ev in visibleEvents" :key="ev.id">
         <time>{{ formatHHMM(ev.occurred_at_ms) }}</time>
         <span class="src"><SourceMark :branch-id="ev.branch_id" /></span>
@@ -46,10 +47,10 @@
           <span v-if="ev.verbatim" class="speech">「{{ ev.verbatim }}」</span>
         </span>
       </li>
-      <li v-if="remainingCount > 0" class="fullrow">
+      <li v-if="remainingCount > 0" key="more" class="fullrow">
         <button class="btn btn-quiet" type="button" @click="expanded = true">其余 {{ remainingCount }} 条，展开查看</button>
       </li>
-    </ul>
+    </TransitionGroup>
     <p v-else class="muted">这个时段还没有记录。</p>
   </section>
 </template>
@@ -221,6 +222,7 @@ const remainingCount = computed<number>(() => {
 }
 
 .rec {
+  position: relative;
   margin: 14px 0 0;
   padding: 0;
   list-style: none;
@@ -232,11 +234,19 @@ const remainingCount = computed<number>(() => {
   display: grid;
   grid-template-columns: 44px 26px 68px minmax(0, 1fr);
   gap: 0 8px;
-  padding: 7px 0;
+  /* 左右各多铺 6px 再用负外边距收回来：悬停底色比文字宽一点，文字位置不动。 */
+  padding: 7px 6px;
+  margin: 0 -6px;
   border-bottom: 1px solid var(--rule);
+  border-radius: var(--radius);
   font-size: 14px;
   line-height: 1.6;
   align-items: baseline;
+  transition: background-color var(--dur-1) var(--ease-std);
+}
+
+.rec li:hover {
+  background: var(--soft);
 }
 
 .rec li.fullrow {

@@ -414,6 +414,12 @@ function emptyText(lane: LaneInfo): string {
   justify-content: center;
   line-height: 1.25;
   white-space: nowrap;
+  transition: background-color var(--dur-1) var(--ease-std);
+}
+
+/* 鼠标落在哪一行，哪一行的端名底色变浅，方便在一堆行里对位。 */
+.lane:hover .name {
+  background: var(--soft);
 }
 
 .name-line {
@@ -483,6 +489,14 @@ function emptyText(lane: LaneInfo): string {
 .nowline {
   stroke: var(--red);
   stroke-width: 2;
+}
+
+/* 数据重取后标记与场次块的填色跟着变（换日、换查看窗口），走中档过渡不闪。 */
+.mark,
+.sess {
+  transition:
+    fill var(--dur-2) var(--ease-std),
+    stroke var(--dur-2) var(--ease-std);
 }
 
 .mark.self {
@@ -559,6 +573,29 @@ function emptyText(lane: LaneInfo): string {
   color: var(--ink);
   cursor: pointer;
   min-width: 0;
+  /* 选中、悬停、状态变化（进行中 → 已封存）都只换颜色，不让块跳一下。 */
+  transition:
+    background-color var(--dur-2) var(--ease-std),
+    color var(--dur-2) var(--ease-std),
+    box-shadow var(--dur-2) var(--ease-std),
+    outline-color var(--dur-1) var(--ease-std),
+    transform var(--dur-1) var(--ease-std);
+}
+
+.slotblock:active {
+  transform: translateY(1px);
+}
+
+.slotblock:hover:not(.sealed):not(.open) {
+  background: var(--soft);
+}
+
+.slotblock.sealed:hover {
+  background: #505763;
+}
+
+.slotblock.open:hover {
+  background: var(--red-soft);
 }
 
 .slotblock:first-child {

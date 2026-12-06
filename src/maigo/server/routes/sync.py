@@ -11,6 +11,7 @@ from fastapi.responses import StreamingResponse
 
 from maigo.core.context import parse_active_actors
 from maigo.core.ingest import KnowledgeEntityDraft, KnowledgeRelationDraft
+from maigo.core.interactions import KIND_ARCHIVE, KIND_EVENTS, KIND_KNOWLEDGE, KIND_PULL, KIND_RECALL, KIND_TOPIC, note_interaction
 from maigo.core.models import NewEpisodeRecord
 from maigo.core.privacy import normalize_visibility, sanitize_for_model
 from maigo.runtime import get_logger
@@ -95,11 +96,31 @@ def _relation_in_to_draft(rel: KnowledgeRelationIn) -> KnowledgeRelationDraft:
 async def ingest_events(payload: EventsPayloadIn, ctx: CtxDep) -> EventsIngestOut:
     """接收单条或批量统一经历事件，幂等落库并触发人物互动登记与后台整理唤醒。"""
     items: List[EventIn] = payload.events if isinstance(payload, EventsBatchIn) else [payload]
+    # 往来要点：一批事件来自多个端时端标识留空，实在认不出就不猜，要点开头写明来自几个端
+    branches = {item.branch_id.strip() for item in items}
+    batch_branch = next(iter(branches)) if len(branches) == 1 else ""
+
+    def _events_summary(accepted: int, deduplicated: int, pending: int) -> str:
+        # “N 条 · 入库 A”，判重与没整理的数量不为 0 才接在后面
+        count_text = f"{len(items)} 条" if len(branches) <= 1 else f"{len(branches)} 个端的 {len(items)} 条"
+        summary = f"{count_text} · 入库 {accepted}"
+        if deduplicated:
+            summary += f" · 判重 {deduplicated}"
+        if pending:
+            summary += f" · 还有 {pending} 条没整理"
+        return summary
+
     if not items:
+        note_interaction(kind=KIND_EVENTS, branch_id="", summary=_events_summary(0, 0, 0))
         return EventsIngestOut(accepted=0, deduplicated=0, inserted_ids=[])
 
     # 编排（遗忘处理、人物互动登记、整理唤醒与 SSE 广播）收口在 core 事件上报用例
     result = await ctx.event_ingest.ingest_events([to_new_event(item) for item in items])
+    note_interaction(
+        kind=KIND_EVENTS,
+        branch_id=batch_branch,
+        summary=_events_summary(result.accepted, result.deduplicated, result.pending_unsynthesized),
+    )
     return EventsIngestOut(
         accepted=result.accepted,
         deduplicated=result.deduplicated,
@@ -133,6 +154,24 @@ async def get_context_view(
         include_directory=False,
         topic_limit=topic_limit,
     )
+    # 往来要点：先说稳定背景。带了上次的版本号且命中是“没变”，带了没命中是“已更新”，没带是“带回”。
+    # 带了在场人物时形态记 actors（看板不折叠这一种），要点再写在场几人、认出几人。
+    # 后面接实时动态的字数和带回的话题、约定条数，排障时才看得出这一次到底带回了多少东西。
+    if not (if_brief_etag or "").strip():
+        stable_phrase, shape = "带回稳定背景", "first"
+    elif proj.stable_unchanged:
+        stable_phrase, shape = "稳定背景没变", "plain"
+    else:
+        stable_phrase, shape = "稳定背景已更新", "updated"
+    parts = [f"在场 {len(actors)} 人，认出 {len(proj.actor_cards)} 人"] if actors else []
+    if actors:
+        shape = "actors"
+    parts.append(stable_phrase)
+    parts.append(f"实时动态 {len(proj.live_context or '')} 字")
+    if include_topics:
+        parts.append(f"话题 {len(proj.fresh_topics)} 条")
+    parts.append(f"约定 {len(proj.open_promises)} 条")
+    note_interaction(kind=KIND_PULL, branch_id=branch_id, shape=shape, scope=target_visibility, summary=" · ".join(parts))
     return ContextViewOut(
         brief_etag=proj.brief_etag,
         stable_unchanged=proj.stable_unchanged,
@@ -220,6 +259,8 @@ async def consume_topic(
     ctx: CtxDep,
 ) -> Dict[str, Any]:
     """显式记录某分支已聊过某条待聊话题，防止后续在其他分支机械复读。"""
+    # 往来要点先补种类与归属端，查不到话题抛 404 时原因由异常处理器记录
+    note_interaction(kind=KIND_TOPIC, branch_id=payload.branch_id, summary=f"话题 #{topic_id}")
     updated = await ctx.db.run(
         lambda c: ctx.topics_repo.mark_consumed(c, topic_id=topic_id, branch_id=payload.branch_id)
     )
@@ -310,6 +351,11 @@ async def ingest_archive(payload: ArchiveIngestIn, ctx: CtxDep) -> ArchiveIngest
     episode_id, inserted_ids, deduplicated, to_embed = await ctx.db.run(_op)
     if ctx.config.embedding.auto_index and to_embed:
         await ctx.retrieval.index_items(to_embed)
+    # 往来要点：“N 条原件 · 入库 A”，判重不为 0 才接在后面
+    archive_summary = f"{len(payload.records)} 条原件 · 入库 {len(inserted_ids)}"
+    if deduplicated:
+        archive_summary += f" · 判重 {deduplicated}"
+    note_interaction(kind=KIND_ARCHIVE, branch_id=payload.branch_id, summary=archive_summary)
     return ArchiveIngestOut(
         episode_id=episode_id,
         accepted=len(inserted_ids),
@@ -327,6 +373,13 @@ async def ingest_knowledge(payload: KnowledgeIngestIn, ctx: CtxDep) -> Knowledge
         entities=[_entity_in_to_draft(ent) for ent in payload.entities],
         relations=[_relation_in_to_draft(rel) for rel in payload.relations],
     )
+    # 往来要点：“实体 E 个 · 关系 R 条”，判重和因遗忘跳过的数量不为 0 才接在后面
+    knowledge_summary = f"实体 {stats.entities_upserted} 个 · 关系 {stats.relations_accepted} 条"
+    if stats.relations_deduplicated:
+        knowledge_summary += f" · 判重 {stats.relations_deduplicated}"
+    if stats.skipped_forgotten:
+        knowledge_summary += f" · 因遗忘跳过 {stats.skipped_forgotten}"
+    note_interaction(kind=KIND_KNOWLEDGE, branch_id=payload.branch_id, summary=knowledge_summary)
     return KnowledgeIngestOut(
         entities_upserted=stats.entities_upserted,
         relations_accepted=stats.relations_accepted,
@@ -358,6 +411,13 @@ async def recall_life_view(
             exclude_branch=clean_branch,
             high_confidence_only=high_confidence_only,
         )
+        # 往来要点只写天数与命中条数，绝不写检索词
+        note_interaction(
+            kind=KIND_RECALL,
+            branch_id=clean_branch or "",
+            scope=vis,
+            summary=f"近 {days} 天 · 命中 {len(res.hits)} 条",
+        )
         return {
             "ok": True,
             "text": res.text,
@@ -382,6 +442,8 @@ async def recall_life_view(
         exclude_branch=clean_branch,
         high_confidence_only=high_confidence_only,
     )
+    # 往来要点只写天数，绝不写检索词
+    note_interaction(kind=KIND_RECALL, branch_id=clean_branch or "", scope=vis, summary=f"近 {days} 天")
     return {"ok": True, "text": text}
 
 

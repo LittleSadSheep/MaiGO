@@ -130,7 +130,13 @@ class EventIngestService:
                 EVENT_EVENTS_INGESTED,
                 {"count": len(inserted_ids), "ts_ms": int(self._clock_ms())},
             )
-        return EventIngestResult(accepted=len(inserted_ids), deduplicated=deduplicated, inserted_ids=inserted_ids)
+        # pending 一并带回，供上报事件的往来要点写“还有 N 条没整理”
+        return EventIngestResult(
+            accepted=len(inserted_ids),
+            deduplicated=deduplicated,
+            inserted_ids=inserted_ids,
+            pending_unsynthesized=pending,
+        )
 
     def write_knowledge(
         self,

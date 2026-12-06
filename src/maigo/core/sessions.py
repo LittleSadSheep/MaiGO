@@ -179,7 +179,7 @@ class SessionUseCases:
             lambda conn: [item.external_id for item in self._persons_repo.list_all_identities(conn)]
         )
 
-        def _op(conn: sqlite3.Connection) -> Tuple[Optional[str], int, List[SessionSignalRow]]:
+        def _op(conn: sqlite3.Connection) -> Tuple[Optional[str], str, int, List[SessionSignalRow]]:
             live_status_dict: Optional[Dict[str, Any]] = None
             if payload.live_activity is not None:
                 # 实时近况先脱敏再覆盖写入，不触碰日内时间线也不破坏稳定背景前缀缓存
@@ -205,7 +205,7 @@ class SessionUseCases:
                 live_status=live_status_dict,
             )
             if sess is None:
-                return None, 0, []
+                return None, "", 0, []
             consumed = 0
             for seed_id in payload.consumed_seed_ids:
                 if self._topics_repo.mark_consumed(conn, topic_id=seed_id, branch_id=sess.branch_id) is not None:
@@ -227,15 +227,19 @@ class SessionUseCases:
                 limit=20,
             )
             out_signals = [self._sanitized_signal_row(s, known_ext_ids) for s in raw_signals]
-            return sess.branch_id, consumed, out_signals
+            # 场次标题取心跳覆盖后的标题，缺省回退分段标题，供往来要点与响应使用
+            session_title = sess.title or sess.segment_title
+            return sess.branch_id, session_title, consumed, out_signals
 
-        branch_id, consumed_count, pending_signals = await self._db.run(_op)
+        branch_id, session_title, consumed_count, pending_signals = await self._db.run(_op)
         if branch_id is None:
             raise SessionNotFoundError(checkout_id)
         return HeartbeatResult(
             checkout_id=checkout_id,
             consumed_count=consumed_count,
             pending_signals=pending_signals,
+            branch_id=branch_id,
+            session_title=session_title,
         )
 
     # ---- 实时信令 ----
@@ -521,7 +525,12 @@ class SessionUseCases:
                 self._sessions_repo.touch_branch(conn, branch_id=session.branch_id, mode="session", status="offline")
 
             await self._db.run(_finish_only)
-            return CheckinResult(checkout_id=payload.checkout_id, branch_id=session.branch_id, ignored_rehearsal=True)
+            return CheckinResult(
+                checkout_id=payload.checkout_id,
+                branch_id=session.branch_id,
+                ignored_rehearsal=True,
+                session_title=session.title or session.segment_title,
+            )
 
         # 先将本场 L1 纪要映射为幂等原始事件，同步拆出 L0 原件书库记录
         # （玩家互动不再写入 L1 experience_events，避免空壳 greet/gift 噪音污染日内时间线）
@@ -809,6 +818,7 @@ class SessionUseCases:
         return CheckinResult(
             checkout_id=payload.checkout_id,
             branch_id=session.branch_id,
+            session_title=session.title or session.segment_title,
             ingested_events=ingested_count,
             ingested_records=records_count,
             ingested_relations=relations_count,

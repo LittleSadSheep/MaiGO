@@ -10,6 +10,16 @@ from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
+from maigo.core.interactions import (
+    KIND_CHECKIN,
+    KIND_CHECKOUT,
+    KIND_HEARTBEAT,
+    KIND_PROMISE,
+    KIND_SIGNAL,
+    SIGNAL_KIND_LABELS,
+    SIGNAL_STATUS_LABELS,
+    note_interaction,
+)
 from maigo.core.models import (
     CheckinArchiveLine,
     CheckinInput,
@@ -34,6 +44,7 @@ from maigo.core.sessions import (
     SessionSignalNotFoundError,
     SessionUseCases,
 )
+from maigo.core.privacy import branch_label
 from maigo.server.auth import CtxDep, require_auth
 from maigo.server.schemas import (
     AnchorProjectionOut,
@@ -124,12 +135,31 @@ def _use_cases(ctx: CtxDep) -> SessionUseCases:
     return ctx.session_use_cases
 
 
+def _clip_text(text: str, limit: int) -> str:
+    """往来要点里要放的文字截到指定长度，免得一条很长的话把一行撑开。"""
+    return text.strip()[:limit]
+
+
+def _clip_session_title(title: str) -> str:
+    """场次标题放进往来要点前截到 40 字：标题是端自己填的，可能很长。"""
+    return _clip_text(title, 40)
+
+
 @router.post("/api/v1/sessions/checkout", response_model=CheckoutResponse)
 async def checkout_session(
     payload: CheckoutRequest,
     ctx: CtxDep,
 ) -> CheckoutResponse:
     """会话签出：一次性返回稳定背景、实时动态、待兑现约定、待聊话题与跨端人物目录。"""
+    # 往来要点：“{场次种类} · {标题}”；没有总标题时用这一场的分段标题
+    kind_label = "彩排" if payload.kind == "rehearsal" else "直播"
+    session_title = _clip_session_title(payload.title) or _clip_session_title(payload.segment_title)
+    note_interaction(
+        kind=KIND_CHECKOUT,
+        branch_id=payload.branch_id,
+        scope=payload.visibility,
+        summary=f"{kind_label} · {session_title}" if session_title else kind_label,
+    )
     result = await _use_cases(ctx).checkout(
         CheckoutInput(
             branch_id=payload.branch_id,
@@ -216,6 +246,18 @@ async def heartbeat_session(
         )
     except SessionNotFoundError:
         raise HTTPException(status_code=404, detail=f"签出场次不存在: {checkout_id}") from None
+    # 往来要点：场次标题，带了信令或消费了话题再接上数量
+    parts = [_clip_session_title(result.session_title)] if result.session_title else []
+    if result.pending_signals:
+        parts.append(f"带回信令 {len(result.pending_signals)} 条")
+    if result.consumed_count:
+        parts.append(f"消费话题 {result.consumed_count} 条")
+    note_interaction(
+        kind=KIND_HEARTBEAT,
+        branch_id=result.branch_id,
+        shape="signal" if result.pending_signals else "plain",
+        summary=" · ".join(parts),
+    )
     return HeartbeatResponse(
         checkout_id=checkout_id,
         consumed_count=result.consumed_count,
@@ -258,6 +300,23 @@ def _signal_input_to_case(payload: SessionSignalIn, explicit_checkout_id: Option
     )
 
 
+def _note_signal_relay(payload: SessionSignalIn, result: SignalRelayResult) -> None:
+    """补信令投递的往来要点：投出去了写种类、编号、从哪个端到哪个端与状态；
+    没有正在运行的场次时写转记成了哪条约定；没投出去时写用例给的原因。"""
+    if result.saved_as_promise:
+        summary = f"没有正在运行的场次，转记为约定 · 约#{result.promise_id}"
+    elif result.signal is not None:
+        kind_label = SIGNAL_KIND_LABELS.get(result.signal.kind, result.signal.kind)
+        status_label = SIGNAL_STATUS_LABELS.get(result.signal.status, result.signal.status)
+        summary = (
+            f"{kind_label} #{result.signal.id} · "
+            f"{branch_label(result.signal.source_branch)} → {branch_label(result.signal.target_branch)} · {status_label}"
+        )
+    else:
+        summary = f"没有投出去：{_clip_text(result.message, 60)}" if result.message else "没有投出去"
+    note_interaction(kind=KIND_SIGNAL, branch_id=payload.source_branch, scope=payload.visibility, summary=summary)
+
+
 @router.post("/api/v1/sessions/active/signals", response_model=RelaySignalResponse)
 async def relay_signal_to_active_session(payload: SessionSignalIn, ctx: CtxDep) -> RelaySignalResponse:
     """向当前活跃的跨端场次实时投递事项（无活跃场次时可自动转记为待兑现约定）。"""
@@ -265,6 +324,7 @@ async def relay_signal_to_active_session(payload: SessionSignalIn, ctx: CtxDep) 
         result = await _use_cases(ctx).relay_signal(_signal_input_to_case(payload, None))
     except InvalidMediaIdError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
+    _note_signal_relay(payload, result)
     return _relay_response(result)
 
 
@@ -281,6 +341,7 @@ async def create_session_signal(
         raise HTTPException(status_code=404, detail=f"签出场次不存在: {checkout_id}") from None
     except InvalidMediaIdError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
+    _note_signal_relay(payload, result)
     return _relay_response(result)
 
 
@@ -306,6 +367,13 @@ async def list_session_signals(
         )
     except SessionNotFoundError:
         raise HTTPException(status_code=404, detail=f"签出场次不存在: {checkout_id}") from None
+    # 往来要点：拉取信令的条数；形态记 list，看板把它折叠成一行。
+    # 端标识从拉回来的信令上认：发往运行中场次的信令属于那一场的端，来自场次的信令以发起的端为准。
+    caller_branch = ""
+    if rows:
+        first = rows[0]
+        caller_branch = first.target_branch if first.direction == "to_live" else first.source_branch
+    note_interaction(kind=KIND_SIGNAL, branch_id=caller_branch, shape="list", summary=f"拉取信令 {len(rows)} 条")
     return SessionSignalsListOut(checkout_id=checkout_id, signals=[_signal_row_to_out(r) for r in rows])
 
 
@@ -332,6 +400,14 @@ async def patch_session_signal(
         raise HTTPException(status_code=404, detail=f"场次实时信令不存在: {signal_id}") from None
     except InvalidMediaIdError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
+    # 往来要点：“信令 #编号 · 新状态”。改状态的是收信令的那一方（运行中的场次或被点名的端）
+    status_label = SIGNAL_STATUS_LABELS.get(updated.status, updated.status)
+    note_interaction(
+        kind=KIND_SIGNAL,
+        branch_id=updated.target_branch or updated.source_branch,
+        scope=updated.visibility,
+        summary=f"信令 #{updated.id} · {status_label}",
+    )
     return _signal_row_to_out(updated)
 
 
@@ -399,6 +475,8 @@ async def checkin_session(
         )
     )
     if result.ignored_rehearsal:
+        # 彩排场只结束会话不入库，往来要点单独写明
+        note_interaction(kind=KIND_CHECKIN, branch_id=result.branch_id, summary="彩排场次，没有入库")
         return CheckinResponse(checkout_id=checkout_id, ignored_rehearsal=True)
     # 签入入库事务提交后将向量建索引与封存整理排入后台队列，避免阻塞下播超时窗口
     ctx.bg_synthesizer.enqueue_post_checkin(
@@ -408,6 +486,15 @@ async def checkin_session(
         force_seal=True,
     )
     ctx.broker.publish(EVENT_PRESENCE_UPDATED, {"branch_id": result.branch_id, "live": False})
+    # 往来要点：“{标题} · 入库 E 条事件 · 约定 P 条 · 原件 R 条”，没有的和为 0 的那段不写
+    parts = [_clip_session_title(result.session_title)] if result.session_title else []
+    if result.ingested_events:
+        parts.append(f"入库 {result.ingested_events} 条事件")
+    if result.updated_promises:
+        parts.append(f"约定 {result.updated_promises} 条")
+    if result.ingested_records:
+        parts.append(f"原件 {result.ingested_records} 条")
+    note_interaction(kind=KIND_CHECKIN, branch_id=result.branch_id, summary=" · ".join(parts))
     return CheckinResponse(
         checkout_id=checkout_id,
         ingested_events=result.ingested_events,
@@ -426,6 +513,9 @@ async def resolve_promise(
     ctx: CtxDep,
 ) -> PromiseResolveResponse:
     """独立结案或作废一条跨端约定，立即生效并广播简报刷新，不依赖下播批签入。"""
+    # 往来要点：“约#编号 · 已兑现/已作废”；查不到或不是约定抛 HTTPException 时原因由异常处理器记录
+    verb_label = "已兑现" if payload.status == "closed" else "已作废"
+    note_interaction(kind=KIND_PROMISE, branch_id=payload.branch_id, summary=f"约#{anchor_id} · {verb_label}")
 
     def _op(conn):
         existing = ctx.anchors_repo.get_by_id(conn, anchor_id)

@@ -6,12 +6,17 @@ import asyncio
 import sqlite3
 import uuid
 from dataclasses import asdict
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from maigo.core.context import parse_active_actors
 from maigo.core.digest_rules import SLOT_LABELS, compute_day_and_slot, compute_day_window_ms
+from maigo.core.interactions import (
+    ANCHOR_STATUS_LABELS,
+    KIND_OPERATOR,
+    note_interaction,
+)
 from maigo.core.privacy import branch_label, known_branch_labels, normalize_visibility
 from maigo.runtime import get_logger
 from maigo.server.auth import CtxDep, require_auth
@@ -38,11 +43,44 @@ router = APIRouter(prefix="/api/v1/dashboard", dependencies=[Depends(require_aut
 
 logger = get_logger("server.routes.dashboard")
 
+# 往来查询：since_ms 缺省时的默认窗口长度（一小时）
+_INTERACTION_WINDOW_MS = 3_600_000
+
+
+def _resolve_interaction_window(
+    ctx: CtxDep,
+    since_ms: Optional[int],
+    until_ms: Optional[int],
+    last_ms: Optional[int] = None,
+) -> tuple[int, int]:
+    """解析往来查询的实际时间窗口。
+
+    until_ms 缺省用服务端当前时间；since_ms 缺省取 until_ms 往前一小时；
+    last_ms 是“最近多长一段时间”的长度，优先级最低：显式给了 since_ms/until_ms 就按它们算。
+    """
+    now = int(ctx.clock_ms())
+    end = int(until_ms) if until_ms is not None else now
+    if since_ms is not None:
+        start = int(since_ms)
+    elif last_ms is not None:
+        start = end - int(last_ms)
+    else:
+        start = end - _INTERACTION_WINDOW_MS
+    return start, end
+
 _QUICK_NOTE_KIND_MAP = {
     "browsed": "browsed",
     "note": "browsed",
     "speech": "speech",
     "game_moment": "milestone",
+}
+
+# 快捷录入种类的中文叫法（供往来要点使用）
+_QUICK_NOTE_KIND_LABELS = {
+    "browsed": "见闻",
+    "note": "笔记",
+    "speech": "发言",
+    "game_moment": "游戏片段",
 }
 
 
@@ -181,6 +219,15 @@ async def export_diary(
 @router.post("/quick-note")
 async def submit_quick_note(payload: QuickNoteIn, ctx: CtxDep) -> Dict[str, Any]:
     """快捷录入一条见闻、灵感或游戏片段，按需立即跑一轮日内整理。"""
+    # 往来要点：“快捷录入：{种类}”；这条记录算在哪个端、要求立即整理时分别接上。
+    # 种类前加冒号，否则“快捷录入笔记”连在一起，分不清是录入了笔记还是录了一个叫“笔记”的东西
+    attributed_branch = payload.branch_id.strip() or "operator"
+    quick_summary = f"快捷录入：{_QUICK_NOTE_KIND_LABELS.get(payload.kind, payload.kind)}"
+    if attributed_branch != "operator":
+        quick_summary += f"，算在{branch_label(attributed_branch)}"
+    if payload.synthesize_now:
+        quick_summary += "，并整理了一轮"
+    note_interaction(kind=KIND_OPERATOR, summary=quick_summary)
     now = int(ctx.clock_ms())
     clean_content = payload.content.strip()
     stored_kind = _QUICK_NOTE_KIND_MAP[payload.kind]
@@ -204,7 +251,7 @@ async def submit_quick_note(payload: QuickNoteIn, ctx: CtxDep) -> Dict[str, Any]
     ingest_res = await ctx.event_ingest.ingest_events([to_new_event(event_in)])
     synthesis_dict: Optional[Dict[str, Any]] = None
     if payload.synthesize_now:
-        report = await ctx.bg_synthesizer.trigger_now(force_seal=False)
+        report = await ctx.bg_synthesizer.trigger_now(force_seal=False, trigger="看板上手动触发")
         synthesis_dict = asdict(report)
     ctx.broker.publish("brief_updated", {"ts_ms": now})
     return {
@@ -286,7 +333,12 @@ async def trigger_synthesize(
     force_seal: bool = Query(default=False),
 ) -> Dict[str, Any]:
     """在看板上手动立即触发一轮日内整理。"""
-    report = await ctx.bg_synthesizer.trigger_now(force_seal=force_seal)
+    # 往来要点：要求封存已过时段时接在动作名后面
+    note_interaction(
+        kind=KIND_OPERATOR,
+        summary="手动整理，并封存已过的时段" if force_seal else "手动整理",
+    )
+    report = await ctx.bg_synthesizer.trigger_now(force_seal=force_seal, trigger="看板上手动触发")
     return {"ok": True, "report": asdict(report)}
 
 
@@ -310,6 +362,8 @@ async def list_anchors(
 @router.post("/anchors")
 async def create_anchor(payload: AnchorCreateIn, ctx: CtxDep) -> Dict[str, Any]:
     """运营手工创建锚点（同步记一条 self 证据事件以保证可追溯）。"""
+    # 往来要点：按锚点种类写“新建观点”或“新建约定”
+    note_interaction(kind=KIND_OPERATOR, summary="新建约定" if payload.anchor_type == "promise" else "新建观点")
 
     def _op(conn: sqlite3.Connection) -> Dict[str, Any]:
         ev_res = ctx.events_repo.ingest_batch(
@@ -363,6 +417,11 @@ async def patch_anchor(
     if updated is None:
         raise HTTPException(status_code=404, detail=f"锚点不存在: {anchor_id}")
     ctx.broker.publish("brief_updated", {"ts_ms": int(ctx.clock_ms())})
+    # 往来要点：按改完后那条的类型写“修改观点/约定”，指定了状态再接状态中文名
+    patch_summary = "修改约定" if updated.anchor_type == "promise" else "修改观点"
+    if payload.status:
+        patch_summary += f"，改为{ANCHOR_STATUS_LABELS.get(payload.status, payload.status)}"
+    note_interaction(kind=KIND_OPERATOR, summary=patch_summary)
     return {"item": asdict(updated)}
 
 
@@ -613,10 +672,15 @@ async def simulate_event(
     force_seal: bool = Query(default=True),
 ) -> Dict[str, Any]:
     """接入调试：投递一条模拟事件，并可立即运行一轮日内整理查看效果。"""
+    # 往来要点：“投递模拟事件，算作{端的中文名}”，要求立即整理时再接上
+    simulate_summary = f"投递模拟事件，算作{branch_label(payload.branch_id)}"
+    if synthesize_now:
+        simulate_summary += "，并整理了一轮"
+    note_interaction(kind=KIND_OPERATOR, summary=simulate_summary)
     ingest_res = await ctx.event_ingest.ingest_events([to_new_event(payload)])
     report_dict: Optional[Dict[str, Any]] = None
     if synthesize_now:
-        report = await ctx.bg_synthesizer.trigger_now(force_seal=force_seal)
+        report = await ctx.bg_synthesizer.trigger_now(force_seal=force_seal, trigger="看板上手动触发")
         report_dict = asdict(report)
     # 保持既有响应结构不变：把用例结果对象映射回原来的 ingest 字段
     return {
@@ -655,4 +719,84 @@ async def preview_view(
         "fresh_topics": [asdict(t) for t in proj.fresh_topics],
         "open_promises": [asdict(p) for p in proj.open_promises],
         "save_brief": proj.save_brief,
+    }
+
+
+# ---- 往来记录查询 ----
+
+
+def _split_csv(raw: Optional[str]) -> Optional[List[str]]:
+    """把逗号分隔的筛选参数拆成列表；全空返回 None 表示不过滤。"""
+    items = [part.strip() for part in (raw or "").split(",") if part.strip()]
+    return items or None
+
+
+@router.get("/interactions")
+async def list_interactions(
+    ctx: CtxDep,
+    since_ms: Optional[int] = Query(default=None, ge=0),
+    until_ms: Optional[int] = Query(default=None, ge=0),
+    branch_id: Optional[str] = Query(default=None),
+    kind: str = Query(default=""),
+    status: str = Query(default=""),
+    limit: int = Query(default=300, ge=1, le=1000),
+    before_id: Optional[int] = Query(default=None, ge=1),
+) -> Dict[str, Any]:
+    """按时间倒序分页查往来记录（新的在前，只取编号小于 before_id 的）。
+
+    总数按同一套筛选条件（含 before_id）计算，和这一页出自同一个事务，供前端判断还有没有更多。
+    """
+    start, end = _resolve_interaction_window(ctx, since_ms, until_ms)
+    items, total = await ctx.interactions.page_entries(
+        since_ms=start,
+        until_ms=end,
+        branch_id=(branch_id or "").strip() or None,
+        kinds=_split_csv(kind),
+        statuses=_split_csv(status),
+        limit=limit,
+        before_id=before_id,
+    )
+    return {
+        "items": [asdict(entry) for entry in items],
+        "total": total,
+        "has_more": total > len(items),
+    }
+
+
+@router.get("/interactions/summary")
+async def interactions_summary(
+    ctx: CtxDep,
+    since_ms: Optional[int] = Query(default=None, ge=0),
+    until_ms: Optional[int] = Query(default=None, ge=0),
+    last_ms: Optional[int] = Query(default=None, ge=1000),
+) -> Dict[str, Any]:
+    """汇总一段时间里的往来概况：总数、按种类与结果、各端计数与 MaiGO 自身整理轮次。"""
+    start, end = _resolve_interaction_window(ctx, since_ms, until_ms, last_ms)
+    summary = await ctx.interactions.summarize(since_ms=start, until_ms=end)
+    now = int(ctx.clock_ms())
+    # 当前作息日的起止与 /dashboard/timeline 的 day_window 同一套口径
+    current_day, _ = compute_day_and_slot(
+        now,
+        day_rollover_hour=ctx.config.day_rollover_hour,
+        timezone_offset_hours=ctx.config.timezone_offset_hours,
+    )
+    window_start_ms, window_end_ms = compute_day_window_ms(
+        current_day,
+        day_rollover_hour=ctx.config.day_rollover_hour,
+        timezone_offset_hours=ctx.config.timezone_offset_hours,
+    )
+    return {
+        "since_ms": start,
+        "until_ms": end,
+        "now_ms": now,
+        "total": summary.total,
+        "by_kind": dict(summary.by_kind),
+        "by_status": dict(summary.by_status),
+        "branches": [asdict(branch) for branch in summary.branches],
+        "maigo": (
+            {"count": summary.maigo_count, "last_occurred_ms": summary.maigo_last_occurred_ms}
+            if summary.maigo_count > 0 and summary.maigo_last_occurred_ms is not None
+            else None
+        ),
+        "today_window": {"start_ms": window_start_ms, "end_ms": window_end_ms},
     }

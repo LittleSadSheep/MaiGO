@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 import sqlite3
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from mcp import types
 from mcp.server.context import ServerRequestContext
@@ -20,6 +20,7 @@ from starlette.responses import Response
 from starlette.types import Receive, Scope, Send
 
 from maigo.container import MaiGOContext
+from maigo.core.interactions import KIND_MCP, STATUS_FAILED, STATUS_OK, STATUS_REJECTED, InteractionEntry, note_interaction
 from maigo.core.privacy import normalize_visibility
 from maigo.runtime import get_logger
 from maigo.server.auth import verify_token_value
@@ -151,6 +152,94 @@ def build_mcp_components(ctx: MaiGOContext) -> tuple[StreamableHTTPSessionManage
 
 
 async def _dispatch_tool(ctx: MaiGOContext, *, name: str, args: Dict[str, Any]) -> tuple[str, bool]:
+    """分发 MCP 工具调用，并把每一次调用记成一条往来记录。
+
+    要点里只写工具名自带的天数和编号，检索词与外部账号不进记录。
+    """
+    started_ms = int(ctx.clock_ms())
+    vis = normalize_visibility(str(args.get("target_visibility") or "public"), default="public")
+    # 要点在分发前先按工具名拼好，执行结束后按结果补状态与原因
+    branch_id = str(args.get("branch_id") or "").strip()
+    if name == "maigo_recall_life":
+        summary = f"回忆检索 · 近 {_int_arg(args, 'days', 30)} 天"
+    elif name == "maigo_lookup_person":
+        summary = "查跨端人物档案"
+        branch_id = ""
+    elif name == "maigo_resolve_promise":
+        status = str(args.get("status") or "").strip()
+        summary = "约定结案"
+        anchor_id = _int_arg(args, "anchor_id", None)
+        if anchor_id is not None:
+            summary += f" · 约#{anchor_id}"
+        if status in ("closed", "void"):
+            summary += " · 已兑现" if status == "closed" else " · 已作废"
+        branch_id = ""
+    else:
+        summary = "没有这个工具"
+        branch_id = ""
+
+    try:
+        text, is_error = await _dispatch_tool_inner(ctx, name=name, args=args)
+    except Exception as exc:
+        # 工具执行抛异常：记一条失败往来后照常往上抛，外层仍会把异常转成错误文字。
+        # 原因只写异常的类名，异常文字里可能带着调用方传进来的值。
+        _record_mcp_entry(
+            ctx, started_ms, kind_summary=summary, branch_id=branch_id, scope=vis,
+            status=STATUS_FAILED, detail=type(exc).__name__,
+        )
+        raise
+    if is_error:
+        # 工具返回了错误文字：记被拒。原因用服务端自己的话；调用了一个不存在的工具时不回写它传来的名字
+        detail = "没有这个工具" if summary == "没有这个工具" else text[:200]
+        _record_mcp_entry(
+            ctx, started_ms, kind_summary=summary, branch_id=branch_id, scope=vis,
+            status=STATUS_REJECTED, detail=detail,
+        )
+    else:
+        _record_mcp_entry(
+            ctx, started_ms, kind_summary=summary, branch_id=branch_id, scope=vis,
+            status=STATUS_OK, detail="",
+        )
+    return text, is_error
+
+
+def _int_arg(args: Dict[str, Any], key: str, default: Optional[int]) -> Optional[int]:
+    """取工具参数里的整数；不是整数就用默认值，记往来这件事不替调用方报错。"""
+    try:
+        return int(args.get(key))
+    except (TypeError, ValueError):
+        return default
+
+
+def _record_mcp_entry(
+    ctx: MaiGOContext,
+    started_ms: int,
+    *,
+    kind_summary: str,
+    branch_id: str,
+    scope: str,
+    status: str,
+    detail: str,
+) -> None:
+    """把一次 MCP 工具调用记成往来记录：没有状态码，调用方带了端标识就记在它名下，没带就留空。"""
+    ctx.interactions.record(
+        InteractionEntry(
+            occurred_ms=started_ms,
+            kind=KIND_MCP,
+            status=status,
+            branch_id=branch_id,
+            scope=scope,
+            summary=kind_summary,
+            status_code=None,
+            duration_ms=int(ctx.clock_ms()) - started_ms,
+            detail=detail,
+        )
+    )
+    # 若正处于带往来记录中间件的 HTTP 请求中，提示入口这条 /mcp 请求已由工具分发记录，避免重复
+    note_interaction(kind=KIND_MCP)
+
+
+async def _dispatch_tool_inner(ctx: MaiGOContext, *, name: str, args: Dict[str, Any]) -> tuple[str, bool]:
     if name == "maigo_recall_life":
         query = str(args.get("query") or "").strip()
         if not query:

@@ -753,3 +753,72 @@ class BoardPostResult:
 
     message: BoardMessageRow
     deduplicated: bool = False
+
+
+@dataclass(frozen=True)
+class ScheduleItemRow:
+    """日程安排主记录：承载运营录入的一次性或定期未来规划。"""
+
+    id: int
+    title: str
+    notes: str
+    category: str
+    certainty: str
+    status: str
+    visibility: str
+    start_date: str
+    time_mode: str
+    slot_key: str
+    start_time: str
+    end_time: str
+    recurrence: str
+    weekdays: List[int]
+    month_day: Optional[int]
+    until_date: Optional[str]
+    pin_preview: bool
+    created_at_ms: int
+    updated_at_ms: int
+
+
+@dataclass(frozen=True)
+class ScheduleExceptionRow:
+    """定期日程在某一原定日期上的单次例外覆写记录。"""
+
+    id: int
+    item_id: int
+    occurrence_date: str
+    action: str
+    override_date: Optional[str]
+    override_title: Optional[str]
+    override_notes: Optional[str]
+    override_time_mode: Optional[str]
+    override_slot_key: Optional[str]
+    override_start_time: Optional[str]
+    override_end_time: Optional[str]
+    override_certainty: Optional[str]
+    created_at_ms: int
+    updated_at_ms: int
+
+
+@dataclass(frozen=True)
+class ScheduleOccurrence:
+    """按日期区间展开后的单日具体日程实例（已合并单次例外覆写）。"""
+
+    item_id: int
+    date_key: str
+    original_date: str
+    title: str
+    notes: str
+    category: str
+    certainty: str
+    status: str
+    visibility: str
+    time_mode: str
+    slot_key: str
+    start_time: str
+    end_time: str
+    recurrence: str
+    is_recurring: bool
+    has_exception: bool
+    pin_preview: bool
+    is_pinned_preview: bool = False

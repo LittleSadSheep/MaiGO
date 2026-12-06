@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-SCHEMA_VERSION: int = 7
+SCHEMA_VERSION: int = 8
 
 EXPECTED_TABLES: tuple[str, ...] = (
     "schema_migrations",
@@ -39,6 +39,8 @@ EXPECTED_TABLES: tuple[str, ...] = (
     "board_messages",
     "board_targets",
     "board_materials",
+    "schedule_items",
+    "schedule_exceptions",
 )
 
 _SCHEMA_SQL = """
@@ -584,6 +586,54 @@ CREATE TABLE IF NOT EXISTS board_materials (
     file_id TEXT NOT NULL DEFAULT '',
     created_at_ms INTEGER NOT NULL
 );
+
+-- 日程安排主表：承载运营录入的单次及定期未来规划（模型只读，作为未来档期的单一事实源）
+CREATE TABLE IF NOT EXISTS schedule_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL,
+    notes TEXT NOT NULL DEFAULT '',
+    category TEXT NOT NULL DEFAULT 'task' CHECK (category IN ('live', 'event', 'task', 'rest')),
+    certainty TEXT NOT NULL DEFAULT 'confirmed' CHECK (certainty IN ('confirmed', 'tentative')),
+    status TEXT NOT NULL DEFAULT 'planned' CHECK (status IN ('planned', 'done', 'cancelled')),
+    visibility TEXT NOT NULL DEFAULT 'public' CHECK (visibility IN ('public', 'group', 'private')),
+    start_date TEXT NOT NULL,
+    time_mode TEXT NOT NULL DEFAULT 'slot' CHECK (time_mode IN ('all_day', 'slot', 'exact')),
+    slot_key TEXT NOT NULL DEFAULT 'evening' CHECK (slot_key IN ('', 'morning', 'afternoon', 'evening', 'late_night')),
+    start_time TEXT NOT NULL DEFAULT '',
+    end_time TEXT NOT NULL DEFAULT '',
+    recurrence TEXT NOT NULL DEFAULT 'none' CHECK (recurrence IN ('none', 'daily', 'weekly', 'monthly')),
+    weekdays_json TEXT NOT NULL DEFAULT '[]',
+    month_day INTEGER,
+    until_date TEXT,
+    pin_preview INTEGER NOT NULL DEFAULT 0,
+    created_at_ms INTEGER NOT NULL,
+    updated_at_ms INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_schedule_items_active
+    ON schedule_items (status, recurrence, start_date);
+
+-- 定期日程单次例外表：对重复规划中的某一天做临时改期、改时间/文案、标记已完成或单次取消，不破坏母规律
+CREATE TABLE IF NOT EXISTS schedule_exceptions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    item_id INTEGER NOT NULL REFERENCES schedule_items(id) ON DELETE CASCADE,
+    occurrence_date TEXT NOT NULL,
+    action TEXT NOT NULL CHECK (action IN ('override', 'cancelled', 'done')),
+    override_date TEXT,
+    override_title TEXT,
+    override_notes TEXT,
+    override_time_mode TEXT CHECK (override_time_mode IS NULL OR override_time_mode IN ('all_day', 'slot', 'exact')),
+    override_slot_key TEXT CHECK (override_slot_key IS NULL OR override_slot_key IN ('', 'morning', 'afternoon', 'evening', 'late_night')),
+    override_start_time TEXT,
+    override_end_time TEXT,
+    override_certainty TEXT CHECK (override_certainty IS NULL OR override_certainty IN ('confirmed', 'tentative')),
+    created_at_ms INTEGER NOT NULL,
+    updated_at_ms INTEGER NOT NULL,
+    UNIQUE (item_id, occurrence_date)
+);
+
+CREATE INDEX IF NOT EXISTS idx_schedule_exceptions_item
+    ON schedule_exceptions (item_id, occurrence_date);
 """
 
 

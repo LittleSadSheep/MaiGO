@@ -312,6 +312,63 @@ def _migrate_v7(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
+def _migrate_v8(conn: sqlite3.Connection) -> None:
+    """升级版本 8：启用日程安排主表 schedule_items 与定期单次例外表 schedule_exceptions。
+
+    建表语句已随 apply_migrations 开头的幂等建表脚本执行，这里兜底确保旧库表与索引齐备。
+    """
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS schedule_items (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL,
+            notes TEXT NOT NULL DEFAULT '',
+            category TEXT NOT NULL DEFAULT 'task' CHECK (category IN ('live', 'event', 'task', 'rest')),
+            certainty TEXT NOT NULL DEFAULT 'confirmed' CHECK (certainty IN ('confirmed', 'tentative')),
+            status TEXT NOT NULL DEFAULT 'planned' CHECK (status IN ('planned', 'done', 'cancelled')),
+            visibility TEXT NOT NULL DEFAULT 'public' CHECK (visibility IN ('public', 'group', 'private')),
+            start_date TEXT NOT NULL,
+            time_mode TEXT NOT NULL DEFAULT 'slot' CHECK (time_mode IN ('all_day', 'slot', 'exact')),
+            slot_key TEXT NOT NULL DEFAULT 'evening' CHECK (slot_key IN ('', 'morning', 'afternoon', 'evening', 'late_night')),
+            start_time TEXT NOT NULL DEFAULT '',
+            end_time TEXT NOT NULL DEFAULT '',
+            recurrence TEXT NOT NULL DEFAULT 'none' CHECK (recurrence IN ('none', 'daily', 'weekly', 'monthly')),
+            weekdays_json TEXT NOT NULL DEFAULT '[]',
+            month_day INTEGER,
+            until_date TEXT,
+            pin_preview INTEGER NOT NULL DEFAULT 0,
+            created_at_ms INTEGER NOT NULL,
+            updated_at_ms INTEGER NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_schedule_items_active
+            ON schedule_items (status, recurrence, start_date);
+
+        CREATE TABLE IF NOT EXISTS schedule_exceptions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            item_id INTEGER NOT NULL REFERENCES schedule_items(id) ON DELETE CASCADE,
+            occurrence_date TEXT NOT NULL,
+            action TEXT NOT NULL CHECK (action IN ('override', 'cancelled', 'done')),
+            override_date TEXT,
+            override_title TEXT,
+            override_notes TEXT,
+            override_time_mode TEXT CHECK (override_time_mode IS NULL OR override_time_mode IN ('all_day', 'slot', 'exact')),
+            override_slot_key TEXT CHECK (override_slot_key IS NULL OR override_slot_key IN ('', 'morning', 'afternoon', 'evening', 'late_night')),
+            override_start_time TEXT,
+            override_end_time TEXT,
+            override_certainty TEXT CHECK (override_certainty IS NULL OR override_certainty IN ('confirmed', 'tentative')),
+            created_at_ms INTEGER NOT NULL,
+            updated_at_ms INTEGER NOT NULL,
+            UNIQUE (item_id, occurrence_date)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_schedule_exceptions_item
+            ON schedule_exceptions (item_id, occurrence_date);
+        """
+    )
+    conn.commit()
+
+
 MIGRATIONS: List[Tuple[int, MigrationFn]] = [
     (1, _migrate_v1),
     (2, _migrate_v2),
@@ -320,6 +377,7 @@ MIGRATIONS: List[Tuple[int, MigrationFn]] = [
     (5, _migrate_v5),
     (6, _migrate_v6),
     (7, _migrate_v7),
+    (8, _migrate_v8),
 ]
 
 

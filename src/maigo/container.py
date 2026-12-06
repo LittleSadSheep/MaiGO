@@ -35,6 +35,7 @@ from maigo.storage.repos import (
     LifeArcRepo,
     PersonaAnchorRepo,
     PersonRepo,
+    ScheduleRepo,
     SessionRepo,
     SessionSignalRepo,
     TopicSeedRepo,
@@ -102,6 +103,7 @@ class MaiGOContext:
     episodes_repo: EpisodeRepo = field(init=False)
     knowledge_repo: KnowledgeGraphRepo = field(init=False)
     board_repo: BoardRepo = field(init=False)
+    schedule_repo: ScheduleRepo = field(init=False)
     event_ingest: EventIngestService = field(init=False)
     session_use_cases: SessionUseCases = field(init=False)
     board: BoardService = field(init=False)
@@ -124,6 +126,7 @@ class MaiGOContext:
         self.episodes_repo = EpisodeRepo(clock_ms=self.clock_ms)
         self.knowledge_repo = KnowledgeGraphRepo(clock_ms=self.clock_ms)
         self.board_repo = BoardRepo(clock_ms=self.clock_ms)
+        self.schedule_repo = ScheduleRepo(clock_ms=self.clock_ms)
         # 事件上报与实体图谱写入用例：注入广播回调，SSE 帧格式仍由 NotificationBroker 统一拼装
         self.event_ingest = EventIngestService(
             db=self.db,

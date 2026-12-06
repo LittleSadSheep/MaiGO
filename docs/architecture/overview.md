@@ -74,22 +74,34 @@ src/maigo/
 │   ├── digest_rules.py      # 时段划分规则、规则抽取器与可选 LLM 客户端
 │   ├── recall.py            # 全文 + 向量双路混合检索
 │   ├── context.py           # 稳定背景与实时动态构建
+│   ├── interactions.py      # 往来记录器：排队、后台批量落库与查询
 │   └── maintenance.py       # 系统诊断、SQLite 热备份与记录导出
 ├── storage/                 # 持久化层（仅处理 SQLite 连接与表读写）
 │   ├── db.py                # 单写锁调度器与 WAL 连接管理
 │   ├── schema.py            # 表结构、FTS5 索引与触发器定义
 │   ├── migrations.py        # Schema 版本升级脚本
-│   └── repos/               # events / timeline / arcs / anchors / topics / persons / sessions / embeddings
+│   └── repos/               # events / timeline / arcs / anchors / topics / persons / sessions / embeddings / interactions
 └── server/                  # HTTP、SSE、MCP 与 Web 看板托管层
     ├── app.py               # FastAPI 装配与生命周期管理
     ├── auth.py              # Bearer 鉴权与请求上下文注入
     ├── schemas.py           # Pydantic 请求与响应契约
+    ├── interactions_middleware.py  # 最外层往来记录中间件：按接口决定记不记、记成哪种
     ├── mcp.py               # Streamable HTTP MCP 服务端
     └── routes/
         ├── sync.py          # /health、事件上报、上下文视图、回忆检索、话题消费、SSE
-        ├── sessions.py      # 会话签出、心跳与签入
+        ├── sessions.py      # 会话签出、心跳、信令与签入
+        ├── media.py         # 临时图片上传与读取
         └── dashboard.py     # Web 看板管理接口
 ```
+
+往来记录（`interaction_log`，术语见 [`CONTEXT.md`](../../CONTEXT.md)）横跨这四层：
+
+1. `server/interactions_middleware.py` 包在每个请求的最外层，按“方法 + 路径”决定这次请求记不记、记成哪种往来，并补上状态码与耗时；看板自己的读请求、通知流与健康检查不记。
+2. 路由在处理过程中调用 `core/interactions.py` 的 `note_interaction(...)` 补上要点——是哪个端、做了什么（入库几条、稳定背景有没有变）；请求被拒时由异常处理补上是哪个字段、什么原因。MCP 工具调用与整理引擎的每一轮不在 HTTP 请求里，各在自己的代码处直接记录。
+3. `InteractionLog` 只把记录排进队列，由后台协程批量写库（一次一个事务），并节流向通知流广播 `interaction_logged`；请求路径上不做数据库写入。
+4. `storage/repos/interactions.py` 负责插入、分页查询与汇总。
+
+记录只追加、不设保留期。各字段只放数量、编号和结果，不放上报原文、提示词、检索词、账号、图片内容与口令，因此不进入任何下发给模型或各端的上下文。各接口分别记什么见[开放协议与接入规范](protocol.md)的看板章节。
 
 ## 3. 数据分层与日内整理
 
@@ -105,6 +117,7 @@ src/maigo/
 | 观点与约定 | `persona_anchors` | 带有 `self` 原话出处的观点（`stance`，支持 `superseded_by_id` 演化替换）与约定（`promise`，超 `stale_promise_days` 自动标 `stale`） | 保持跨端表态一致；任一端兑现后全局销账 |
 | 话题池 | `topic_seeds` | 携带摘要、主观评价和消费分支记录 `consumed_branches` 的待聊话题 | 为直播和群聊提供日常谈资，避免在不同分支机械复读 |
 | 人物档案与存档状态 | `persons`、`save_states` | 显式绑定的跨平台人物记录及按 `save_id` 汇总的游戏世界近况 | 跨端识别联系人并延续跨宿主游戏进度 |
+| 往来记录 | `interaction_log` | 各接入端、运营与 MaiGO 之间每一次往来的时间、端、种类、要点与结果；只追加，不设保留期，不进入任何上下文输出 | 排障时按时间查是哪个端、哪一步出了问题；看板“往来”页的唯一数据来源 |
 
 ### 3.2 后台整理节奏与校验规则
 

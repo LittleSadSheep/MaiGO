@@ -1,6 +1,6 @@
 <template>
   <div class="app-shell">
-    <header class="topbar">
+    <header class="topbar" :class="{ 'is-scrolled': topbarScrolled }">
       <nav class="topbar-nav" aria-label="页面导航">
         <span class="brand">MaiGO</span>
         <button
@@ -17,7 +17,11 @@
       </nav>
       <div class="topbar-right">
         <span v-if="pendingTotal > 0" class="attention" role="status">
-          <i class="attention-dot"></i>{{ pendingTotal }} 件待处理
+          <i class="attention-dot"></i>
+          <!-- 件数变了就换一次数字：新数字从下面顶上来，旧数字往上走。 -->
+          <Transition name="count" mode="out-in">
+            <span :key="pendingTotal" class="attention-num">{{ pendingTotal }} 件待处理</span>
+          </Transition>
         </span>
         <button class="btn btn-ink" type="button" @click="quickNoteVisible = true">快捷录入</button>
       </div>
@@ -30,15 +34,18 @@
       @close="quickNoteVisible = false"
     />
 
-    <!-- keep-alive 保持页面组件不被销毁：筛选条件、滚动位置、已加载数据在切页后不丢。 -->
-    <keep-alive>
-      <component :is="pageComponent" />
-    </keep-alive>
+    <!-- keep-alive 保持页面组件不被销毁：筛选条件、滚动位置、已加载数据在切页后不丢。
+         外层 Transition 只管换页的那一下：旧页先淡掉，新页从下面浮上来。 -->
+    <Transition name="page" mode="out-in">
+      <keep-alive>
+        <component :is="pageComponent" />
+      </keep-alive>
+    </Transition>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, type Component } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch, type Component } from "vue";
 import { PAGES, branchName } from "./constants/labels";
 import { registerBranchLabels } from "./constants/branchLabels";
 import { listBranches } from "./api/endpoints";
@@ -70,10 +77,22 @@ const validPageIds = new Set(PAGES.map((p) => p.id));
 const { currentPage, goTo } = useHashPage((pageId) => validPageIds.has(pageId));
 const pageComponent = computed(() => PAGE_COMPONENTS[currentPage.value]);
 
+// 换页时回到顶部：新页面从页首开始淡入，不会停在上一页滚到的半腰上。
+watch(currentPage, () => {
+  window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+});
+
 const { total: pendingTotal } = usePendingItems();
 const quickNoteVisible = ref(false);
 /** 快捷录入里“算在哪个端”的选项：固定的“手动”打头，后面是登记过的各端。 */
 const quickNoteBranchOptions = ref<Array<{ id: string; label: string }>>([{ id: "operator", label: "手动" }]);
+
+/** 页面向下滚过一点后给顶栏加投影：内容从顶栏下面经过时看得出是两层。 */
+const topbarScrolled = ref(false);
+
+function handleWindowScroll(): void {
+  topbarScrolled.value = window.scrollY > 4;
+}
 
 /** 从分支列表登记各端中文名（known_branches + branches[].label，取并集），
  * 顺带更新快捷录入的端选项。 */
@@ -106,26 +125,45 @@ onMounted(() => {
   void loadBranchLabels();
   // 新接入的端只有在上线后才会出现在分支列表里，收到上线变化就重新登记。
   unsubscribePresence = onServerEvent("presence_updated", () => void loadBranchLabels());
+  // 滚动监听只改一个布尔值，用被动监听不挡滚动本身。
+  window.addEventListener("scroll", handleWindowScroll, { passive: true });
+  handleWindowScroll();
 });
 onUnmounted(() => {
   unsubscribePresence?.();
+  window.removeEventListener("scroll", handleWindowScroll);
 });
 </script>
 
 <style scoped>
-/* 顶栏：品牌 + 一行文字导航 + 右侧待处理与快捷录入。 */
+/* 顶栏：品牌 + 一行文字导航 + 右侧待处理与快捷录入。
+   吸在页面最上面，滚过内容时带一点投影；底色略透并模糊下面的内容，和正文分层。 */
 .app-shell {
   min-height: 100vh;
 }
 
 .topbar {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-sticky);
   display: flex;
   align-items: center;
   gap: 28px;
   min-height: 52px;
   padding: 6px 24px;
-  background: var(--white);
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: saturate(1.4) blur(10px);
   border-bottom: 1px solid var(--rule);
+  transition:
+    box-shadow var(--dur-2) var(--ease-std),
+    border-color var(--dur-2) var(--ease-std);
+}
+
+.topbar.is-scrolled {
+  border-bottom-color: transparent;
+  box-shadow:
+    0 1px 2px rgba(22, 24, 29, 0.06),
+    0 8px 24px rgba(22, 24, 29, 0.06);
 }
 
 .topbar-nav {
@@ -150,6 +188,14 @@ onUnmounted(() => {
   border-bottom: 2px solid transparent;
   margin-bottom: -1px;
   cursor: pointer;
+  transition:
+    color var(--dur-1) var(--ease-std),
+    border-color var(--dur-1) var(--ease-std);
+}
+
+.nav-link:hover {
+  color: var(--ink);
+  border-bottom-color: var(--rule-strong);
 }
 
 .nav-link.on {
@@ -163,6 +209,11 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 14px;
+}
+
+/* 数字要能上下位移，得是块级盒子；行内盒子的 transform 不生效。 */
+.attention-num {
+  display: inline-block;
 }
 
 /* 窄屏：页面导航自己换行以后，右侧的待处理与快捷录入另起一行靠右，不去挤导航 */

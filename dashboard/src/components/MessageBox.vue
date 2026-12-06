@@ -1,10 +1,11 @@
 <template>
-  <div v-if="messages.length > 0" class="message-area" role="status" aria-live="polite">
+  <!-- TransitionGroup 管提示的进出场：新的从右侧滑进来，关掉时滑回去，下面的跟着补位。 -->
+  <TransitionGroup name="toast" tag="div" class="message-area" role="status" aria-live="polite">
     <div v-for="message in messages" :key="message.id" class="message-item" :class="message.kind">
       <span>{{ message.text }}</span>
       <button class="btn btn-quiet" type="button" @click="dismiss(message.id)">关闭</button>
     </div>
-  </div>
+  </TransitionGroup>
 </template>
 
 <script setup lang="ts">

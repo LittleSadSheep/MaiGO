@@ -1,10 +1,13 @@
 <template>
   <span ref="rootEl" class="menu-wrap">
     <button class="btn btn-quiet" type="button" @click.stop="open = !open">更多</button>
-    <span v-if="open" class="menu-pop">
-      <button v-for="act in actions" :key="act.key" class="menu-item" :class="{ danger: act.danger }" type="button"
-        @click.stop="pick(act.key)">{{ act.label }}</button>
-    </span>
+    <!-- 菜单从“更多”按钮一侧长出来（过渡类在 styles.css 的 .pop-*）。 -->
+    <Transition name="pop">
+      <span v-if="open" class="menu-pop">
+        <button v-for="act in actions" :key="act.key" class="menu-item" :class="{ danger: act.danger }" type="button"
+          @click.stop="pick(act.key)">{{ act.label }}</button>
+      </span>
+    </Transition>
   </span>
 </template>
 
@@ -70,14 +73,14 @@ void props;
   position: absolute;
   right: 0;
   top: calc(100% + 2px);
-  z-index: 20;
+  z-index: var(--z-popover);
   display: flex;
   flex-direction: column;
   min-width: 96px;
   background: var(--white);
   border: 1px solid var(--rule);
   border-radius: var(--radius);
-  box-shadow: 0 2px 8px rgba(22, 24, 29, 0.08);
+  box-shadow: var(--shadow-2);
   padding: 4px;
 }
 
@@ -86,11 +89,13 @@ void props;
   background: none;
   text-align: left;
   padding: 5px 10px;
+  border-radius: 4px;
   font-size: var(--font-size-sm);
   color: var(--ink);
   cursor: pointer;
   font-family: inherit;
   white-space: nowrap;
+  transition: background-color var(--dur-1) var(--ease-std);
 }
 
 .menu-item:hover {
@@ -99,5 +104,9 @@ void props;
 
 .menu-item.danger {
   color: var(--red);
+}
+
+.menu-item.danger:hover {
+  background: var(--red-soft);
 }
 </style>

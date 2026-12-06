@@ -1,7 +1,9 @@
 /* MaiGO 看板全局样式。
    颜色只有三种有含义的：黑是墨色（正文、已封存、私聊），红只给“正在进行”和破坏性操作，
    黄只给“要你处理”。其余全是深浅不同的灰。
-   这里只放各页面共用的变量和通用类，页面特有的样式写在各自组件的 <style scoped> 里。 */
+   这里只放各页面共用的变量和通用类，页面特有的样式写在各自组件的 <style scoped> 里。
+   动效与层次也在这里定基座：时长、曲线、阴影、层级各一组变量，
+   加上 <Transition> / <TransitionGroup> 用到的过渡类，组件里只管写 name。 */
 
 :root {
   color-scheme: light;
@@ -10,9 +12,11 @@
   --ink: #16181d;
   --ink2: #5b606d;
   --rule: #d9dbdf;
+  --rule-strong: #c4c7cd;
   --soft: #ecece8;
   --red: #d7342b;
   --red-soft: #fbeae8;
+  --red-rule: #f3c4bf;
   --amber: #8a5600;
   --amber-soft: #f8ebcb;
   --amber-dot: #e3a93a;
@@ -29,6 +33,25 @@
   --space-3: 12px;
   --space-4: 16px;
   --space-5: 24px;
+
+  /* 动效三档时长：悬停按下用最快的一档，展开与提示用中档，面板、对话框与页面切换用最慢的一档。
+     入场统一走 --ease-out（先快后慢，落在终点不弹），状态变化走 --ease-std，退场走 --ease-in。 */
+  --dur-1: 120ms;
+  --dur-2: 200ms;
+  --dur-3: 320ms;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-std: cubic-bezier(0.4, 0, 0.2, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+
+  /* 层次：纸面之上只有三层——贴纸（面板与卡片）、浮起（弹出菜单与消息提示）、压顶（对话框）。
+     层级号只在这里给，组件里不再写裸数字，谁压谁一目了然。 */
+  --shadow-1: 0 1px 2px rgba(22, 24, 29, 0.05);
+  --shadow-2: 0 6px 18px rgba(22, 24, 29, 0.1), 0 1px 3px rgba(22, 24, 29, 0.06);
+  --shadow-3: 0 20px 56px rgba(22, 24, 29, 0.2), 0 2px 10px rgba(22, 24, 29, 0.08);
+  --z-sticky: 10;
+  --z-popover: 20;
+  --z-dialog: 50;
+  --z-toast: 60;
 }
 
 * {
@@ -50,7 +73,8 @@ body {
   outline-offset: 2px;
 }
 
-/* ---- 按钮：主按钮是黑的，红色只表示危险 ---- */
+/* ---- 按钮：主按钮是黑的，红色只表示危险 ----
+   悬停换底色、按下下沉一像素，禁用时两者都不发生；颜色过渡用最快的一档。 */
 .btn {
   font-size: var(--font-size-sm);
   line-height: 1.4;
@@ -62,6 +86,12 @@ body {
   cursor: pointer;
   white-space: nowrap;
   font-family: inherit;
+  transition:
+    background-color var(--dur-1) var(--ease-std),
+    border-color var(--dur-1) var(--ease-std),
+    color var(--dur-1) var(--ease-std),
+    box-shadow var(--dur-1) var(--ease-std),
+    transform var(--dur-1) var(--ease-std);
 }
 
 .btn-ink {
@@ -81,9 +111,98 @@ body {
   color: var(--red);
 }
 
+/* 密集列表里的次要按钮（展开、刷新）用小一号。 */
+.btn-xs {
+  padding: 2px 8px;
+  font-size: var(--font-size-xs);
+}
+
+.btn:hover:not([disabled]) {
+  background: var(--soft);
+  border-color: var(--rule-strong);
+}
+
+.btn:active:not([disabled]) {
+  transform: translateY(1px);
+}
+
+.btn-ink:hover:not([disabled]) {
+  background: #2b2f38;
+  border-color: #2b2f38;
+}
+
+.btn-quiet:hover:not([disabled]) {
+  background: var(--soft);
+  border-color: transparent;
+  color: var(--ink);
+}
+
+.btn-danger:hover:not([disabled]) {
+  background: var(--red-soft);
+  border-color: var(--red-rule);
+  color: var(--red);
+}
+
 .btn[disabled] {
   opacity: 0.4;
   cursor: default;
+}
+
+/* ---- 分段开关：几个互斥选项挤在一格里，选中的那格反白 ---- */
+.seg {
+  display: inline-flex;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--white);
+}
+
+.seg button {
+  border: 0;
+  border-left: 1px solid var(--rule);
+  background: none;
+  padding: 3px 10px;
+  font-size: 13px;
+  color: var(--ink2);
+  font-family: inherit;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-1) var(--ease-std),
+    color var(--dur-1) var(--ease-std);
+}
+
+.seg button:first-child {
+  border-left: 0;
+}
+
+.seg button:hover:not([disabled]):not(.on) {
+  background: var(--soft);
+  color: var(--ink);
+}
+
+.seg button.on {
+  background: var(--ink);
+  color: #fff;
+}
+
+.seg button[disabled] {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* ---- 读取失败的一行：浅红底加重试入口，出现在页面正文最上面 ---- */
+.load-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px;
+  margin: 0 0 14px;
+  border: 1px solid var(--red-rule);
+  border-radius: var(--radius);
+  background: var(--red-soft);
+  color: var(--red);
+  font-size: var(--font-size-sm);
 }
 
 /* ---- 标签：红=正在进行，黄=要你处理，黑=私聊或封存 ---- */
@@ -102,7 +221,7 @@ body {
 
 .tag-red {
   background: var(--red-soft);
-  border-color: #f3c4bf;
+  border-color: var(--red-rule);
   color: var(--red);
   font-weight: 600;
 }
@@ -152,6 +271,8 @@ body {
   border: 1px solid var(--rule);
   border-radius: var(--radius-lg);
   padding: 12px 16px;
+  /* 贴纸层：一道极淡的投影，把白面板从纸面底色里托起来。 */
+  box-shadow: var(--shadow-1);
 }
 
 .panel-title {
@@ -230,6 +351,8 @@ body {
   border-radius: 50%;
   background: var(--amber-dot);
   margin-right: 7px;
+  /* “要你处理”的黄点慢慢呼吸，不抢眼但看得出在等人。 */
+  animation: breathe 2.4s var(--ease-std) infinite;
 }
 
 .row {
@@ -245,7 +368,7 @@ body {
   gap: 10px;
 }
 
-/* ---- 表单控件：照纸面风格着色 ---- */
+/* ---- 表单控件：照纸面风格着色；聚焦时墨色描边加一圈淡墨色光环，不用红色 ---- */
 input,
 select,
 textarea {
@@ -257,6 +380,23 @@ textarea {
   font-size: var(--font-size-sm);
   font-family: inherit;
   line-height: 1.6;
+  transition:
+    border-color var(--dur-1) var(--ease-std),
+    box-shadow var(--dur-1) var(--ease-std);
+}
+
+input:hover,
+select:hover,
+textarea:hover {
+  border-color: var(--rule-strong);
+}
+
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: none;
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px rgba(22, 24, 29, 0.1);
 }
 
 textarea {
@@ -264,15 +404,16 @@ textarea {
   resize: vertical;
 }
 
-/* ---- 对话框遮罩 ---- */
+/* ---- 对话框遮罩：压顶层，遮罩淡入淡出，面板自身上浮下沉（见文末 .dialog-* 过渡类） ---- */
 .dialog-mask {
   position: fixed;
   inset: 0;
   background: rgba(22, 24, 29, 0.4);
+  backdrop-filter: blur(2px);
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 50;
+  z-index: var(--z-dialog);
 }
 
 .dialog {
@@ -284,6 +425,7 @@ textarea {
   width: min(560px, calc(100vw - 48px));
   max-height: calc(100vh - 96px);
   overflow-y: auto;
+  box-shadow: var(--shadow-3);
 }
 
 .dialog h3 {
@@ -296,11 +438,21 @@ textarea {
   position: fixed;
   top: 64px;
   right: 24px;
-  z-index: 60;
+  z-index: var(--z-toast);
   display: flex;
   flex-direction: column;
   gap: 8px;
   max-width: min(420px, calc(100vw - 48px));
+}
+
+/* 窄屏：顶栏会折成两行并吸在顶上，提示改到右下角，不去盖住导航和“快捷录入”。 */
+@media (max-width: 720px) {
+  .message-area {
+    top: auto;
+    bottom: 16px;
+    right: 16px;
+    max-width: calc(100vw - 32px);
+  }
 }
 
 .message-item {
@@ -313,11 +465,11 @@ textarea {
   line-height: 1.6;
   border: 1px solid var(--rule);
   background: var(--white);
-  box-shadow: 0 2px 8px rgba(22, 24, 29, 0.08);
+  box-shadow: var(--shadow-2);
 }
 
 .message-item.error {
-  border-color: #f3c4bf;
+  border-color: var(--red-rule);
   background: var(--red-soft);
   color: var(--red);
 }
@@ -341,4 +493,253 @@ textarea {
 
 .clickable-label {
   cursor: pointer;
+}
+
+/* =====================================================================
+   动效基座
+   时长与曲线都在 :root 里取，组件里不再写具体毫秒数。
+   规则只有四条：
+   1. 悬停、按下、选中这类状态变化一律 --dur-1，不拖泥带水；
+   2. 出场比入场快：离开的东西不该让人等；
+   3. 位移只给几像素，方向跟着内容来的方向走（列表从上往下长，提示从右往左进）；
+   4. 有人关掉了动效（prefers-reduced-motion）就全部停掉，见文末。
+   ===================================================================== */
+
+@keyframes breathe {
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@keyframes loading-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.5;
+  }
+}
+
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* 读取中：整块内容轻轻明暗交替，不换骨架屏（数据回来时直接淡入）。 */
+.is-loading {
+  animation: loading-pulse 1.4s var(--ease-std) infinite;
+}
+
+/* 正在进行：红色的点或线呼吸，和“要你处理”的黄点同一节奏。 */
+.is-live {
+  animation: breathe 2.4s var(--ease-std) infinite;
+}
+
+/* v-show 切回来的块没法用 <Transition>，显示时重播一次入场动画。 */
+.enter-fade-up {
+  animation: fade-up var(--dur-3) var(--ease-out) both;
+}
+
+/* ---- 内容替换：同一位置换了一批内容 ---- */
+.swap-enter-active {
+  transition:
+    opacity var(--dur-2) var(--ease-std),
+    transform var(--dur-3) var(--ease-out);
+}
+
+.swap-leave-active {
+  transition: opacity var(--dur-1) var(--ease-in);
+}
+
+.swap-enter-from {
+  opacity: 0;
+  transform: translateY(6px);
+}
+
+.swap-leave-to {
+  opacity: 0;
+}
+
+/* ---- 淡入淡出：只换不透明度，用于小块的显隐 ---- */
+.fade-enter-active,
+.fade-leave-active {
+  transition: opacity var(--dur-2) var(--ease-std);
+}
+
+.fade-enter-from,
+.fade-leave-to {
+  opacity: 0;
+}
+
+/* ---- 页面切换：旧页先淡掉，新页从下面几像素浮上来 ---- */
+.page-enter-active {
+  transition:
+    opacity var(--dur-3) var(--ease-std),
+    transform var(--dur-3) var(--ease-out);
+}
+
+.page-leave-active {
+  transition: opacity var(--dur-2) var(--ease-in);
+}
+
+.page-enter-from {
+  opacity: 0;
+  transform: translateY(8px);
+}
+
+.page-leave-to {
+  opacity: 0;
+}
+
+/* ---- 对话框：遮罩淡入淡出，面板从下面浮起并略微放大到位 ---- */
+.dialog-enter-active,
+.dialog-leave-active {
+  transition: opacity var(--dur-2) var(--ease-std);
+}
+
+.dialog-enter-active .dialog,
+.dialog-leave-active .dialog {
+  transition:
+    opacity var(--dur-2) var(--ease-std),
+    transform var(--dur-3) var(--ease-out);
+}
+
+.dialog-enter-from,
+.dialog-leave-to {
+  opacity: 0;
+}
+
+.dialog-enter-from .dialog {
+  opacity: 0;
+  transform: translateY(12px) scale(0.98);
+}
+
+.dialog-leave-to .dialog {
+  opacity: 0;
+  transform: translateY(6px) scale(0.99);
+}
+
+/* ---- 弹出菜单：从触发它的按钮一侧长出来 ---- */
+.pop-enter-active,
+.pop-leave-active {
+  transition:
+    opacity var(--dur-1) var(--ease-std),
+    transform var(--dur-2) var(--ease-out);
+  transform-origin: top right;
+}
+
+.pop-enter-from,
+.pop-leave-to {
+  opacity: 0;
+  transform: translateY(-4px) scale(0.96);
+}
+
+/* ---- 消息提示：从右侧滑进来，关掉时滑回去，下面的提示跟着补位 ---- */
+.toast-enter-active,
+.toast-leave-active,
+.toast-move {
+  transition:
+    opacity var(--dur-2) var(--ease-std),
+    transform var(--dur-3) var(--ease-out);
+}
+
+.toast-enter-from,
+.toast-leave-to {
+  opacity: 0;
+  transform: translateX(16px);
+}
+
+/* ---- 列表增删：新增的条目从上往下落进列表，其余条目平滑补位 ---- */
+.list-enter-active,
+.list-leave-active,
+.list-move {
+  transition:
+    opacity var(--dur-2) var(--ease-std),
+    transform var(--dur-3) var(--ease-out);
+}
+
+.list-enter-from {
+  opacity: 0;
+  transform: translateY(-8px);
+}
+
+.list-leave-to {
+  opacity: 0;
+  transform: translateY(6px);
+}
+
+/* 离开的条目脱离文档流并撑满原宽度，剩下的条目才能立刻往它空出的位置挪
+   （容器需要 position: relative）；撑满宽度是为了淡出时文字不重新折行。 */
+.list-leave-active {
+  position: absolute;
+  left: 0;
+  right: 0;
+}
+
+/* ---- 折叠展开：高度从 0 撑到内容高度，用 grid 的 0fr → 1fr 实现 ---- */
+.collapse-wrap {
+  display: grid;
+  grid-template-rows: 1fr;
+}
+
+.collapse-wrap > * {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.collapse-enter-active,
+.collapse-leave-active {
+  transition:
+    grid-template-rows var(--dur-2) var(--ease-std),
+    opacity var(--dur-2) var(--ease-std);
+}
+
+.collapse-enter-from,
+.collapse-leave-to {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+
+/* ---- 数字跳变：待处理件数变了，旧数字下去新数字上来 ---- */
+.count-enter-active,
+.count-leave-active {
+  transition:
+    opacity var(--dur-1) var(--ease-std),
+    transform var(--dur-2) var(--ease-out);
+}
+
+.count-enter-from {
+  opacity: 0;
+  transform: translateY(6px);
+}
+
+.count-leave-to {
+  opacity: 0;
+  transform: translateY(-6px);
+}
+
+/* ---- 关掉了动效：只留状态变化本身，不做位移与明暗过渡 ---- */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

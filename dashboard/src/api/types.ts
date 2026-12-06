@@ -537,3 +537,88 @@ export interface SessionSignalsResponse {
 export interface OkResponse {
   ok: boolean;
 }
+
+// ---- 往来记录 ----
+
+/** 一条往来记录：哪个端、几点、做了什么、结果怎样。
+ * summary 与 detail 只写数量、编号和结果，后端不往里写上报的原文、检索词或账号。 */
+export interface InteractionEntry {
+  id: number;
+  /** 往来开始的时间（毫秒时间戳）。 */
+  occurred_ms: number;
+  /** 往来的哪一端。空串表示不是某个端发起的：整理引擎自己的动作，或认不出调用方。 */
+  branch_id: string;
+  /** 往来种类，中文叫法见 interactionKindLabel。 */
+  kind: string;
+  /** 同一种类下的形态，列表按它决定哪些往来可以折成一行；没有形态时为空串。 */
+  shape: string;
+  /** 这次往来针对的场合：public / group / private；没有场合的往来为空串。 */
+  scope: string;
+  /** 一句要点。 */
+  summary: string;
+  status: "ok" | "rejected" | "failed";
+  /** HTTP 状态码；MaiGO 自己的动作没有，为 null。 */
+  status_code: number | null;
+  duration_ms: number;
+  /** 被拒或失败的原因；成功时为空串。 */
+  detail: string;
+}
+
+/** 往来记录的时间范围。两个都给就是一段固定的时间；只给 since_ms 是“从某个时刻到现在”；
+ * 都不给就是最近一小时。终点缺省用服务端的当前时间。 */
+export interface InteractionsTimeRange {
+  since_ms?: number;
+  until_ms?: number;
+}
+
+/** 概览接口的时间范围，比一般的范围多一种给法：只给 last_ms 是“最近多长一段时间”，
+ * 起点和终点都按服务端的当前时间算。页面每次刷新都用它，刚产生的往来才不会落在窗口外。 */
+export interface InteractionsSummaryRange extends InteractionsTimeRange {
+  last_ms?: number;
+}
+
+/** GET /dashboard/interactions 的查询参数。kind 与 status 都可以逗号分隔传多个值。 */
+export interface InteractionsQuery extends InteractionsTimeRange {
+  branch_id?: string;
+  kind?: string;
+  status?: string;
+  limit?: number;
+  /** 只取编号比它小的往来，用来加载更早的一段。 */
+  before_id?: number;
+}
+
+/** GET /dashboard/interactions 响应，items 新的在前。 */
+export interface InteractionsResponse {
+  items: InteractionEntry[];
+  /** 符合筛选条件的往来总数（折叠前）。 */
+  total: number;
+  has_more: boolean;
+}
+
+/** 一段时间内某个端的往来计数。 */
+export interface InteractionBranchSummary {
+  branch_id: string;
+  total: number;
+  /** 被拒与失败的次数之和。 */
+  problems: number;
+  last_occurred_ms: number | null;
+  by_kind: Record<string, number>;
+}
+
+/** GET /dashboard/interactions/summary 响应。 */
+export interface InteractionsSummaryResponse {
+  /** 实际生效的时间范围（原样带回，方便页面用同一窗口取列表）。 */
+  since_ms: number;
+  until_ms: number;
+  /** 服务端当前时间。页面用服务端的时间算“最近 N 分钟”，免得和本机时钟有偏差。 */
+  now_ms: number;
+  /** 这段时间里的往来总数。 */
+  total: number;
+  by_kind: Record<string, number>;
+  by_status: Record<string, number>;
+  branches: InteractionBranchSummary[];
+  /** 整理引擎在这段时间里自己动作的次数与最近一次的时间；一次都没有则为 null。 */
+  maigo: { count: number; last_occurred_ms: number | null } | null;
+  /** 当前作息日的起止时间，页面上的“今天”用它。 */
+  today_window: { start_ms: number; end_ms: number };
+}

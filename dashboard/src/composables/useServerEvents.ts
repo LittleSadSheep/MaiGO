@@ -13,7 +13,8 @@ export type ServerEventType =
   | "events_ingested"
   | "session_signal"
   | "signal_updated"
-  | "presence_updated";
+  | "presence_updated"
+  | "interaction_logged";
 
 export type ServerEventHandler = (data: unknown) => void;
 

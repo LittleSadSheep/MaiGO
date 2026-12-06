@@ -20,6 +20,11 @@ import type {
   IdentityBindRequest,
   IdentityItemResponse,
   IdentityUnbindRequest,
+  InteractionsQuery,
+  InteractionsSummaryRange,
+  InteractionsTimeRange,
+  InteractionsResponse,
+  InteractionsSummaryResponse,
   LifeArcCreateRequest,
   LifeArcPatchRequest,
   OkResponse,
@@ -269,4 +274,28 @@ export function previewView(
 
 export function listSessionSignals(checkoutId: string): Promise<SessionSignalsResponse> {
   return apiRequest<SessionSignalsResponse>(`/api/v1/sessions/${encodeURIComponent(checkoutId)}/signals`);
+}
+
+// ---- 往来记录 ----
+
+export function listInteractions(query: InteractionsQuery = {}): Promise<InteractionsResponse> {
+  const q = new URLSearchParams();
+  if (query.since_ms !== undefined) q.set("since_ms", String(query.since_ms));
+  if (query.until_ms !== undefined) q.set("until_ms", String(query.until_ms));
+  if (query.branch_id) q.set("branch_id", query.branch_id);
+  if (query.kind) q.set("kind", query.kind);
+  if (query.status) q.set("status", query.status);
+  if (query.limit !== undefined) q.set("limit", String(query.limit));
+  if (query.before_id !== undefined) q.set("before_id", String(query.before_id));
+  const qs = q.toString();
+  return apiRequest<InteractionsResponse>(`${BASE}/interactions${qs ? `?${qs}` : ""}`);
+}
+
+export function getInteractionsSummary(range: InteractionsSummaryRange = {}): Promise<InteractionsSummaryResponse> {
+  const q = new URLSearchParams();
+  if (range.since_ms !== undefined) q.set("since_ms", String(range.since_ms));
+  if (range.until_ms !== undefined) q.set("until_ms", String(range.until_ms));
+  if (range.last_ms !== undefined) q.set("last_ms", String(range.last_ms));
+  const qs = q.toString();
+  return apiRequest<InteractionsSummaryResponse>(`${BASE}/interactions/summary${qs ? `?${qs}` : ""}`);
 }

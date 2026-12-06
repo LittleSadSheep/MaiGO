@@ -261,3 +261,64 @@ export function branchMark(branchId: string): string {
   if (known) return known;
   return branchName(branchId).charAt(0) || branchId.charAt(0);
 }
+
+// ---- 往来记录（interaction_log 的 kind 与 status） ----
+
+const INTERACTION_KIND_LABELS: Record<string, string> = {
+  pull: "拉取上下文",
+  heartbeat: "心跳",
+  events: "上报事件",
+  archive: "归档原件",
+  knowledge: "写入实体关系",
+  topic: "标记话题聊过",
+  checkout: "签出",
+  checkin: "签入",
+  signal: "收发信令",
+  promise: "约定结案",
+  recall: "回忆检索",
+  mcp: "MCP 工具调用",
+  media: "临时图片",
+  synthesis: "整理一轮",
+  operator: "运营操作",
+  other: "其他请求",
+};
+
+export function interactionKindLabel(kind: string): string {
+  return INTERACTION_KIND_LABELS[kind] ?? kind;
+}
+
+const INTERACTION_STATUS_LABELS: Record<string, string> = {
+  ok: "成功",
+  rejected: "被拒",
+  failed: "失败",
+};
+
+export function interactionStatusLabel(status: string): string {
+  return INTERACTION_STATUS_LABELS[status] ?? status;
+}
+
+/** 往来记录里“谁”的叫法。`operator` 是在看板上操作的人，往来页问的是“谁”，所以叫“运营”
+ * （时间线页把同一个标识叫“手动”，那是从录入方式说的）。其余照端的中文名。 */
+export function interactionBranchName(branchId: string): string {
+  if (branchId.trim().toLowerCase() === "operator") return "运营";
+  return branchName(branchId);
+}
+
+/** “运营”在往来记录里的来源小方标文字。 */
+export function interactionBranchMark(branchId: string): string {
+  if (branchId.trim().toLowerCase() === "operator") return "营";
+  return branchMark(branchId);
+}
+
+/** 往来记录里“谁”的叫法。branch_id 为空的有两种：整理引擎自己的动作归 MaiGO；
+ * 其余是没带端标识的请求（比如没带端标识就被拒的）。 */
+export function interactionSourceName(entry: { branch_id: string; kind: string }): string {
+  if (entry.branch_id) return interactionBranchName(entry.branch_id);
+  return entry.kind === "synthesis" ? "MaiGO 自己" : "未标明是哪个端";
+}
+
+/** 往来记录里“谁”的来源小方标，口径同 interactionSourceName。 */
+export function interactionSourceMark(entry: { branch_id: string; kind: string }): string {
+  if (entry.branch_id) return interactionBranchMark(entry.branch_id);
+  return entry.kind === "synthesis" ? "麦" : "？";
+}

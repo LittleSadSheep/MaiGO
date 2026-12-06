@@ -391,6 +391,74 @@ async def test_middleware_records_unhandled_exception(tmp_path, monkeypatch) -> 
     await ctx.db.close()
 
 
+async def test_raw_content_never_reaches_the_log(tmp_path) -> None:
+    """上报原文、检索词、账号与口令都不进往来记录的任何字段，成功的和被拒的请求都一样。"""
+    marker = "raw-content-marker-9f3c"
+    app, ctx, client = await _make_client(tmp_path, auth_token=f"secret-{marker}")
+    async with app.router.lifespan_context(app):
+        auth = {"authorization": f"Bearer secret-{marker}"}
+        # 成功的请求：原文、检索词、账号各自只出现在请求里
+        await client.post(
+            "/api/v1/events",
+            json={
+                "idempotency_key": "demo-raw-1",
+                "branch_id": BRANCH_DEMO,
+                "occurred_at_ms": 1000,
+                "kind": "speech",
+                "actor_role": "self",
+                "visibility": "group",
+                "summary": f"说了一句带记号的话 {marker}",
+                "verbatim": f"{marker} 这是原话",
+            },
+            headers=auth,
+        )
+        await client.get(
+            "/api/v1/views/recall",
+            params={"query": marker, "days": 3, "branch_id": BRANCH_DEMO},
+            headers=auth,
+        )
+        await client.get(f"/api/v1/views/context?branch_id={BRANCH_DEMO}", headers=auth)
+        await _dispatch_tool(ctx, name="maigo_recall_life", args={"query": marker, "days": 3, "branch_id": BRANCH_DEMO})
+        await _dispatch_tool(ctx, name="maigo_lookup_person", args={"platform": "qq", "external_id": marker})
+        await client.post(
+            "/api/v1/dashboard/quick-note",
+            json={
+                "kind": "note",
+                "content": f"随手记的一笔 {marker}",
+                "visibility": "public",
+                "branch_id": "operator",
+                "synthesize_now": False,
+            },
+            headers=auth,
+        )
+        # 被拒的请求：令牌不对、请求体缺了必填的字段
+        await client.get(
+            "/api/v1/views/recall",
+            params={"query": marker, "branch_id": BRANCH_DEMO},
+            headers={"authorization": f"Bearer wrong-{marker}"},
+        )
+        await client.post(
+            "/api/v1/events",
+            json={
+                "idempotency_key": "demo-raw-2",
+                "branch_id": BRANCH_DEMO,
+                "kind": "speech",
+                "actor_role": "self",
+                "summary": f"{marker} 缺了必填的字段",
+            },
+            headers=auth,
+        )
+        entries = await flush_and_list(ctx)
+        # 先确认每种往来都记到了、被拒的也记到了，下面的“不含记号”才不是因为没记录
+        kinds = {entry.kind for entry in entries}
+        assert {"events", "recall", "pull", "mcp", "operator"} <= kinds
+        assert {entry.status for entry in entries} == {"ok", "rejected"}
+        for entry in entries:
+            fields = " ".join(str(value) for value in vars(entry).values())
+            assert marker not in fields.lower(), fields
+    await ctx.db.close()
+
+
 async def test_auth_rejected_request_fallback(tmp_path) -> None:
     """令牌不对的端请求没进路由：种类按路径给，端标识从查询参数兜底。"""
     app, ctx, client = await _make_client(tmp_path, auth_token="secret-token")

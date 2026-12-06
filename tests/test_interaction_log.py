@@ -12,7 +12,7 @@ from typing import Any, Dict, List, Sequence
 import httpx
 import pytest
 
-from maigo.config import MaiGOConfig, SynthesizerConfig
+from maigo.config import MaiGOConfig, MediaConfig, SynthesizerConfig
 from maigo.container import MaiGOContext, build_context
 from maigo.core.interactions import (
     EVENT_INTERACTION_LOGGED,
@@ -56,6 +56,8 @@ def make_config(tmp_path, *, auth_token: str = "") -> MaiGOConfig:
         db_path=str(tmp_path / "interactions.sqlite3"),
         auth_token=auth_token,
         synthesizer=SynthesizerConfig(auto_background=False),
+        # 临时图片也放进临时目录，测试不往仓库根的 data/media 里留文件
+        media=MediaConfig(dir=str(tmp_path / "media")),
     )
 
 

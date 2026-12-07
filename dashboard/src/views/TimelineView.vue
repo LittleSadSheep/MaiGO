@@ -84,6 +84,7 @@
         :selected-day="selectedDay || scheduleData.current_day"
         :items="scheduleData.items"
         :occurrences="scheduleData.occurrences"
+        :sightings="scheduleData.sightings ?? []"
         :busy="schedBusy"
         @change-month="onCalendarMonthChange"
         @select-day="onCalendarSelectDay"
@@ -197,6 +198,7 @@
                 :heading="`${formatDayLabel(selectedDay)} 未来规划`"
                 subtitle="这里展示这一天的一次性安排与命中的定期规律；可随时新增、改期或单次跳过。"
                 :occurrences="dayScheduleOccurrences"
+                :sightings="daySightings"
                 :busy="schedBusy"
                 @create="openCreateDialog"
                 @edit-item="openEditDialog"
@@ -234,6 +236,7 @@
               :heading="isViewingToday ? '今日安排' : `${formatDayLabel(selectedDay)} 安排`"
               :subtitle="isViewingToday ? '已录入排期会同步进麦麦的近期背景' : undefined"
               :occurrences="dayScheduleOccurrences"
+              :sightings="daySightings"
               :busy="schedBusy"
               @create="openCreateDialog"
               @edit-item="openEditDialog"
@@ -502,6 +505,17 @@ const isViewingFuture = computed<boolean>(() => {
 const dayScheduleOccurrences = computed<ScheduleOccurrence[]>(() => {
   if (timeline.value?.schedule_occurrences) return timeline.value.schedule_occurrences;
   return (scheduleData.value?.occurrences ?? []).filter((o) => o.date_key === selectedDay.value);
+});
+
+const daySightings = computed(() => {
+  if (timeline.value?.day_sightings) return timeline.value.day_sightings;
+  const day = selectedDay.value;
+  if (!day) return [];
+  return (scheduleData.value?.sightings ?? []).filter((s) => {
+    if (!s.event_date) return false;
+    const end = s.event_end_date && s.event_end_date >= s.event_date ? s.event_end_date : s.event_date;
+    return s.event_date <= day && day <= end;
+  });
 });
 
 function setDisplayMode(mode: "day" | "calendar"): void {

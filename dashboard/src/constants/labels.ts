@@ -365,3 +365,66 @@ export function scheduleRecurrenceSummary(item: {
   return base;
 }
 
+// ---- 见闻多维语义与兴趣偏好 ----
+
+const SIGHTING_SCOPE_LABELS: Record<string, string> = {
+  world: "外界资讯",
+  peer: "群友近况",
+  self: "本人见闻",
+};
+
+export function sightingScopeLabel(scopeType: string): string {
+  return SIGHTING_SCOPE_LABELS[scopeType] ?? scopeType;
+}
+
+const SIGHTING_EPISTEMIC_LABELS: Record<string, string> = {
+  confirmed: "已证实",
+  tentative: "待定",
+  rumor: "传闻·未证实",
+};
+
+export function sightingEpistemicLabel(epistemic: string): string {
+  return SIGHTING_EPISTEMIC_LABELS[epistemic] ?? epistemic;
+}
+
+const INTEREST_STATUS_LABELS: Record<string, string> = {
+  pinned: "运营置顶",
+  promoted: "稳定偏好",
+  active: "活跃关注",
+  emerging: "萌芽中",
+  muted: "已屏蔽",
+};
+
+export function interestStatusLabel(status: string): string {
+  return INTEREST_STATUS_LABELS[status] ?? status;
+}
+
+const INTEREST_CATEGORY_LABELS: Record<string, string> = {
+  music: "音乐/演出",
+  game: "游戏/模组",
+  anime: "番剧/二次元",
+  tech: "技术/AI",
+  vtuber: "虚拟主播",
+  life: "生活日常",
+  general: "综合",
+};
+
+export function interestCategoryLabel(category: string): string {
+  return INTEREST_CATEGORY_LABELS[category] ?? category;
+}
+
+const PLATFORM_LABELS: Record<string, string> = {
+  bilibili: "B站",
+  x: "X",
+  rss: "订阅源",
+  qq: "QQ群",
+  live: "直播间",
+  minecraft: "Minecraft",
+  daily: "日常浏览",
+  manual: "手动录入",
+};
+
+export function platformLabel(platform: string): string {
+  return PLATFORM_LABELS[platform] ?? platform;
+}
+

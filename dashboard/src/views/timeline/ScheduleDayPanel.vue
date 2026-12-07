@@ -95,18 +95,50 @@
         </div>
       </li>
     </TransitionGroup>
+
+    <!-- 外界节点 / 听说过的事：物理独立于麦麦本人的排期，清晰提示非本人行程 -->
+    <div v-if="sightings && sightings.length > 0" class="sighting-block">
+      <div class="sighting-head">
+        <span class="sighting-label">这一天的外界节点 / 听说过的事</span>
+        <span class="sighting-cnt">{{ sightings.length }}</span>
+      </div>
+      <p class="hint sighting-note">以下来自外部见闻或群聊提及的日期节点，仅供麦麦杂谈认知，不代表本人排期或参与。</p>
+      <ul class="sighting-list">
+        <li
+          v-for="s in sightings"
+          :key="s.id"
+          class="sighting-card"
+          :class="{ 'is-rumor': s.epistemic === 'rumor', 'is-peer': s.scope_type === 'peer' }"
+        >
+          <div class="occ-top">
+            <span v-if="s.event_time_label" class="sighting-time">{{ s.event_time_label }}</span>
+            <span class="pill pill-amber">{{ sightingScopeLabel(s.scope_type) }}</span>
+            <span v-if="s.epistemic !== 'confirmed'" class="pill" :class="{ 'pill-red': s.epistemic === 'rumor' }">
+              {{ sightingEpistemicLabel(s.epistemic) }}
+            </span>
+            <span v-if="s.source_platform" class="pill">{{ platformLabel(s.source_platform) }}</span>
+            <span v-if="!s.cross_branch_allowed" class="pill">不跨端</span>
+          </div>
+          <div class="occ-title">{{ s.title }}</div>
+          <p v-if="s.summary && s.summary !== s.title" class="occ-notes">{{ s.summary }}</p>
+        </li>
+      </ul>
+    </div>
   </section>
 </template>
 
 <script setup lang="ts">
 /** 单日日程规划面板：用于日视图（今天/过去侧栏、未来日期主区）与月历选中日详情。 */
 import { computed } from "vue";
-import type { ScheduleOccurrence } from "../../api/types";
+import type { ScheduleOccurrence, TopicSeed } from "../../api/types";
 import {
+  platformLabel,
   scheduleCategoryLabel,
   scheduleCertaintyLabel,
   scheduleRecurrenceLabel,
   scheduleStatusLabel,
+  sightingEpistemicLabel,
+  sightingScopeLabel,
   visibilityLabel,
 } from "../../constants/labels";
 
@@ -115,6 +147,7 @@ const props = defineProps<{
   heading: string;
   subtitle?: string;
   occurrences: ScheduleOccurrence[];
+  sightings?: TopicSeed[];
   busy?: boolean;
 }>();
 
@@ -307,5 +340,70 @@ const activeCount = computed(() => props.occurrences.filter((o) => o.status === 
 .occ-actions .btn {
   padding: 2px 8px;
   font-size: var(--font-size-xs);
+}
+
+.sighting-block {
+  margin-top: 4px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--rule);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sighting-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.sighting-label {
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--amber);
+}
+
+.sighting-cnt {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  color: var(--amber);
+}
+
+.sighting-note {
+  margin: 0;
+}
+
+.sighting-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sighting-card {
+  padding: 9px 11px 9px 13px;
+  border-radius: var(--radius);
+  border: 1px solid var(--amber-rule);
+  border-left: 3px solid var(--amber);
+  background: var(--amber-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sighting-card.is-rumor {
+  border-style: dashed;
+}
+
+.sighting-card.is-peer {
+  background: var(--paper);
+}
+
+.sighting-time {
+  font-weight: 500;
+  color: var(--amber);
+  font-family: var(--font-mono);
 }
 </style>

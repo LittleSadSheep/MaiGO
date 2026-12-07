@@ -79,7 +79,12 @@ export interface PersonaAnchor {
   superseded_by_id: number | null;
 }
 
-/** 待聊话题（core.models.TopicSeedRow）。 */
+export type SightingScopeType = "world" | "peer" | "self";
+export type SightingEpistemic = "confirmed" | "tentative" | "rumor";
+export type InterestStatus = "emerging" | "active" | "promoted" | "pinned" | "muted";
+export type InterestCategory = "music" | "game" | "anime" | "tech" | "vtuber" | "life" | "general";
+
+/** 见闻与待聊话题（core.models.TopicSeedRow）。 */
 export interface TopicSeed {
   id: number;
   title: string;
@@ -93,6 +98,37 @@ export interface TopicSeed {
   created_at_ms: number;
   updated_at_ms: number;
   expires_at_ms: number;
+  scope_type: SightingScopeType;
+  epistemic: SightingEpistemic;
+  event_date: string | null;
+  event_end_date: string | null;
+  event_time_label: string;
+  origin_scope: string;
+  source_platform: string;
+  source_url: string;
+  source_author: string;
+  subject_person_id: number | null;
+  tags: string[];
+  cross_branch_allowed: boolean;
+}
+
+/** 兴趣热度与偏好培养画像（core.models.InterestProfileRow）。 */
+export interface InterestProfile {
+  id: number;
+  tag: string;
+  display_name: string;
+  category: InterestCategory;
+  heat_score: number;
+  exposure_count: number;
+  positive_chat_count: number;
+  negative_count: number;
+  status: InterestStatus;
+  last_seen_ms: number;
+  last_chatted_ms: number | null;
+  evidence_event_ids: number[];
+  notes: string;
+  created_at_ms: number;
+  updated_at_ms: number;
 }
 
 /** 跨端人物主档案（core.models.PersonRow）。 */
@@ -247,7 +283,7 @@ export interface LifeArcPatchRequest {
   mood_hint?: string;
 }
 
-/** 创建待聊话题请求（schemas.TopicCreateIn）。 */
+/** 创建见闻或待聊话题请求（schemas.TopicCreateIn）。 */
 export interface TopicCreateRequest {
   title: string;
   summary: string;
@@ -255,14 +291,62 @@ export interface TopicCreateRequest {
   source_branch: string;
   visibility: "public" | "group" | "private";
   ttl_ms: number | null;
+  scope_type?: SightingScopeType;
+  epistemic?: SightingEpistemic;
+  event_date?: string | null;
+  event_end_date?: string | null;
+  event_time_label?: string;
+  origin_scope?: string;
+  source_platform?: string;
+  source_url?: string;
+  source_author?: string;
+  tags?: string[];
+  cross_branch_allowed?: boolean | null;
 }
 
-/** 部分更新待聊话题请求（schemas.TopicPatchIn）。 */
+/** 部分更新见闻或待聊话题请求（schemas.TopicPatchIn）。 */
 export interface TopicPatchRequest {
   title?: string;
   summary?: string;
   reaction?: string;
   status?: "active" | "archived" | "expired";
+  visibility?: "public" | "group" | "private";
+  scope_type?: SightingScopeType;
+  epistemic?: SightingEpistemic;
+  event_date?: string | null;
+  event_end_date?: string | null;
+  event_time_label?: string;
+  source_platform?: string;
+  source_url?: string;
+  source_author?: string;
+  tags?: string[];
+  cross_branch_allowed?: boolean;
+}
+
+/** 运营新增关注或屏蔽方向请求（schemas.InterestCreateIn）。 */
+export interface InterestCreateRequest {
+  display_name: string;
+  tag?: string;
+  category?: InterestCategory;
+  status?: InterestStatus;
+  notes?: string;
+}
+
+/** 运营局部调整兴趣方向请求（schemas.InterestPatchIn）。 */
+export interface InterestPatchRequest {
+  display_name?: string;
+  category?: InterestCategory;
+  status?: InterestStatus;
+  heat_score?: number;
+  notes?: string;
+}
+
+export interface InterestsResponse {
+  items: InterestProfile[];
+}
+
+export interface InterestItemResponse {
+  item: InterestProfile;
 }
 
 /** 创建人物档案请求（schemas.PersonCreateIn）。 */
@@ -343,6 +427,7 @@ export interface TimelineResponse {
   day_window: { start_ms: number; end_ms: number };
   events_total: number | null;
   schedule_occurrences?: ScheduleOccurrence[];
+  day_sightings?: TopicSeed[];
 }
 
 // ---- 日程安排（schedule_items / schedule_exceptions） ----
@@ -426,6 +511,7 @@ export interface ScheduleResponse {
   end_date: string;
   items: ScheduleItem[];
   occurrences: ScheduleOccurrence[];
+  sightings?: TopicSeed[];
 }
 
 export interface ScheduleItemCreateRequest {

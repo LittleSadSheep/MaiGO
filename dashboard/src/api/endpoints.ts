@@ -22,6 +22,10 @@ import type {
   IdentityBindRequest,
   IdentityItemResponse,
   IdentityUnbindRequest,
+  InterestCreateRequest,
+  InterestItemResponse,
+  InterestPatchRequest,
+  InterestsResponse,
   InteractionsQuery,
   InteractionsSummaryRange,
   InteractionsTimeRange,
@@ -149,11 +153,22 @@ export function deleteAnchor(anchorId: number): Promise<OkResponse> {
   return apiRequest<OkResponse>(`${BASE}/anchors/${anchorId}`, { method: "DELETE" });
 }
 
-// ---- 待聊话题 ----
+// ---- 见闻与待聊话题 ----
 
-export function listTopics(status?: string): Promise<TopicsResponse> {
-  const qs = status ? `?status=${encodeURIComponent(status)}` : "";
-  return apiRequest<TopicsResponse>(`${BASE}/topics${qs}`);
+export function listTopics(
+  params?: string | { status?: string; scope_type?: string; epistemic?: string; has_event_date?: boolean },
+): Promise<TopicsResponse> {
+  if (typeof params === "string") {
+    const qs = params ? `?status=${encodeURIComponent(params)}` : "";
+    return apiRequest<TopicsResponse>(`${BASE}/topics${qs}`);
+  }
+  const q = new URLSearchParams();
+  if (params?.status) q.set("status", params.status);
+  if (params?.scope_type) q.set("scope_type", params.scope_type);
+  if (params?.epistemic) q.set("epistemic", params.epistemic);
+  if (params?.has_event_date !== undefined) q.set("has_event_date", String(params.has_event_date));
+  const qs = q.toString();
+  return apiRequest<TopicsResponse>(`${BASE}/topics${qs ? `?${qs}` : ""}`);
 }
 
 export function createTopic(payload: TopicCreateRequest): Promise<TopicItemResponse> {
@@ -172,6 +187,31 @@ export function patchTopic(topicId: number, payload: TopicPatchRequest): Promise
 
 export function deleteTopic(topicId: number): Promise<OkResponse> {
   return apiRequest<OkResponse>(`${BASE}/topics/${topicId}`, { method: "DELETE" });
+}
+
+// ---- 兴趣热度与偏好培养 ----
+
+export function listInterests(status?: string): Promise<InterestsResponse> {
+  const qs = status ? `?status=${encodeURIComponent(status)}` : "";
+  return apiRequest<InterestsResponse>(`${BASE}/interests${qs}`);
+}
+
+export function createInterest(payload: InterestCreateRequest): Promise<InterestItemResponse> {
+  return apiRequest<InterestItemResponse>(`${BASE}/interests`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function patchInterest(interestId: number, payload: InterestPatchRequest): Promise<InterestItemResponse> {
+  return apiRequest<InterestItemResponse>(`${BASE}/interests/${interestId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteInterest(interestId: number): Promise<OkResponse> {
+  return apiRequest<OkResponse>(`${BASE}/interests/${interestId}`, { method: "DELETE" });
 }
 
 // ---- 跨端人物档案 ----

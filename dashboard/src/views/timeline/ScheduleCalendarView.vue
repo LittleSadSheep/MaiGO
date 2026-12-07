@@ -11,10 +11,16 @@
             <button class="btn btn-quiet" type="button" @click="shiftMonth(1)">下个月 ›</button>
             <button v-if="!isCurrentMonth" class="btn btn-quiet" type="button" @click="goCurrentMonth">回到本月</button>
           </div>
-          <label class="toggle-cancelled">
-            <input v-model="showCancelled" type="checkbox" />
-            <span>显示已取消</span>
-          </label>
+          <div class="cal-toggles">
+            <label class="toggle-cancelled">
+              <input v-model="showSightings" type="checkbox" />
+              <span>显示外界节点</span>
+            </label>
+            <label class="toggle-cancelled">
+              <input v-model="showCancelled" type="checkbox" />
+              <span>显示已取消</span>
+            </label>
+          </div>
         </div>
 
         <div class="cal-weekdays">
@@ -58,6 +64,16 @@
                 >
                   <span class="chip-time">{{ shortTime(occ) }}</span>
                   <span class="chip-text">{{ occ.is_recurring ? "↻ " : "" }}{{ occ.title }}</span>
+                </div>
+                <div
+                  v-for="s in cell.visibleSightings"
+                  :key="`s-${s.id}`"
+                  class="cal-chip is-sighting"
+                  :class="{ 'is-rumor': s.epistemic === 'rumor' }"
+                  :title="`[${sightingScopeLabel(s.scope_type)} · 非本人排期] ${s.title}`"
+                >
+                  <span class="chip-time">{{ s.scope_type === "peer" ? "群友" : "外界" }}</span>
+                  <span class="chip-text">{{ s.title }}</span>
                 </div>
                 <div v-if="cell.extraCount > 0" class="chip-more">+{{ cell.extraCount }} 项</div>
               </div>
@@ -106,6 +122,7 @@
         :heading="selectedDayHeading"
         :subtitle="selectedDaySubtitle"
         :occurrences="selectedDayOccurrences"
+        :sightings="selectedDaySightings"
         :busy="busy"
         @create="(d) => emit('create', d)"
         @edit-item="(id) => emit('edit-item', id)"
@@ -125,11 +142,12 @@
 <script setup lang="ts">
 /** 月历规划视图：标准 7 列日历格（周一至周日）+ 右侧选中日详情面板 + 底部定期规律列表。 */
 import { computed, ref } from "vue";
-import type { ScheduleItem, ScheduleOccurrence } from "../../api/types";
+import type { ScheduleItem, ScheduleOccurrence, TopicSeed } from "../../api/types";
 import {
   scheduleCategoryLabel,
   scheduleRecurrenceSummary,
   scheduleStatusLabel,
+  sightingScopeLabel,
   visibilityLabel,
 } from "../../constants/labels";
 import { formatDayLabel, formatWeekday, shiftDayKey } from "./format";
@@ -145,6 +163,7 @@ const props = defineProps<{
   selectedDay: string;
   items: ScheduleItem[];
   occurrences: ScheduleOccurrence[];
+  sightings?: TopicSeed[];
   busy?: boolean;
 }>();
 
@@ -160,6 +179,7 @@ const emit = defineEmits<{
 }>();
 
 const showCancelled = ref(false);
+const showSightings = ref(true);
 /** 翻月滑动方向：下个月为 1，上个月为 -1。 */
 const monthDir = ref<1 | -1>(1);
 /** 鼠标悬停在月历格子上时右侧联动预览那一天；离开月历网格回到当前选中日。 */
@@ -206,11 +226,31 @@ const occsByDate = computed(() => {
   return map;
 });
 
+const sightingsByDate = computed(() => {
+  const map = new Map<string, TopicSeed[]>();
+  if (!showSightings.value) return map;
+  for (const s of props.sightings ?? []) {
+    if (!s.event_date) continue;
+    const start = s.event_date;
+    const end = s.event_end_date && s.event_end_date >= start ? s.event_end_date : start;
+    // 多日活动最多展开 14 天到月历格内，避免跨季条目刷屏整页
+    let cur = start;
+    for (let step = 0; step < 14 && cur <= end; step += 1) {
+      const arr = map.get(cur) ?? [];
+      arr.push(s);
+      map.set(cur, arr);
+      cur = shiftDayKey(cur, 1);
+    }
+  }
+  return map;
+});
+
 interface CalendarCell {
   dayKey: string;
   dayNum: number;
   inMonth: boolean;
   visibleItems: ScheduleOccurrence[];
+  visibleSightings: TopicSeed[];
   extraCount: number;
 }
 
@@ -226,12 +266,18 @@ const calendarCells = computed<CalendarCell[]>(() => {
   for (let i = 0; i < 42; i += 1) {
     const dayKey = shiftDayKey(gridStart, i);
     const items = occsByDate.value.get(dayKey) ?? [];
+    const sItems = sightingsByDate.value.get(dayKey) ?? [];
+    const visOcc = items.slice(0, 3);
+    const remainSlots = Math.max(0, 3 - visOcc.length);
+    const visSightings = sItems.slice(0, Math.max(remainSlots, visOcc.length < 3 ? 2 : 1));
+    const totalCount = items.length + sItems.length;
     cells.push({
       dayKey,
       dayNum: Number(dayKey.slice(8, 10)),
       inMonth: dayKey.slice(0, 7) === props.monthKey,
-      visibleItems: items.slice(0, 3),
-      extraCount: Math.max(0, items.length - 3),
+      visibleItems: visOcc,
+      visibleSightings: visSightings,
+      extraCount: Math.max(0, totalCount - visOcc.length - visSightings.length),
     });
   }
   return cells;
@@ -240,6 +286,16 @@ const calendarCells = computed<CalendarCell[]>(() => {
 const selectedDayOccurrences = computed(() => {
   const all = props.occurrences.filter((o) => o.date_key === previewDay.value);
   return showCancelled.value ? all : all.filter((o) => o.status !== "cancelled");
+});
+
+const selectedDaySightings = computed(() => {
+  const day = previewDay.value;
+  if (!day) return [];
+  return (props.sightings ?? []).filter((s) => {
+    if (!s.event_date) return false;
+    const end = s.event_end_date && s.event_end_date >= s.event_date ? s.event_end_date : s.event_date;
+    return s.event_date <= day && day <= end;
+  });
 });
 
 const selectedDayHeading = computed(() => `${formatDayLabel(previewDay.value)} ${formatWeekday(previewDay.value)}`);
@@ -297,6 +353,13 @@ function shortTime(occ: ScheduleOccurrence): string {
   font-size: 17px;
   min-width: 112px;
   text-align: center;
+}
+
+.cal-toggles {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
 }
 
 .toggle-cancelled {
@@ -461,6 +524,21 @@ function shortTime(occ: ScheduleOccurrence): string {
 .cal-chip.is-cancelled {
   opacity: 0.5;
   text-decoration: line-through;
+}
+
+.cal-chip.is-sighting {
+  background: var(--amber-soft);
+  border-color: var(--amber-rule);
+  color: var(--amber);
+}
+
+.cal-chip.is-sighting .chip-time {
+  color: var(--amber);
+  font-weight: 600;
+}
+
+.cal-chip.is-sighting.is-rumor {
+  border-style: dashed;
 }
 
 .chip-time {

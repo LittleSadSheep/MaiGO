@@ -1,75 +1,106 @@
-/* MaiGO 看板全局样式。
-   颜色只有三种有含义的：黑是墨色（正文、已封存、私聊），红只给“正在进行”和破坏性操作，
-   黄只给“要你处理”。其余全是深浅不同的灰。
+/* MaiGO 看板全局样式 —— 遥测控制台风格。
+   底色是旧纸一样的米黄（日间）或深棕（夜间），面板比底色亮一档；
+   有含义的颜色只有四种：
+   - 橙（变量名沿用 --red）：正在进行、当前时刻、破坏性操作；
+   - 芥末黄（--amber）：要你处理；
+   - 青（--teal）：日程规划（还没发生、由人排定的东西）；
+   - 墨色（--ink）：正文、已封存、私聊、选中态。
+   其余全是深浅不同的棕灰。深色仪表块（--deck）在两种外观下都是深底亮字，用来放大数字读数。
    这里只放各页面共用的变量和通用类，页面特有的样式写在各自组件的 <style scoped> 里。
-   动效与层次也在这里定基座：时长、曲线、阴影、层级各一组变量，
+   动效也在这里定基座：时长、曲线、阴影、层级各一组变量，
    加上 <Transition> / <TransitionGroup> 用到的过渡类，组件里只管写 name。
 
-   深色模式：所有颜色都走下面的变量，组件里不写死颜色。
-   语义不变——墨色还是正文与选中态，红还是“正在进行”和破坏性操作，黄还是“要你处理”；
-   变的只是纸面变暗、墨色变亮。
-   用哪一套由 <html> 上的 data-theme 决定（useTheme.ts 解析后写进去）：
+   用哪一套颜色由 <html> 上的 data-theme 决定（useTheme.ts 解析后写进去）：
    没写过就是跟随系统的“外观”设置；data-theme="light" / "dark" 是用户在顶栏手动选的。 */
 
 :root {
   color-scheme: light;
 
-  /* ---- 纸面与墨色 ---- */
-  --paper: #f5f5f3;
-  --white: #ffffff;
-  --ink: #16181d;
-  --ink2: #5b606d;
-  --rule: #d9dbdf;
-  --rule-strong: #c4c7cd;
-  --soft: #ecece8;
-  /* 列表行的悬停底色：浅色下比面板暗一点，深色下比面板亮一点。 */
-  --row-hover: #f5f5f3;
+  /* ---- 纸面与墨色（日间：米黄底、深棕墨） ---- */
+  --paper: #e6dcc6;
+  --white: #f1e9d8;
+  --ink: #231f1a;
+  --ink2: #6a6052;
+  --rule: rgba(35, 31, 26, 0.18);
+  --rule-strong: rgba(35, 31, 26, 0.34);
+  --soft: rgba(35, 31, 26, 0.07);
+  /* 列表行的悬停底色。 */
+  --row-hover: rgba(35, 31, 26, 0.05);
   /* 压在墨色块上的字（主按钮、选中态、标签）。 */
-  --on-ink: #ffffff;
-  --on-ink-muted: rgba(255, 255, 255, 0.75);
-  --ink-hover: #2b2f38;
+  --on-ink: #f1e9d8;
+  --on-ink-muted: rgba(241, 233, 216, 0.72);
+  --ink-hover: #3b332b;
 
-  /* ---- 红：正在进行与破坏性操作 ---- */
-  --red: #d7342b;
-  --red-soft: #fbeae8;
-  --red-rule: #f3c4bf;
+  /* ---- 橙：正在进行、当前时刻与破坏性操作（变量名沿用 red，组件里不用改） ---- */
+  --red: #d8521c;
+  --red-soft: rgba(216, 82, 28, 0.12);
+  --red-rule: rgba(216, 82, 28, 0.42);
+  --red-glow: rgba(216, 82, 28, 0.55);
 
-  /* ---- 黄：要你处理 ---- */
-  --amber: #8a5600;
-  --amber-soft: #f8ebcb;
-  --amber-rule: #ead2a0;
-  --amber-dot: #e3a93a;
+  /* ---- 芥末黄：要你处理 ---- */
+  --amber: #8f6408;
+  --amber-soft: rgba(212, 155, 26, 0.2);
+  --amber-rule: rgba(212, 155, 26, 0.55);
+  --amber-dot: #d49b1a;
 
-  /* ---- 已封存：深色块，两种模式下都是深底白字 ---- */
-  --seal: #464c59;
-  --seal-hover: #505763;
-  --on-seal: #ffffff;
-  --on-seal-muted: #d5d7dc;
+  /* ---- 青：日程规划 ---- */
+  --teal: #1e5e62;
+  --teal-soft: rgba(30, 94, 98, 0.14);
+  --teal-rule: rgba(30, 94, 98, 0.45);
+  --teal-glow: rgba(30, 94, 98, 0.35);
+
+  /* ---- 辅助色：只用于各端区分、图例这类“不表达状态”的地方 ---- */
+  --mustard: #d49b1a;
+  --olive: #7d8b4a;
+  --plum: #8e4f7a;
+  --brown: #8a5a3c;
+  --mute: #a99c86;
+  --live-green: #58b868;
+
+  /* ---- 深色仪表块：两种外观下都是深底亮字 ---- */
+  --deck: #261e19;
+  --deck-ink: #f3d9a4;
+  --deck-soft: #b9a68a;
+  --deck-line: rgba(243, 217, 164, 0.14);
+  --deck-hot: #f0703a;
+
+  /* ---- 已封存：深色块（与仪表块同一档深色） ---- */
+  --seal: #2f2620;
+  --seal-hover: #3a2f27;
+  --on-seal: #f3d9a4;
+  --on-seal-muted: #b9a68a;
 
   /* ---- 时间图：四个时段的底色逐段加深 ---- */
-  --band-1: #ffffff;
-  --band-2: #fbfbf9;
-  --band-3: #f6f6f3;
-  --band-4: #efefeb;
+  --band-1: #f1e9d8;
+  --band-2: #ede4d1;
+  --band-3: #e8dec9;
+  --band-4: #e2d7c0;
   /* 系统标记与手动记录的中性灰、时段分界线、场次块描边。 */
-  --mark-sys: #a9adb5;
-  --cut: #b4b7bd;
-  --sess-stroke: #bfc2c8;
+  --mark-sys: #a99c86;
+  --cut: rgba(35, 31, 26, 0.32);
+  --sess-stroke: rgba(35, 31, 26, 0.32);
   /* 表格里“当前端”那一列的底色。 */
-  --cur-col: #f1f1ed;
+  --cur-col: rgba(35, 31, 26, 0.05);
+  /* 已经过去的那段时间的斜纹。 */
+  --past-hatch: rgba(35, 31, 26, 0.05);
 
-  /* ---- 半透明层：聚焦光环、对话框遮罩、吸顶导航 ---- */
-  --focus-ring: rgba(22, 24, 29, 0.1);
-  --mask: rgba(22, 24, 29, 0.4);
-  --topbar-bg: rgba(255, 255, 255, 0.92);
+  /* ---- 半透明层：聚焦光环、对话框遮罩、吸顶导航、指针聚光 ---- */
+  --focus-ring: rgba(216, 82, 28, 0.22);
+  --mask: rgba(23, 17, 14, 0.55);
+  --topbar-bg: rgba(230, 220, 198, 0.84);
   --topbar-shadow:
-    0 1px 2px rgba(22, 24, 29, 0.06),
-    0 8px 24px rgba(22, 24, 29, 0.06);
+    0 1px 0 rgba(35, 31, 26, 0.12),
+    0 10px 28px rgba(35, 31, 26, 0.1);
+  --spot: rgba(216, 82, 28, 0.08);
+  --grain-opacity: 0.32;
 
-  --radius: 6px;
-  --radius-lg: 10px;
-  --font-sans: system-ui, "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --radius: 4px;
+  --radius-lg: 6px;
+  --font-sans: "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
   --font-kai: "Kaiti SC", "STKaiti", "KaiTi", "楷体", serif;
+  /* 读数与大标题用窄体，时间与编号用等宽：仪表盘上的数字一眼能对齐。 */
+  --font-display: "Barlow Condensed", "Bahnschrift Condensed", "Agency FB", sans-serif;
+  --font-mono: "IBM Plex Mono", "Cascadia Mono", Consolas, monospace;
   --font-size-base: 15px;
   --font-size-sm: 13.5px;
   --font-size-xs: 12.5px;
@@ -79,84 +110,108 @@
   --space-4: 16px;
   --space-5: 24px;
 
-  /* 动效三档时长：悬停按下用最快的一档，展开与提示用中档，面板、对话框与页面切换用最慢的一档。
-     入场统一走 --ease-out（先快后慢，落在终点不弹），状态变化走 --ease-std，退场走 --ease-in。 */
+  /* 动效时长：悬停按下用最快的一档，展开与提示用中档，面板、对话框与页面切换用慢档，
+     开场与大块揭幕用最慢的一档。
+     入场统一走 --ease-out（先快后慢），状态变化走 --ease-std，退场走 --ease-in，
+     需要“落地回弹”的小件（数字、标记、徽章）走 --ease-spring。 */
   --dur-1: 120ms;
   --dur-2: 200ms;
   --dur-3: 320ms;
+  --dur-4: 640ms;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-std: cubic-bezier(0.4, 0, 0.2, 1);
   --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
 
   /* 层次：纸面之上只有三层——贴纸（面板与卡片）、浮起（弹出菜单与消息提示）、压顶（对话框）。
      层级号只在这里给，组件里不再写裸数字，谁压谁一目了然。 */
-  --shadow-1: 0 1px 2px rgba(22, 24, 29, 0.05);
-  --shadow-2: 0 6px 18px rgba(22, 24, 29, 0.1), 0 1px 3px rgba(22, 24, 29, 0.06);
-  --shadow-3: 0 20px 56px rgba(22, 24, 29, 0.2), 0 2px 10px rgba(22, 24, 29, 0.08);
+  --shadow-1: 0 1px 0 rgba(35, 31, 26, 0.06);
+  --shadow-2: 0 8px 22px rgba(35, 31, 26, 0.16), 0 1px 3px rgba(35, 31, 26, 0.1);
+  --shadow-3: 0 24px 64px rgba(23, 17, 14, 0.32), 0 2px 10px rgba(23, 17, 14, 0.14);
   --z-sticky: 10;
   --z-popover: 20;
   --z-dialog: 50;
   --z-toast: 60;
+  --z-fx: 70;
 }
 
-/* 深色：纸面 #121212，往上每一层按同一档灰阶分层，不掺蓝。
+/* 夜间：深棕底、米色墨，三种有含义的颜色调亮一档，在暗底上读得清。
    走 data-theme 而不直接用媒体查询：index.html 的内联脚本在样式生效前就按“用户选的档位或系统外观”
-   把 data-theme 写好了，这里只有一套规则；用户选了“浅色”就不会被系统外观带着变。
-   三种有含义的颜色（墨色、红、黄）语义不变，只是调亮到在暗底上读得清。 */
+   把 data-theme 写好了，这里只有一套规则；用户选了“浅色”就不会被系统外观带着变。 */
 :root[data-theme="dark"] {
   color-scheme: dark;
 
-  --paper: #121212;
-  --white: #242424;
-  --ink: #e8e8e8;
-  --ink2: #a3a3a3;
-  --rule: #333333;
-  --rule-strong: #4a4a4a;
-  --soft: #2a2a2a;
-  --row-hover: #262626;
-  /* 反白按钮上的字取纸面同色，深色下就是 #121212。 */
-  --on-ink: #121212;
-  --on-ink-muted: rgba(18, 18, 18, 0.7);
-  --ink-hover: #d6d6d6;
+  --paper: #17110e;
+  --white: #211915;
+  --ink: #e6d7bd;
+  --ink2: #a59781;
+  --rule: rgba(230, 215, 189, 0.15);
+  --rule-strong: rgba(230, 215, 189, 0.3);
+  --soft: rgba(230, 215, 189, 0.07);
+  --row-hover: rgba(230, 215, 189, 0.05);
+  --on-ink: #17110e;
+  --on-ink-muted: rgba(23, 17, 14, 0.7);
+  --ink-hover: #d4c3a6;
 
-  --red: #ef5a4f;
-  --red-soft: #3a1e1c;
-  --red-rule: #6a2e29;
+  --red: #ec6a32;
+  --red-soft: rgba(236, 106, 50, 0.14);
+  --red-rule: rgba(236, 106, 50, 0.45);
+  --red-glow: rgba(236, 106, 50, 0.7);
 
-  --amber: #e0a94a;
-  --amber-soft: #3a2e16;
-  --amber-rule: #6b5322;
-  --amber-dot: #e3a93a;
+  --amber: #e2b03c;
+  --amber-soft: rgba(226, 176, 60, 0.15);
+  --amber-rule: rgba(226, 176, 60, 0.45);
+  --amber-dot: #e2b03c;
 
-  --seal: #3f3f3f;
-  --seal-hover: #4a4a4a;
-  --on-seal: #ffffff;
-  --on-seal-muted: #cfcfcf;
+  --teal: #54a8ab;
+  --teal-soft: rgba(84, 168, 171, 0.15);
+  --teal-rule: rgba(84, 168, 171, 0.5);
+  --teal-glow: rgba(84, 168, 171, 0.45);
 
-  --band-1: #242424;
-  --band-2: #272727;
-  --band-3: #2a2a2a;
-  --band-4: #2e2e2e;
-  --mark-sys: #7a7a7a;
-  --cut: #4a4a4a;
-  --sess-stroke: #4a4a4a;
-  --cur-col: #2a2a2a;
+  --mustard: #e2b03c;
+  --olive: #a3b068;
+  --plum: #c07ca8;
+  --brown: #b58a68;
+  --mute: #6e6355;
 
-  --focus-ring: rgba(232, 232, 232, 0.16);
-  --mask: rgba(0, 0, 0, 0.62);
-  --topbar-bg: rgba(18, 18, 18, 0.88);
+  --deck: #0d0908;
+  --deck-line: rgba(243, 217, 164, 0.12);
+
+  --seal: #362b24;
+  --seal-hover: #42352c;
+
+  --band-1: #211915;
+  --band-2: #241b17;
+  --band-3: #271e19;
+  --band-4: #2b211b;
+  --mark-sys: #6e6355;
+  --cut: rgba(230, 215, 189, 0.24);
+  --sess-stroke: rgba(230, 215, 189, 0.28);
+  --cur-col: rgba(230, 215, 189, 0.05);
+  --past-hatch: rgba(230, 215, 189, 0.04);
+
+  --focus-ring: rgba(236, 106, 50, 0.28);
+  --mask: rgba(0, 0, 0, 0.68);
+  --topbar-bg: rgba(23, 17, 14, 0.84);
   --topbar-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.4),
-    0 8px 24px rgba(0, 0, 0, 0.35);
+    0 1px 0 rgba(230, 215, 189, 0.08),
+    0 10px 28px rgba(0, 0, 0, 0.45);
+  --spot: rgba(236, 106, 50, 0.09);
+  --grain-opacity: 0.22;
 
   /* 暗底上的投影要比亮底上重，否则看不出层次。 */
-  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.35);
-  --shadow-2: 0 6px 18px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.3);
-  --shadow-3: 0 20px 56px rgba(0, 0, 0, 0.6), 0 2px 10px rgba(0, 0, 0, 0.4);
+  --shadow-1: 0 1px 0 rgba(0, 0, 0, 0.35);
+  --shadow-2: 0 8px 22px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.35);
+  --shadow-3: 0 24px 64px rgba(0, 0, 0, 0.7), 0 2px 10px rgba(0, 0, 0, 0.45);
 }
 
 * {
   box-sizing: border-box;
+}
+
+html {
+  background: var(--paper);
+  scrollbar-gutter: stable;
 }
 
 body {
@@ -170,6 +225,33 @@ body {
   /* 换页时整页会横向滑出几像素：裁掉超出的那一条，不让页面闪出横向滚动条。
      clip 不生成滚动容器，顶栏的吸顶不受影响。 */
   overflow-x: clip;
+  /* 底纹：一层极淡的 24px 方格，像仪表背板上的坐标纸。 */
+  background-image:
+    linear-gradient(var(--soft) 1px, transparent 1px),
+    linear-gradient(90deg, var(--soft) 1px, transparent 1px);
+  background-size: 24px 24px;
+  background-position: -1px -1px;
+}
+
+/* 胶片颗粒：整页盖一层固定不动的噪点，压掉纯色块的“塑料感”。不吃指针事件。 */
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-fx);
+  pointer-events: none;
+  opacity: var(--grain-opacity);
+  mix-blend-mode: multiply;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.14  0 0 0 0 0.12  0 0 0 0 0.1  0 0 0 0.55 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+
+:root[data-theme="dark"] body::after {
+  mix-blend-mode: screen;
+}
+
+::selection {
+  background: var(--red);
+  color: var(--white);
 }
 
 :focus-visible {
@@ -177,32 +259,98 @@ body {
   outline-offset: 2px;
 }
 
-/* ---- 按钮：主按钮是黑的，红色只表示危险 ----
-   悬停换底色、按下下沉一像素，禁用时两者都不发生；颜色过渡用最快的一档。 */
+/* 滚动条：方形细条，配色跟着日夜走。 */
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--mute) transparent;
+  }
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--soft);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--mute);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--ink2);
+  background-clip: padding-box;
+}
+
+/* ---- 两种辅助字形：窄体读数与等宽编号 ---- */
+.num {
+  font-family: var(--font-display);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.mono {
+  font-family: var(--font-mono);
+}
+
+/* ---- 按钮：主按钮是墨色的，橙色只表示危险 ----
+   悬停换底色、按下下沉一像素，禁用时两者都不发生；颜色过渡用最快的一档。
+   主按钮悬停时有一道斜光从左扫到右，提示“这是这一屏最重要的那个动作”。 */
 .btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex-shrink: 0;
+  overflow: hidden;
+  isolation: isolate;
   font-size: var(--font-size-sm);
   line-height: 1.4;
-  padding: 5px 11px;
+  padding: 6px 13px;
   border-radius: var(--radius);
-  border: 1px solid var(--rule);
-  background: var(--white);
+  border: 1px solid var(--rule-strong);
+  background: transparent;
   color: var(--ink);
   cursor: pointer;
   white-space: nowrap;
   font-family: inherit;
+  font-weight: 500;
+  text-align: center;
   transition:
     background-color var(--dur-1) var(--ease-std),
     border-color var(--dur-1) var(--ease-std),
     color var(--dur-1) var(--ease-std),
-    box-shadow var(--dur-1) var(--ease-std),
+    box-shadow var(--dur-2) var(--ease-std),
     transform var(--dur-1) var(--ease-std);
 }
 
 .btn-ink {
   background: var(--ink);
   border-color: var(--ink);
+  border-bottom: 3px solid var(--red);
+  padding-bottom: 4px;
   color: var(--on-ink);
   font-weight: 600;
+}
+
+.btn-ink::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(105deg, transparent 30%, rgba(255, 255, 255, 0.28) 48%, transparent 66%);
+  transform: translateX(-120%);
+  pointer-events: none;
+}
+
+.btn-ink:hover:not([disabled])::after {
+  animation: btn-shine 700ms var(--ease-out);
 }
 
 .btn-quiet {
@@ -213,6 +361,15 @@ body {
 
 .btn-danger {
   color: var(--red);
+  border-color: var(--red-rule);
+}
+
+/* 规划类的主动作用青色：和“正在进行”的橙色分开，文字取 --on-ink 确保日夜对比清晰。 */
+.btn-teal {
+  background: var(--teal);
+  border-color: var(--teal);
+  color: var(--on-ink);
+  font-weight: 600;
 }
 
 /* 密集列表里的次要按钮（展开、刷新）用小一号。 */
@@ -223,16 +380,25 @@ body {
 
 .btn:hover:not([disabled]) {
   background: var(--soft);
-  border-color: var(--rule-strong);
+  border-color: var(--ink);
 }
 
 .btn:active:not([disabled]) {
-  transform: translateY(1px);
+  transform: translateY(1px) scale(0.985);
 }
 
 .btn-ink:hover:not([disabled]) {
   background: var(--ink-hover);
   border-color: var(--ink-hover);
+  border-bottom-color: var(--red);
+  box-shadow: 0 6px 18px -6px var(--red-glow);
+}
+
+.btn-teal:hover:not([disabled]) {
+  background: var(--teal);
+  border-color: var(--teal);
+  box-shadow: 0 6px 18px -6px var(--teal-glow);
+  filter: brightness(1.08);
 }
 
 .btn-quiet:hover:not([disabled]) {
@@ -243,7 +409,7 @@ body {
 
 .btn-danger:hover:not([disabled]) {
   background: var(--red-soft);
-  border-color: var(--red-rule);
+  border-color: var(--red);
   color: var(--red);
 }
 
@@ -252,38 +418,78 @@ body {
   cursor: default;
 }
 
-/* 手动切外观的那一帧：全页过渡停掉，新颜色一次性落下（见 useTheme.ts 的 apply）。
-   只停一帧——按钮、选中格这些带颜色过渡的元素若各自淡过去，看着就像闪。 */
-.theme-switch,
-.theme-switch *,
-.theme-switch *::before,
-.theme-switch *::after {
-  transition: none !important;
+/* 手动切外观时（见 useTheme.ts）：全页统一按同一条曲线与时长平滑变色，
+   0ms 零延迟响应、随时可中途反向打断，且全屏四季角落同步到位、不卡顿不闪烁。 */
+.theme-morph,
+.theme-morph body,
+.theme-morph header,
+.theme-morph section,
+.theme-morph article,
+.theme-morph aside,
+.theme-morph div,
+.theme-morph button,
+.theme-morph input,
+.theme-morph textarea,
+.theme-morph pre,
+.theme-morph span,
+.theme-morph rect,
+.theme-morph line,
+.theme-morph circle,
+.theme-morph path,
+.theme-morph text {
+  transition-property: background-color, color, border-color, box-shadow, fill, stroke;
+  transition-duration: 280ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* ---- 分段开关：几个互斥选项挤在一格里，选中的那格直接反白 ----
-   选中的底色不做滑动：底色从一格滑到另一格时会从字上经过，把反色的字拖成看不清，
-   看着就像闪一下。这里只换状态，不动位置。 */
+/* 换外观时从点击点荡开的全屏径向光波（不拦截指针事件，高速连点自动叠加多圈同心波）。 */
+.theme-wave {
+  position: fixed;
+  z-index: var(--z-fx);
+  pointer-events: none;
+  border-radius: 50%;
+  will-change: transform, opacity;
+}
+
+.theme-wave.to-dark {
+  background: radial-gradient(circle, transparent 52%, rgba(236, 106, 50, 0.22) 78%, rgba(23, 17, 14, 0.32) 94%, transparent 100%);
+  box-shadow: inset 0 0 0 2px rgba(236, 106, 50, 0.5);
+}
+
+.theme-wave.to-light {
+  background: radial-gradient(circle, transparent 52%, rgba(243, 217, 164, 0.32) 78%, rgba(216, 82, 28, 0.16) 94%, transparent 100%);
+  box-shadow: inset 0 0 0 2px rgba(216, 82, 28, 0.45);
+}
+
+/* ---- 分段开关：挂上 v-slide-indicator="{ variant: 'pill' }" 后，反白底色由阻尼弹簧平滑滑动，
+   文字色同步柔和渐变，连续快速点击随时可中途打断转向。 ---- */
 .seg {
+  position: relative;
+  isolation: isolate;
   display: inline-flex;
-  border: 1px solid var(--rule);
+  flex-shrink: 0;
+  border: 1px solid var(--ink);
   border-radius: var(--radius);
   overflow: hidden;
-  background: var(--white);
+  background: transparent;
 }
 
 .seg button {
+  position: relative;
+  z-index: 1;
   border: 0;
   border-left: 1px solid var(--rule);
-  background: none;
-  padding: 3px 10px;
+  background: transparent;
+  padding: 5px 12px;
   font-size: 13px;
-  color: var(--ink2);
+  line-height: 1.4;
+  color: var(--ink);
   font-family: inherit;
+  white-space: nowrap;
   cursor: pointer;
   transition:
     background-color var(--dur-1) var(--ease-std),
-    color var(--dur-1) var(--ease-std);
+    color 200ms var(--ease-std);
 }
 
 .seg button:first-child {
@@ -292,12 +498,17 @@ body {
 
 .seg button:hover:not([disabled]):not(.on) {
   background: var(--soft);
-  color: var(--ink);
 }
 
 .seg button.on {
   background: var(--ink);
   color: var(--on-ink);
+  font-weight: 600;
+}
+
+/* 弹簧滑块就位后，选中按钮本身底色透明，由底层 .slide-ind--pill 承接实心滑动。 */
+.seg.has-ind button.on {
+  background: transparent;
 }
 
 .seg button[disabled] {
@@ -305,7 +516,7 @@ body {
   cursor: default;
 }
 
-/* ---- 读取失败的一行：浅红底加重试入口，出现在页面正文最上面 ---- */
+/* ---- 读取失败的一行：浅橙底加重试入口，出现在页面正文最上面 ---- */
 .load-error {
   display: flex;
   flex-wrap: wrap;
@@ -314,24 +525,26 @@ body {
   padding: 10px 16px;
   margin: 0 0 14px;
   border: 1px solid var(--red-rule);
+  border-left: 4px solid var(--red);
   border-radius: var(--radius);
   background: var(--red-soft);
   color: var(--red);
   font-size: var(--font-size-sm);
+  animation: glitch-in 420ms steps(1) both, fade-up var(--dur-3) var(--ease-out);
 }
 
-/* ---- 标签：红=正在进行，黄=要你处理，黑=私聊或封存 ---- */
+/* ---- 标签：橙=正在进行，黄=要你处理，墨=私聊或封存 ---- */
 .tag {
   display: inline-flex;
   align-items: center;
   padding: 0 7px;
-  border-radius: 4px;
+  border-radius: 2px;
   font-size: var(--font-size-xs);
   line-height: 22px;
   white-space: nowrap;
-  border: 1px solid var(--rule);
+  border: 1px solid var(--rule-strong);
   color: var(--ink2);
-  background: var(--white);
+  background: transparent;
 }
 
 .tag-red {
@@ -355,7 +568,6 @@ body {
   font-weight: 600;
 }
 
-/* ---- 来源小方标：密集列表里代替端的全名 ---- */
 /* ---- 面板与页面骨架 ---- */
 .panel {
   background: var(--white);

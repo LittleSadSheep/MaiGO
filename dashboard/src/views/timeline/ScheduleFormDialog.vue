@@ -3,10 +3,22 @@
     <div v-if="visible" class="dialog-mask" @click.self="emit('close')">
       <div class="dialog sched-dialog" role="dialog" aria-modal="true" :aria-label="isEdit ? '编辑日程规划' : '新增日程规划'">
         <h3>{{ isEdit ? "编辑日程规划" : "新增日程规划" }}</h3>
+        <!-- 从时间图上划出来的：顶上一块青色读数牌，写清楚划的是哪天哪一段、多长。 -->
+        <div v-if="!isEdit && defaultTimes" class="draft-readout">
+          <span class="draft-date">{{ form.startDate }}</span>
+          <b class="draft-range mono">{{ form.startTime }}<i>→</i>{{ form.endTime || "—" }}</b>
+          <span class="draft-dur">{{ draftDurationText }}</span>
+        </div>
         <form class="stack" @submit.prevent="submit">
           <label class="field">
             <span class="field-label">标题</span>
-            <input v-model="form.title" required maxlength="120" placeholder="例如：MC 科技线直播、周常杂谈、休息日" />
+            <input
+              ref="titleInput"
+              v-model="form.title"
+              required
+              maxlength="120"
+              placeholder="例如：MC 科技线直播、周常杂谈、休息日"
+            />
           </label>
 
           <label class="field">
@@ -22,29 +34,17 @@
           <div class="grid-3">
             <label class="field">
               <span class="field-label">类型</span>
-              <select v-model="form.category">
-                <option value="live">直播</option>
-                <option value="event">活动</option>
-                <option value="task">任务</option>
-                <option value="rest">休息</option>
-              </select>
+              <UiSelect v-model="form.category" :options="CATEGORY_OPTIONS" aria-label="类型" />
             </label>
 
             <label class="field">
               <span class="field-label">确认程度</span>
-              <select v-model="form.certainty">
-                <option value="confirmed">已敲定</option>
-                <option value="tentative">暂定</option>
-              </select>
+              <UiSelect v-model="form.certainty" :options="CERTAINTY_OPTIONS" aria-label="确认程度" />
             </label>
 
             <label class="field">
               <span class="field-label">可见范围</span>
-              <select v-model="form.visibility">
-                <option value="public">公开</option>
-                <option value="group">仅群聊</option>
-                <option value="private">仅私聊</option>
-              </select>
+              <UiSelect v-model="form.visibility" :options="VISIBILITY_OPTIONS" aria-label="可见范围" />
             </label>
           </div>
 
@@ -56,49 +56,52 @@
 
             <label class="field">
               <span class="field-label">时间粒度</span>
-              <select v-model="form.timeMode">
-                <option value="slot">作息时段</option>
-                <option value="exact">具体时刻</option>
-                <option value="all_day">全天</option>
-              </select>
+              <UiSelect v-model="form.timeMode" :options="TIME_MODE_OPTIONS" aria-label="时间粒度" />
             </label>
           </div>
 
-          <label v-if="form.timeMode === 'slot'" class="field">
-            <span class="field-label">时段</span>
-            <div class="seg">
-              <button
-                v-for="s in SLOT_OPTIONS"
-                :key="s.key"
-                type="button"
-                :class="{ on: form.slotKey === s.key }"
-                @click="form.slotKey = s.key"
-              >
-                {{ s.label }}
-              </button>
+          <Transition name="collapse">
+            <div v-if="form.timeMode === 'slot'" class="collapse-wrap">
+              <div>
+                <label class="field">
+                  <span class="field-label">时段</span>
+                  <div class="seg" v-slide-indicator="{ variant: 'pill' }">
+                    <button
+                      v-for="s in SLOT_OPTIONS"
+                      :key="s.key"
+                      type="button"
+                      :class="{ on: form.slotKey === s.key }"
+                      @click="form.slotKey = s.key"
+                    >
+                      {{ s.label }}
+                    </button>
+                  </div>
+                </label>
+              </div>
             </div>
-          </label>
+          </Transition>
 
-          <div v-if="form.timeMode === 'exact'" class="grid-2">
-            <label class="field">
-              <span class="field-label">开始时刻</span>
-              <input v-model="form.startTime" type="time" required />
-            </label>
-            <label class="field">
-              <span class="field-label">结束时刻（可选）</span>
-              <input v-model="form.endTime" type="time" />
-            </label>
-          </div>
+          <Transition name="collapse">
+            <div v-if="form.timeMode === 'exact'" class="collapse-wrap">
+              <div>
+                <div class="grid-2">
+                  <label class="field">
+                    <span class="field-label">开始时刻</span>
+                    <input v-model="form.startTime" type="time" required />
+                  </label>
+                  <label class="field">
+                    <span class="field-label">结束时刻（可选）</span>
+                    <input v-model="form.endTime" type="time" />
+                  </label>
+                </div>
+              </div>
+            </div>
+          </Transition>
 
           <div class="grid-2">
             <label class="field">
               <span class="field-label">重复规律</span>
-              <select v-model="form.recurrence">
-                <option value="none">不重复（一次性）</option>
-                <option value="daily">每天</option>
-                <option value="weekly">每周（按星期）</option>
-                <option value="monthly">每月（按日期）</option>
-              </select>
+              <UiSelect v-model="form.recurrence" :options="RECURRENCE_OPTIONS" aria-label="重复规律" />
             </label>
 
             <label v-if="form.recurrence !== 'none'" class="field">
@@ -108,42 +111,46 @@
 
             <label v-else-if="isEdit" class="field">
               <span class="field-label">状态</span>
-              <select v-model="form.status">
-                <option value="planned">计划中</option>
-                <option value="done">已完成</option>
-                <option value="cancelled">已取消</option>
-              </select>
+              <UiSelect v-model="form.status" :options="ONCE_STATUS_OPTIONS" aria-label="状态" />
             </label>
           </div>
 
-          <div v-if="form.recurrence === 'weekly'" class="field">
-            <span class="field-label">每周几重复</span>
-            <div class="weekdays">
-              <button
-                v-for="w in WEEKDAYS"
-                :key="w.iso"
-                type="button"
-                class="wd-btn"
-                :class="{ on: form.weekdays.includes(w.iso) }"
-                @click="toggleWeekday(w.iso)"
-              >
-                {{ w.label }}
-              </button>
+          <Transition name="collapse">
+            <div v-if="form.recurrence === 'weekly'" class="collapse-wrap">
+              <div>
+                <div class="field">
+                  <span class="field-label">每周几重复</span>
+                  <div class="weekdays">
+                    <button
+                      v-for="w in WEEKDAYS"
+                      :key="w.iso"
+                      type="button"
+                      class="wd-btn"
+                      :class="{ on: form.weekdays.includes(w.iso) }"
+                      @click="toggleWeekday(w.iso)"
+                    >
+                      {{ w.label }}
+                    </button>
+                  </div>
+                </div>
+              </div>
             </div>
-          </div>
+          </Transition>
 
-          <label v-if="form.recurrence === 'monthly'" class="field">
-            <span class="field-label">每月几号（遇小月自动落到月末）</span>
-            <input v-model.number="form.monthDay" type="number" min="1" max="31" required />
-          </label>
+          <Transition name="collapse">
+            <div v-if="form.recurrence === 'monthly'" class="collapse-wrap">
+              <div>
+                <label class="field">
+                  <span class="field-label">每月几号（遇小月自动落到月末）</span>
+                  <input v-model.number="form.monthDay" type="number" min="1" max="31" required />
+                </label>
+              </div>
+            </div>
+          </Transition>
 
           <label v-if="isEdit && form.recurrence !== 'none'" class="field">
             <span class="field-label">整条规律状态</span>
-            <select v-model="form.status">
-              <option value="planned">计划中（生效）</option>
-              <option value="done">已结束</option>
-              <option value="cancelled">已停用</option>
-            </select>
+            <UiSelect v-model="form.status" :options="RULE_STATUS_OPTIONS" aria-label="整条规律状态" />
           </label>
 
           <label class="check-row">
@@ -173,7 +180,7 @@
 /** 新建与编辑日程规划母规则的对话框。
  * 字段与约束严格对应后端 ScheduleItemCreateIn / ScheduleItemPatchIn，
  * 支持单次与每天/每周/每月定期规划、时间粒度切换和远期预告开关。 */
-import { computed, reactive, ref, watch } from "vue";
+import { computed, nextTick, reactive, ref, watch } from "vue";
 import type {
   ScheduleCategory,
   ScheduleCertainty,
@@ -186,6 +193,50 @@ import type {
 } from "../../api/types";
 import { useEscapeClose } from "../../composables/useEscapeClose";
 import DialogTransition from "../../components/DialogTransition.vue";
+import UiSelect from "../../components/UiSelect.vue";
+
+const CATEGORY_OPTIONS = [
+  { value: "live", label: "直播" },
+  { value: "event", label: "活动" },
+  { value: "task", label: "任务" },
+  { value: "rest", label: "休息" },
+];
+
+const CERTAINTY_OPTIONS = [
+  { value: "confirmed", label: "已敲定" },
+  { value: "tentative", label: "暂定" },
+];
+
+const VISIBILITY_OPTIONS = [
+  { value: "public", label: "公开" },
+  { value: "group", label: "仅群聊" },
+  { value: "private", label: "仅私聊" },
+];
+
+const TIME_MODE_OPTIONS = [
+  { value: "slot", label: "作息时段" },
+  { value: "exact", label: "具体时刻" },
+  { value: "all_day", label: "全天" },
+];
+
+const RECURRENCE_OPTIONS = [
+  { value: "none", label: "不重复（一次性）" },
+  { value: "daily", label: "每天" },
+  { value: "weekly", label: "每周（按星期）" },
+  { value: "monthly", label: "每月（按日期）" },
+];
+
+const ONCE_STATUS_OPTIONS = [
+  { value: "planned", label: "计划中" },
+  { value: "done", label: "已完成" },
+  { value: "cancelled", label: "已取消" },
+];
+
+const RULE_STATUS_OPTIONS = [
+  { value: "planned", label: "计划中（生效）" },
+  { value: "done", label: "已结束" },
+  { value: "cancelled", label: "已停用" },
+];
 
 const SLOT_OPTIONS: Array<{ key: Exclude<ScheduleSlotKey, "">; label: string }> = [
   { key: "morning", label: "上午" },
@@ -210,6 +261,8 @@ const props = defineProps<{
   item?: ScheduleItem | null;
   /** 新建时的默认起始日期（YYYY-MM-DD）。 */
   defaultDate: string;
+  /** 新建时预填的起止时刻（从时间图上划出来的）；给了就默认“具体时刻”并填好这两个值。 */
+  defaultTimes?: { start: string; end: string } | null;
   busy?: boolean;
 }>();
 
@@ -223,6 +276,7 @@ useEscapeClose(() => props.visible, () => emit("close"));
 
 const isEdit = computed(() => props.item !== null && props.item !== undefined);
 const errorMsg = ref("");
+const titleInput = ref<HTMLInputElement | null>(null);
 
 const form = reactive({
   title: "",
@@ -289,13 +343,15 @@ watch(
       form.startDate = baseDate;
       form.timeMode = "exact";
       form.slotKey = "evening";
-      form.startTime = "20:00";
-      form.endTime = "";
+      form.startTime = props.defaultTimes?.start ?? "20:00";
+      form.endTime = props.defaultTimes?.end ?? "";
       form.recurrence = "none";
       form.weekdays = [isoWeekdayOf(baseDate)];
       form.monthDay = dayOfMonthOf(baseDate);
       form.untilDate = "";
       form.pinPreview = false;
+      // 从时间图上划出来的：时间已经定好，光标直接落在标题里，打字就行。
+      if (props.defaultTimes) void nextTick(() => titleInput.value?.focus());
     }
   },
 );
@@ -311,6 +367,21 @@ watch(
     }
   },
 );
+
+/** 读数牌上的时长：按作息日窗口算，结束早于开始时按跨过午夜处理。 */
+const draftDurationText = computed<string>(() => {
+  const toMin = (clock: string): number | null => {
+    const m = /^(\d{1,2}):(\d{2})$/.exec(clock.trim());
+    return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+  };
+  const start = toMin(form.startTime);
+  const end = toMin(form.endTime);
+  if (start === null || end === null) return "";
+  const span = end > start ? end - start : end + 1440 - start;
+  const hours = Math.floor(span / 60);
+  const rest = span % 60;
+  return hours === 0 ? `${rest} 分钟` : rest === 0 ? `${hours} 小时` : `${hours} 小时 ${rest} 分`;
+});
 
 function toggleWeekday(iso: number): void {
   if (form.weekdays.includes(iso)) {
@@ -374,6 +445,42 @@ function submit(): void {
   overflow-y: auto;
 }
 
+/* 划出来的那一段：深色底的读数牌，起止时刻用窄体大字发青光。 */
+.draft-readout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+  margin: 0 0 14px;
+  padding: 12px 16px;
+  border-radius: var(--radius-lg);
+  background: var(--deck);
+  color: var(--deck-soft);
+  box-shadow: inset 0 0 0 1px var(--deck-line), inset 4px 0 0 var(--teal);
+  font-size: var(--font-size-sm);
+}
+
+.draft-range {
+  font-family: var(--font-display);
+  font-size: 34px;
+  line-height: 1;
+  font-weight: 600;
+  color: #7cc7c9;
+  text-shadow: 0 0 20px rgba(84, 168, 171, 0.45);
+}
+
+.draft-range i {
+  font-style: normal;
+  margin: 0 8px;
+  color: var(--deck-soft);
+  font-size: 22px;
+}
+
+.draft-dur {
+  margin-left: auto;
+  color: var(--deck-ink);
+}
+
 .field {
   display: flex;
   flex-direction: column;
@@ -413,6 +520,19 @@ function submit(): void {
   font: inherit;
   font-size: var(--font-size-sm);
   cursor: pointer;
+  transition:
+    background-color var(--dur-1) var(--ease-std),
+    border-color var(--dur-1) var(--ease-std),
+    color var(--dur-1) var(--ease-std),
+    transform var(--dur-2) var(--ease-spring);
+}
+
+.wd-btn:hover {
+  border-color: var(--ink2);
+}
+
+.wd-btn:active {
+  transform: scale(0.92);
 }
 
 .wd-btn.on {

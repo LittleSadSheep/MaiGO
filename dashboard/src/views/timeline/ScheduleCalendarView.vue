@@ -4,9 +4,11 @@
       <div class="panel cal-box">
         <div class="cal-head">
           <div class="row">
-            <button class="btn btn-quiet" type="button" @click="shiftMonth(-1)">上个月</button>
-            <b class="cal-title">{{ monthTitle }}</b>
-            <button class="btn btn-quiet" type="button" @click="shiftMonth(1)">下个月</button>
+            <button class="btn btn-quiet" type="button" @click="shiftMonth(-1)">‹ 上个月</button>
+            <SpringSwap axis="x" :direction="monthDir" :distance="18" inline>
+              <b :key="monthKey" class="cal-title">{{ monthTitle }}</b>
+            </SpringSwap>
+            <button class="btn btn-quiet" type="button" @click="shiftMonth(1)">下个月 ›</button>
             <button v-if="!isCurrentMonth" class="btn btn-quiet" type="button" @click="goCurrentMonth">回到本月</button>
           </div>
           <label class="toggle-cancelled">
@@ -19,51 +21,49 @@
           <span v-for="w in WEEK_HEADERS" :key="w" class="cal-wh">{{ w }}</span>
         </div>
 
-        <div class="cal-grid">
-          <div
-            v-for="cell in calendarCells"
-            :key="cell.dayKey"
-            class="cal-cell"
-            :class="{
-              'is-other': !cell.inMonth,
-              'is-today': cell.dayKey === currentDay,
-              'is-selected': cell.dayKey === selectedDay,
-            }"
-            @click="emit('select-day', cell.dayKey)"
-            @dblclick="emit('create', cell.dayKey)"
-          >
-            <div class="cell-head">
-              <span class="cell-num">{{ cell.dayNum }}</span>
-              <button
-                class="cell-add"
-                type="button"
-                title="在这一天新增规划"
-                @click.stop="emit('create', cell.dayKey)"
-              >
-                +
-              </button>
-            </div>
-
-            <div class="cell-items">
-              <div
-                v-for="occ in cell.visibleItems"
-                :key="`${occ.item_id}-${occ.original_date}-${occ.date_key}`"
-                class="cal-chip"
-                :class="{
-                  'is-live': occ.category === 'live' && occ.status === 'planned',
-                  'is-tentative': occ.certainty === 'tentative' && occ.status === 'planned',
-                  'is-done': occ.status === 'done',
-                  'is-cancelled': occ.status === 'cancelled',
-                }"
-                :title="`${occ.time_label} ${occ.title}`"
-              >
-                <span class="chip-time">{{ shortTime(occ) }}</span>
-                <span class="chip-text">{{ occ.is_recurring ? "↻ " : "" }}{{ occ.title }}</span>
+        <!-- 翻月时用无阻塞弹簧横向推进，连续狂点上个月/下个月可直接打断。
+             点击任意一天直接进入那一天的按日视图；悬停时右侧同步预览当日安排。 -->
+        <SpringSwap axis="x" :direction="monthDir" :distance="32">
+          <div :key="monthKey" class="cal-grid" @pointerleave="hoverDay = ''">
+            <div
+              v-for="cell in calendarCells"
+              :key="cell.dayKey"
+              class="cal-cell"
+              :class="{
+                'is-other': !cell.inMonth,
+                'is-today': cell.dayKey === currentDay,
+                'is-selected': cell.dayKey === previewDay,
+              }"
+              :title="`点击进入 ${formatDayLabel(cell.dayKey)} 的按日视图`"
+              @pointerenter="hoverDay = cell.dayKey"
+              @click="emit('open-day-view', cell.dayKey)"
+            >
+              <div class="cell-head">
+                <span class="cell-num">{{ cell.dayNum }}</span>
+                <span class="cell-go" aria-hidden="true">›</span>
               </div>
-              <div v-if="cell.extraCount > 0" class="chip-more">+{{ cell.extraCount }} 项</div>
+
+              <div class="cell-items">
+                <div
+                  v-for="occ in cell.visibleItems"
+                  :key="`${occ.item_id}-${occ.original_date}-${occ.date_key}`"
+                  class="cal-chip"
+                  :class="{
+                    'is-live': occ.category === 'live' && occ.status === 'planned',
+                    'is-tentative': occ.certainty === 'tentative' && occ.status === 'planned',
+                    'is-done': occ.status === 'done',
+                    'is-cancelled': occ.status === 'cancelled',
+                  }"
+                  :title="`${occ.time_label} ${occ.title}`"
+                >
+                  <span class="chip-time">{{ shortTime(occ) }}</span>
+                  <span class="chip-text">{{ occ.is_recurring ? "↻ " : "" }}{{ occ.title }}</span>
+                </div>
+                <div v-if="cell.extraCount > 0" class="chip-more">+{{ cell.extraCount }} 项</div>
+              </div>
             </div>
           </div>
-        </div>
+        </SpringSwap>
       </div>
 
       <!-- 底部：全部定期与远期规划母规则列表，便于统一查看、启停或编辑 -->
@@ -80,7 +80,7 @@
           还没有定期重复或勾选远期预告的规划。点击“+ 新增规划”并在重复规律中选择每天 / 每周 / 每月即可。
         </p>
 
-        <ul v-else class="rule-list">
+        <TransitionGroup v-else name="list" tag="ul" class="rule-list">
           <li v-for="item in recurringOrPinned" :key="item.id" class="rule-row">
             <div class="rule-info">
               <div class="rule-title">
@@ -96,13 +96,13 @@
             </div>
             <button class="btn btn-quiet" type="button" @click="emit('edit-item', item.id)">编辑</button>
           </li>
-        </ul>
+        </TransitionGroup>
       </div>
     </div>
 
     <aside class="cal-aside">
       <ScheduleDayPanel
-        :day-key="selectedDay"
+        :day-key="previewDay"
         :heading="selectedDayHeading"
         :subtitle="selectedDaySubtitle"
         :occurrences="selectedDayOccurrences"
@@ -114,8 +114,8 @@
         @cancel-once="(occ) => emit('cancel-once', occ)"
       />
       <div class="panel aside-jump">
-        <button class="btn" type="button" @click="emit('open-day-view', selectedDay)">
-          切到 {{ formatDayLabel(selectedDay) }} 的按日视图
+        <button class="btn" type="button" @click="emit('open-day-view', previewDay)">
+          进入 {{ formatDayLabel(previewDay) }} 的按日视图
         </button>
       </div>
     </aside>
@@ -134,6 +134,7 @@ import {
 } from "../../constants/labels";
 import { formatDayLabel, formatWeekday, shiftDayKey } from "./format";
 import ScheduleDayPanel from "./ScheduleDayPanel.vue";
+import SpringSwap from "../../components/SpringSwap.vue";
 
 const WEEK_HEADERS = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
 
@@ -159,6 +160,11 @@ const emit = defineEmits<{
 }>();
 
 const showCancelled = ref(false);
+/** 翻月滑动方向：下个月为 1，上个月为 -1。 */
+const monthDir = ref<1 | -1>(1);
+/** 鼠标悬停在月历格子上时右侧联动预览那一天；离开月历网格回到当前选中日。 */
+const hoverDay = ref("");
+const previewDay = computed(() => hoverDay.value || props.selectedDay);
 
 const monthParts = computed(() => {
   const m = /^(\d{4})-(\d{2})$/.exec(props.monthKey);
@@ -174,6 +180,7 @@ const monthTitle = computed(() => `${monthParts.value.year} 年 ${monthParts.val
 const isCurrentMonth = computed(() => props.currentDay.slice(0, 7) === props.monthKey);
 
 function shiftMonth(delta: number): void {
+  monthDir.value = delta > 0 ? 1 : -1;
   const { year, month } = monthParts.value;
   const d = new Date(Date.UTC(year, month - 1 + delta, 1));
   const nextKey = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
@@ -182,7 +189,9 @@ function shiftMonth(delta: number): void {
 
 function goCurrentMonth(): void {
   if (!props.currentDay) return;
-  emit("change-month", props.currentDay.slice(0, 7));
+  const targetMonth = props.currentDay.slice(0, 7);
+  monthDir.value = targetMonth >= props.monthKey ? 1 : -1;
+  emit("change-month", targetMonth);
   emit("select-day", props.currentDay);
 }
 
@@ -229,15 +238,15 @@ const calendarCells = computed<CalendarCell[]>(() => {
 });
 
 const selectedDayOccurrences = computed(() => {
-  const all = props.occurrences.filter((o) => o.date_key === props.selectedDay);
+  const all = props.occurrences.filter((o) => o.date_key === previewDay.value);
   return showCancelled.value ? all : all.filter((o) => o.status !== "cancelled");
 });
 
-const selectedDayHeading = computed(() => `${formatDayLabel(props.selectedDay)} ${formatWeekday(props.selectedDay)}`);
+const selectedDayHeading = computed(() => `${formatDayLabel(previewDay.value)} ${formatWeekday(previewDay.value)}`);
 const selectedDaySubtitle = computed(() => {
-  if (props.selectedDay === props.currentDay) return "今天 · 点条目可标完成、单次改期或编辑规律";
-  if (props.selectedDay > props.currentDay) return "未来日期 · 录入后会按可见范围注入麦麦近期背景";
-  return "过去日期 · 可回顾当时排期或补标完成状态";
+  if (previewDay.value === props.currentDay) return "今天 · 点击日历任意一天进入按日视图";
+  if (previewDay.value > props.currentDay) return "未来日期 · 点击日历格子可直接进入按日划时段";
+  return "过去日期 · 点击日历格子可回顾当日时间线";
 });
 
 const recurringOrPinned = computed(() =>
@@ -330,11 +339,22 @@ function shortTime(occ: ScheduleOccurrence): string {
   flex-direction: column;
   gap: 4px;
   cursor: pointer;
-  transition: border-color var(--dur-1) var(--ease-std), background-color var(--dur-1) var(--ease-std);
+  transition:
+    border-color var(--dur-1) var(--ease-std),
+    background-color var(--dur-1) var(--ease-std),
+    box-shadow var(--dur-2) var(--ease-std),
+    transform var(--dur-2) var(--ease-spring);
 }
 
 .cal-cell:hover {
   background: var(--row-hover);
+  border-color: var(--ink2);
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-1);
+}
+
+.cal-cell:active {
+  transform: translateY(0);
 }
 
 .cal-cell.is-other {
@@ -367,27 +387,27 @@ function shortTime(occ: ScheduleOccurrence): string {
 }
 
 .cal-cell.is-today .cell-num {
-  background: var(--ink);
-  color: var(--on-ink);
+  background: var(--red);
+  color: var(--white);
 }
 
-.cell-add {
-  border: none;
-  background: transparent;
-  color: var(--ink2);
+.cell-go {
   font-size: 14px;
   line-height: 1;
-  width: 20px;
-  height: 20px;
-  border-radius: 4px;
-  cursor: pointer;
+  color: var(--ink2);
   opacity: 0;
-  transition: opacity var(--dur-1) var(--ease-std);
+  transform: translateX(-4px);
+  transition:
+    opacity var(--dur-1) var(--ease-std),
+    transform var(--dur-2) var(--ease-out),
+    color var(--dur-1) var(--ease-std);
 }
 
-.cal-cell:hover .cell-add,
-.cal-cell.is-selected .cell-add {
+.cal-cell:hover .cell-go,
+.cal-cell.is-selected .cell-go {
   opacity: 1;
+  transform: translateX(0);
+  color: var(--red);
 }
 
 .cell-add:hover {
@@ -468,6 +488,11 @@ function shortTime(occ: ScheduleOccurrence): string {
   margin-bottom: 10px;
 }
 
+.rules-head > div {
+  min-width: 0;
+  flex: 1;
+}
+
 .rules-head .hint {
   margin: 4px 0 0;
 }
@@ -500,6 +525,11 @@ function shortTime(occ: ScheduleOccurrence): string {
   border-radius: var(--radius);
   border: 1px solid var(--rule);
   background: var(--paper);
+}
+
+.rule-row > div {
+  min-width: 0;
+  flex: 1;
 }
 
 .rule-title {

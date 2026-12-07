@@ -7,16 +7,8 @@
           按天数与可见范围导出 Markdown 日常记录文本。这里的可见范围只决定导出文件本身包含哪些内容，和看板页面显示什么无关。
         </p>
         <div class="row">
-          <select v-model.number="days" aria-label="导出天数">
-            <option :value="1">最近 1 天</option>
-            <option :value="3">最近 3 天</option>
-            <option :value="7">最近 7 天</option>
-          </select>
-          <select v-model="visibility" aria-label="导出可见范围">
-            <option value="public">公开</option>
-            <option value="group">群聊</option>
-            <option value="private">私聊（完整含私聊）</option>
-          </select>
+          <UiSelect v-model="days" :options="DAYS_OPTIONS" aria-label="导出天数" />
+          <UiSelect v-model="visibility" :options="VISIBILITY_OPTIONS" aria-label="导出可见范围" />
           <button class="btn btn-ink" type="button" :disabled="running" @click="generate">
             {{ running ? "生成中…" : "生成" }}
           </button>
@@ -46,6 +38,19 @@ import { useAction } from "../../composables/useAction";
 import { useEscapeClose } from "../../composables/useEscapeClose";
 import { useMessages } from "../../composables/useMessages";
 import DialogTransition from "../../components/DialogTransition.vue";
+import UiSelect from "../../components/UiSelect.vue";
+
+const DAYS_OPTIONS = [
+  { value: 1, label: "最近 1 天" },
+  { value: 3, label: "最近 3 天" },
+  { value: 7, label: "最近 7 天" },
+];
+
+const VISIBILITY_OPTIONS = [
+  { value: "public", label: "公开" },
+  { value: "group", label: "群聊" },
+  { value: "private", label: "私聊（完整含私聊）" },
+];
 
 const props = defineProps<{
   visible: boolean;

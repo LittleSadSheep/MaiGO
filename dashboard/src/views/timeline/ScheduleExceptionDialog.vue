@@ -10,11 +10,7 @@
         <form class="stack" @submit.prevent="submit">
           <label class="field">
             <span class="field-label">调整方式</span>
-            <select v-model="form.action">
-              <option value="override">临时修改（改期 / 改时间 / 改内容）</option>
-              <option value="done">仅标记这一次已完成</option>
-              <option value="cancelled">仅取消这一次（跳过当天）</option>
-            </select>
+            <UiSelect v-model="form.action" :options="ACTION_OPTIONS" aria-label="调整方式" />
           </label>
 
           <template v-if="form.action === 'override'">
@@ -26,10 +22,7 @@
 
               <label class="field">
                 <span class="field-label">确认程度</span>
-                <select v-model="form.certainty">
-                  <option value="confirmed">已敲定</option>
-                  <option value="tentative">暂定</option>
-                </select>
+                <UiSelect v-model="form.certainty" :options="CERTAINTY_OPTIONS" aria-label="确认程度" />
               </label>
             </div>
 
@@ -45,16 +38,12 @@
 
             <label class="field">
               <span class="field-label">时间粒度</span>
-              <select v-model="form.timeMode">
-                <option value="slot">作息时段</option>
-                <option value="exact">具体时刻</option>
-                <option value="all_day">全天</option>
-              </select>
+              <UiSelect v-model="form.timeMode" :options="TIME_MODE_OPTIONS" aria-label="时间粒度" />
             </label>
 
             <label v-if="form.timeMode === 'slot'" class="field">
               <span class="field-label">时段</span>
-              <div class="seg">
+              <div class="seg" v-slide-indicator="{ variant: 'pill' }">
                 <button
                   v-for="s in SLOT_OPTIONS"
                   :key="s.key"
@@ -113,6 +102,24 @@ import type {
 } from "../../api/types";
 import { useEscapeClose } from "../../composables/useEscapeClose";
 import DialogTransition from "../../components/DialogTransition.vue";
+import UiSelect from "../../components/UiSelect.vue";
+
+const ACTION_OPTIONS = [
+  { value: "override", label: "临时修改（改期 / 改时间 / 改内容）" },
+  { value: "done", label: "仅标记这一次已完成" },
+  { value: "cancelled", label: "仅取消这一次（跳过当天）" },
+];
+
+const CERTAINTY_OPTIONS = [
+  { value: "confirmed", label: "已敲定" },
+  { value: "tentative", label: "暂定" },
+];
+
+const TIME_MODE_OPTIONS = [
+  { value: "slot", label: "作息时段" },
+  { value: "exact", label: "具体时刻" },
+  { value: "all_day", label: "全天" },
+];
 
 const SLOT_OPTIONS: Array<{ key: Exclude<ScheduleSlotKey, "">; label: string }> = [
   { key: "morning", label: "上午" },

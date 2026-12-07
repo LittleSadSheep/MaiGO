@@ -18,7 +18,7 @@
       <p class="hint">未录入日程时，麦麦会明确知道这段时间尚未定档，不会自行许诺开播时间或活动。</p>
     </div>
 
-    <ul v-else class="occ-list">
+    <TransitionGroup v-else name="list" tag="ul" class="occ-list">
       <li
         v-for="occ in occurrences"
         :key="`${occ.item_id}-${occ.original_date}-${occ.date_key}`"
@@ -94,7 +94,7 @@
           </button>
         </div>
       </li>
-    </ul>
+    </TransitionGroup>
   </section>
 </template>
 
@@ -140,7 +140,13 @@ const activeCount = computed(() => props.occurrences.filter((o) => o.status === 
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
+}
+
+/* 标题与副标题列可换行收缩，绝不把右侧的“+ 新增规划”按钮压扁。 */
+.sched-head > div {
+  min-width: 0;
+  flex: 1;
 }
 
 .sub {
@@ -150,8 +156,10 @@ const activeCount = computed(() => props.occurrences.filter((o) => o.status === 
 
 .cnt {
   margin-left: 6px;
-  color: var(--ink2);
-  font-weight: 500;
+  color: var(--teal);
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 600;
 }
 
 .empty-box {
@@ -170,6 +178,7 @@ const activeCount = computed(() => props.occurrences.filter((o) => o.status === 
 }
 
 .occ-list {
+  position: relative;
   list-style: none;
   margin: 0;
   padding: 0;
@@ -179,13 +188,37 @@ const activeCount = computed(() => props.occurrences.filter((o) => o.status === 
 }
 
 .occ-card {
-  padding: 10px 12px;
+  position: relative;
+  padding: 10px 12px 10px 14px;
   border-radius: var(--radius);
   border: 1px solid var(--rule);
+  border-left: 3px solid var(--teal);
   background: var(--paper);
   display: flex;
   flex-direction: column;
   gap: 6px;
+  /* 逐张浮上来；悬停时往右挪一点、左边青线发光，和时间图上的规划块对应起来。 */
+  animation: rise-in 420ms var(--ease-out) backwards;
+  transition:
+    transform var(--dur-2) var(--ease-out),
+    box-shadow var(--dur-2) var(--ease-std);
+}
+
+.occ-card:nth-child(2) {
+  animation-delay: 50ms;
+}
+
+.occ-card:nth-child(3) {
+  animation-delay: 100ms;
+}
+
+.occ-card:nth-child(n + 4) {
+  animation-delay: 150ms;
+}
+
+.occ-card:hover {
+  transform: translateX(2px);
+  box-shadow: -3px 0 12px -4px var(--teal-glow);
 }
 
 .occ-card.is-tentative {
@@ -213,8 +246,9 @@ const activeCount = computed(() => props.occurrences.filter((o) => o.status === 
 }
 
 .occ-time {
-  font-weight: 600;
-  color: var(--ink);
+  font-weight: 500;
+  color: var(--teal);
+  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 

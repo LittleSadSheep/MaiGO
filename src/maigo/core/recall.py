@@ -29,6 +29,7 @@ from maigo.config import EmbeddingConfig
 from maigo.core.digest_rules import is_hollow_interaction
 from maigo.core.identity import IdentityService
 from maigo.core.models import (
+    DailyChronicleRow,
     EpisodeRecordRow,
     EpisodeRow,
     ExperienceEventRow,
@@ -48,11 +49,30 @@ from maigo.core.privacy import (
 from maigo.core.schedule import (
     SCHEDULE_CATEGORY_LABELS,
     SCHEDULE_CERTAINTY_LABELS,
+    expand_schedule_range,
+    format_time_label,
     next_occurrence_label,
+)
+from maigo.core.time_semantics import (
+    SLOT_BASE_LABELS,
+    ResolvedTimeWindow,
+    SourceFilter,
+    compute_workday_date,
+    extract_time_window_from_query,
+    format_cn_date_with_rel,
+    format_episode_time_span,
+    format_local_datetime,
+    has_pre_recall_time_intent,
+    is_live_session_intent,
+    is_schedule_intent,
+    is_timetable_overview_query,
+    resolve_source_filter,
+    resolve_time_window,
 )
 from maigo.runtime import ClockMs, get_logger, now_ms
 from maigo.storage.db import MaiGODatabase
 from maigo.storage.repos import (
+    DailyChronicleRepo,
     EmbeddingRepo,
     EpisodeRepo,
     ExperienceEventRepo,
@@ -334,14 +354,18 @@ class HybridRecallService:
         embedding_config: Optional[EmbeddingConfig] = None,
         embedding_client: Optional[EmbeddingClient] = None,
         timezone_offset_hours: int = 8,
+        day_rollover_hour: int = 4,
         clock_ms: ClockMs = now_ms,
     ) -> None:
         self._db = db
         self._identity = identity
         self._config = embedding_config or EmbeddingConfig()
+        self._tz_offset = timezone_offset_hours
+        self._rollover_hour = day_rollover_hour
         self._tz = timezone(timedelta(hours=timezone_offset_hours))
         self._clock_ms = clock_ms
         self._events = ExperienceEventRepo(clock_ms=clock_ms)
+        self._chronicle = DailyChronicleRepo(clock_ms=clock_ms)
         self._anchors = PersonaAnchorRepo(clock_ms=clock_ms)
         self._arcs = LifeArcRepo(clock_ms=clock_ms)
         self._embeddings = EmbeddingRepo(clock_ms=clock_ms)
@@ -448,6 +472,11 @@ class HybridRecallService:
         """返回当前检索模式（hybrid=稀疏+向量融合 / sparse=纯单机稀疏）。"""
         return "hybrid" if self._client is not None and bool(self._client.model_name.strip()) else "sparse"
 
+    def _datetime_tag(self, ts_ms: int) -> str:
+        if ts_ms <= 0:
+            return ""
+        return format_local_datetime(ts_ms, timezone_offset_hours=self._tz_offset)
+
     def _date_tag(self, ts_ms: int) -> str:
         if ts_ms <= 0:
             return ""
@@ -513,15 +542,18 @@ class HybridRecallService:
 
     async def recall(
         self,
-        query: str,
+        query: str = "",
         *,
         days: int = 30,
         limit: int = 5,
         target_visibility: str = "public",
         exclude_branch: Optional[str] = None,
         high_confidence_only: bool = False,
+        time_range: Optional[str] = None,
+        source: Optional[str] = None,
+        reference_time_ms: Optional[int] = None,
     ) -> str:
-        """执行多源混合召回并输出脱敏、带日期与场次锚点的回想文本。"""
+        """执行双通路召回（按日期时间表翻看 / 按主题混合检索）并输出带绝对时间锚点的回想文本。"""
         result = await self.recall_structured(
             query,
             days=days,
@@ -529,33 +561,129 @@ class HybridRecallService:
             target_visibility=target_visibility,
             exclude_branch=exclude_branch,
             high_confidence_only=high_confidence_only,
+            time_range=time_range,
+            source=source,
+            reference_time_ms=reference_time_ms,
         )
         if result.text:
             return result.text
         if high_confidence_only:
             return ""
+        clean_q = (query or "").strip()
+        clean_tr = (time_range or "").strip()
+        src_filter = resolve_source_filter(source)
+        src_part = f"（来源：{src_filter.label}）" if src_filter is not None else ""
+        now = int(reference_time_ms) if reference_time_ms is not None and reference_time_ms > 0 else int(self._clock_ms())
+        if clean_tr:
+            win = resolve_time_window(
+                clean_tr,
+                reference_ms=now,
+                day_rollover_hour=self._rollover_hour,
+                timezone_offset_hours=self._tz_offset,
+            )
+            if win is None:
+                return f"无法识别时间范围「{clean_tr}」，可传如「昨晚」「昨天」「前天」「2026-12-06」「明天」「下周」「最近一场直播」。"
+            if clean_q:
+                return f"在「{win.label}」{src_part}里没有找到与「{clean_q}」相关的跨端记录。"
+            return f"在「{win.label}」{src_part}里没有找到跨端记录。"
         if int(days) > 0:
-            return f"最近 {days} 天里没有找到与「{query}」相关的跨端记录。"
-        return f"没有找到与「{query}」相关的跨端记录。"
+            return f"最近 {days} 天{src_part}里没有找到与「{clean_q}」相关的跨端记录。"
+        return f"没有找到{src_part}与「{clean_q}」相关的跨端记录。"
 
     async def recall_structured(
         self,
-        query: str,
+        query: str = "",
         *,
         days: int = 30,
         limit: int = 5,
         target_visibility: str = "public",
         exclude_branch: Optional[str] = None,
         high_confidence_only: bool = False,
+        time_range: Optional[str] = None,
+        source: Optional[str] = None,
+        reference_time_ms: Optional[int] = None,
     ) -> RecallResult:
-        """执行六源混合检索并返回带置信度标记的结构化结果，供自动预召回判断是否注入。"""
+        """执行双通路检索（时间表按日期直查 + 多源稀疏/向量混合检索）并返回结构化结果。
+
+        执行顺序：
+        1. 先按显式 ``time_range`` 或自然语言 ``query`` 抽取绝对时间窗 ``[start_ms, end_ms)`` 与来源筛选 ``source``；
+        2. 若命中有明确时间窗且剩余查询属泛指时间表/直播时间/日程查询，直接走时间表直查通路（对齐 WebUI 日程表）；
+        3. 否则走多源稀疏 + 语义向量混合检索通路，并在全部候选源上严格应用时间上下界与来源筛选。
+        """
         vis_level = normalize_visibility(target_visibility, default="public")
         vis_allowed = allowed_visibilities(vis_level)
-        now = int(self._clock_ms())
-        since_ms = 0 if int(days) <= 0 else now - int(days) * _DAY_MS
+        now = int(reference_time_ms) if reference_time_ms is not None and reference_time_ms > 0 else int(self._clock_ms())
+        current_day = compute_workday_date(
+            now, day_rollover_hour=self._rollover_hour, timezone_offset_hours=self._tz_offset
+        ).isoformat()
         cap = max(1, int(limit))
-        terms = extract_query_terms(query)
         echo_branch = (exclude_branch or "").strip().lower()
+        src_filter = resolve_source_filter(source)
+
+        raw_query = (query or "").strip()
+        clean_tr = (time_range or "").strip()
+        window: Optional[ResolvedTimeWindow] = None
+        effective_query = raw_query
+        if clean_tr:
+            window = resolve_time_window(
+                clean_tr,
+                reference_ms=now,
+                day_rollover_hour=self._rollover_hour,
+                timezone_offset_hours=self._tz_offset,
+            )
+            if window is None and not raw_query:
+                return RecallResult(text="", hits=[], strong_hit=False)
+        elif raw_query:
+            window, remaining_q = extract_time_window_from_query(
+                raw_query,
+                reference_ms=now,
+                day_rollover_hour=self._rollover_hour,
+                timezone_offset_hours=self._tz_offset,
+            )
+            if window is not None:
+                effective_query = remaining_q
+
+        # 通路 1：按日期/时段直查时间表（对应 WebUI 日程表视图：规划 + 直播场次精确起止 + 时段纪要 + 高信号记录）
+        if window is not None and (window.last_live_only or is_timetable_overview_query(effective_query)):
+            if high_confidence_only and not clean_tr and not has_pre_recall_time_intent(raw_query):
+                return RecallResult(text="", hits=[], strong_hit=False)
+            return await self._recall_timetable(
+                window=window,
+                raw_query=raw_query,
+                current_day=current_day,
+                now_ms_val=now,
+                cap=cap,
+                vis_level=vis_level,
+                vis_allowed=vis_allowed,
+                echo_branch=echo_branch,
+                high_confidence_only=high_confidence_only,
+                src_filter=src_filter,
+            )
+
+        if not effective_query:
+            return RecallResult(text="", hits=[], strong_hit=False)
+
+        # 通路 2：按主题做稀疏 + 语义向量混合检索，同时叠加精确时间上下界与来源筛选
+        if window is not None:
+            since_ms = window.start_ms
+            until_ms: Optional[int] = window.end_ms
+            chronicle_start_day: Optional[str] = window.day_keys[0] if window.day_keys else None
+            chronicle_end_day: Optional[str] = window.day_keys[-1] if window.day_keys else None
+            chronicle_slots = window.slot_keys
+        else:
+            since_ms = 0 if int(days) <= 0 else now - int(days) * _DAY_MS
+            until_ms = None
+            chronicle_start_day = (
+                compute_workday_date(
+                    since_ms, day_rollover_hour=self._rollover_hour, timezone_offset_hours=self._tz_offset
+                ).isoformat()
+                if since_ms > 0
+                else None
+            )
+            chronicle_end_day = None
+            chronicle_slots = None
+
+        terms = extract_query_terms(effective_query)
 
         def _sparse_collect(conn: sqlite3.Connection) -> tuple[List[str], Dict[Tuple[str, int], _CandidateItem]]:
             all_ext_ids = [item.external_id for item in self._persons.list_all_identities(conn)]
@@ -571,103 +699,172 @@ class HybridRecallService:
 
             rank = 0
             # 1. L0 原件书库（适当扩大稀疏候选池，确保高信噪比档案/名册不被大量碎日志挤出初筛）
-            for rec in self._episodes.search_records(
-                conn, query=query, since_ms=since_ms, visibilities=vis_allowed, limit=max(cap * 4, 16)
-            ):
-                excluded, _same_speech = should_exclude_recall_item(
+            if src_filter is None or not src_filter.schedule_only:
+                for rec in self._episodes.search_records(
                     conn,
-                    self._identity,
-                    rec,
-                    item_type="record",
-                    echo_branch=echo_branch,
-                    high_confidence_only=high_confidence_only,
-                )
-                if excluded:
-                    continue
-                item = self._format_record(rec, _get_ep(rec.episode_id), all_ext_ids, terms, sparse_rank=rank)
-                cands[item.key] = item
-                rank += 1
+                    query=effective_query,
+                    since_ms=since_ms,
+                    until_ms=until_ms,
+                    visibilities=vis_allowed,
+                    limit=max(cap * 4, 16),
+                ):
+                    if src_filter is not None and not src_filter.matches_record(rec):
+                        continue
+                    excluded, _same_speech = should_exclude_recall_item(
+                        conn,
+                        self._identity,
+                        rec,
+                        item_type="record",
+                        echo_branch=echo_branch,
+                        high_confidence_only=high_confidence_only,
+                    )
+                    if excluded:
+                        continue
+                    item = self._format_record(rec, _get_ep(rec.episode_id), all_ext_ids, terms, sparse_rank=rank)
+                    cands[item.key] = item
+                    rank += 1
 
-            # 2. L0 场次概览（直接回答“哪一场直播”）
-            for ep in self._episodes.search_episodes(
-                conn, query=query, since_ms=since_ms, visibilities=vis_allowed, limit=cap
-            ):
-                item = self._format_episode(ep, all_ext_ids, terms, sparse_rank=rank)
-                cands[item.key] = item
-                rank += 1
-
-            # 3. L2 实体关系图谱
-            for rel in self._knowledge.search_relations(
-                conn, query=query, since_ms=since_ms, visibilities=vis_allowed, limit=cap * 2
-            ):
-                item = self._format_relation(rel, _get_ep(rel.episode_id), all_ext_ids, terms, sparse_rank=rank)
-                cands[item.key] = item
-                rank += 1
-
-            # 4. 观点与约定 & 持续主线
-            for anc in self._anchors.search(conn, query=query, visibilities=vis_allowed, limit=cap * 2):
-                excluded, _same_speech = should_exclude_recall_item(
+                # 2. L0 场次概览（直接回答“哪一场直播”并附精确起止时刻与时长）
+                for ep in self._episodes.search_episodes(
                     conn,
-                    self._identity,
-                    anc,
-                    item_type="anchor",
-                    echo_branch=echo_branch,
-                    high_confidence_only=high_confidence_only,
-                )
-                if excluded:
-                    continue
-                item = self._format_anchor(anc, all_ext_ids, terms, sparse_rank=rank)
-                cands[item.key] = item
-                rank += 1
+                    query=effective_query,
+                    since_ms=since_ms,
+                    until_ms=until_ms,
+                    visibilities=vis_allowed,
+                    limit=cap,
+                ):
+                    if src_filter is not None and not src_filter.matches_episode(ep):
+                        continue
+                    item = self._format_episode(ep, all_ext_ids, terms, sparse_rank=rank)
+                    cands[item.key] = item
+                    rank += 1
 
-            for arc in self._arcs.search(conn, query=query, visibilities=vis_allowed, limit=cap):
-                item = self._format_arc(arc, target_visibility=vis_level, all_ext_ids=all_ext_ids, terms=terms, sparse_rank=rank)
-                cands[item.key] = item
-                rank += 1
+                # 2.5 日内时段纪要（未指定单一非综合平台时纳入检索，补齐整段经历召回盲区）
+                if src_filter is None or src_filter.prefer_episodes:
+                    for ch in self._chronicle.search(
+                        conn,
+                        query=effective_query,
+                        target_visibility=vis_level,
+                        start_day=chronicle_start_day,
+                        end_day=chronicle_end_day,
+                        slot_keys=chronicle_slots,
+                        limit=cap,
+                    ):
+                        ch_item = self._format_chronicle(
+                            ch,
+                            target_visibility=vis_level,
+                            current_day=current_day,
+                            all_ext_ids=all_ext_ids,
+                            terms=terms,
+                            sparse_rank=rank,
+                        )
+                        if ch_item is not None:
+                            cands[ch_item.key] = ch_item
+                            rank += 1
 
-            # 4.5 远期/近期日程规划（方便群友询问下周/下月活动时直接查出排期）
-            sched_hits = self._schedule.search(conn, query=query, visibilities=vis_allowed, limit=cap)
-            if sched_hits:
-                sched_excs = self._schedule.list_exceptions(conn, item_ids=[s.id for s in sched_hits])
-                exc_by_item: Dict[int, List[ScheduleExceptionRow]] = {}
-                for exc in sched_excs:
-                    exc_by_item.setdefault(exc.item_id, []).append(exc)
-                today_key = datetime.fromtimestamp(now / 1000.0, tz=self._tz).date().isoformat()
-                for srow in sched_hits:
-                    item = self._format_schedule(
-                        srow,
-                        exc_by_item.get(srow.id, ()),
-                        current_day=today_key,
-                        now_ms_val=now,
-                        all_ext_ids=all_ext_ids,
-                        terms=terms,
-                        sparse_rank=rank,
+                # 3. L2 实体关系图谱
+                for rel in self._knowledge.search_relations(
+                    conn,
+                    query=effective_query,
+                    since_ms=since_ms,
+                    until_ms=until_ms,
+                    visibilities=vis_allowed,
+                    limit=cap * 2,
+                ):
+                    if src_filter is not None and not src_filter.matches_relation(rel):
+                        continue
+                    item = self._format_relation(rel, _get_ep(rel.episode_id), all_ext_ids, terms, sparse_rank=rank)
+                    cands[item.key] = item
+                    rank += 1
+
+                # 4. 观点与约定 & 持续主线
+                for anc in self._anchors.search(conn, query=effective_query, visibilities=vis_allowed, limit=cap * 2):
+                    if src_filter is not None and not src_filter.matches_anchor(anc):
+                        continue
+                    if until_ms is not None and (anc.created_at_ms >= until_ms or anc.updated_at_ms < since_ms):
+                        continue
+                    excluded, _same_speech = should_exclude_recall_item(
+                        conn,
+                        self._identity,
+                        anc,
+                        item_type="anchor",
+                        echo_branch=echo_branch,
+                        high_confidence_only=high_confidence_only,
+                    )
+                    if excluded:
+                        continue
+                    item = self._format_anchor(anc, all_ext_ids, terms, sparse_rank=rank)
+                    cands[item.key] = item
+                    rank += 1
+
+                for arc in self._arcs.search(conn, query=effective_query, visibilities=vis_allowed, limit=cap):
+                    if src_filter is not None and not src_filter.matches_arc(arc):
+                        continue
+                    if until_ms is not None and (arc.last_event_at_ms < since_ms or arc.created_at_ms >= until_ms):
+                        continue
+                    item = self._format_arc(
+                        arc, target_visibility=vis_level, all_ext_ids=all_ext_ids, terms=terms, sparse_rank=rank
                     )
                     cands[item.key] = item
                     rank += 1
 
+            # 4.5 远期/近期日程规划（当未限定纯历史过去窗口时参与检索）
+            if (src_filter is None or src_filter.schedule_only) and (window is None or window.includes_future):
+                sched_hits = self._schedule.search(conn, query=effective_query, visibilities=vis_allowed, limit=cap)
+                if sched_hits:
+                    sched_excs = self._schedule.list_exceptions(conn, item_ids=[s.id for s in sched_hits])
+                    exc_by_item: Dict[int, List[ScheduleExceptionRow]] = {}
+                    for exc in sched_excs:
+                        exc_by_item.setdefault(exc.item_id, []).append(exc)
+                    for srow in sched_hits:
+                        item = self._format_schedule(
+                            srow,
+                            exc_by_item.get(srow.id, ()),
+                            current_day=current_day,
+                            now_ms_val=now,
+                            all_ext_ids=all_ext_ids,
+                            terms=terms,
+                            sparse_rank=rank,
+                        )
+                        cands[item.key] = item
+                        rank += 1
+
             # 5. L1 原始事件（空壳互动、遗忘请求、遗忘名单与同端回声规则统一走共用排除函数）
-            for ev in self._events.search(conn, query=query, since_ms=since_ms, visibilities=vis_allowed, limit=cap * 2):
-                excluded, same_speech = should_exclude_recall_item(
+            if src_filter is None or not src_filter.schedule_only:
+                for ev in self._events.search(
                     conn,
-                    self._identity,
-                    ev,
-                    item_type="event",
-                    echo_branch=echo_branch,
-                    high_confidence_only=high_confidence_only,
-                )
-                if excluded:
-                    continue
-                item = self._format_event(ev, all_ext_ids, terms, sparse_rank=rank, echo_penalty=same_speech)
-                cands[item.key] = item
-                rank += 1
+                    query=effective_query,
+                    since_ms=since_ms,
+                    until_ms=until_ms,
+                    visibilities=vis_allowed,
+                    limit=cap * 2,
+                ):
+                    if src_filter is not None and not src_filter.matches_event(ev):
+                        continue
+                    excluded, same_speech = should_exclude_recall_item(
+                        conn,
+                        self._identity,
+                        ev,
+                        item_type="event",
+                        echo_branch=echo_branch,
+                        high_confidence_only=high_confidence_only,
+                    )
+                    if excluded:
+                        continue
+                    item = self._format_event(ev, all_ext_ids, terms, sparse_rank=rank, echo_penalty=same_speech)
+                    cands[item.key] = item
+                    rank += 1
 
             return all_ext_ids, cands
 
         all_ext_ids, candidates = await self._db.run(_sparse_collect)
 
-        # 语义向量召回分支（配置模型且成功向量化时启用，命中缓存秒回，失败静默降级纯稀疏）
-        query_vec: Optional[List[float]] = await self._embed_query_cached(query.strip(), now)
+        # 语义向量召回分支（配置模型且成功向量化时启用，命中缓存秒回，失败静默降级纯稀疏；纯 schedule 筛不走向量）
+        query_vec: Optional[List[float]] = (
+            None
+            if (src_filter is not None and src_filter.schedule_only)
+            else await self._embed_query_cached(effective_query, now)
+        )
 
         cos_floor = _HIGH_CONF_COSINE_SCORE if high_confidence_only else _MIN_COSINE_SCORE
         if query_vec is not None and self._client is not None:
@@ -684,7 +881,9 @@ class HybridRecallService:
                 if vec_index is None or vec_index.dims != len(q_unit):
                     return []
 
-                top_k = max(cap * 6, 24)
+                # 叠加严格时间窗或来源过滤时适当放宽向量初筛池，避免目标日期的条目被全库更近条目挤出 top_k
+                pool_mult = 12 if (window is not None or src_filter is not None) else 6
+                top_k = max(cap * pool_mult, 48 if (window is not None or src_filter is not None) else 24)
                 scored: List[Tuple[float, Tuple[str, int]]] = []
                 if np is not None and vec_index.np_matrix is not None:
                     # 矩阵点积一次扫描全量万级向量（毫秒级），绝不遗漏较早历史原件
@@ -720,6 +919,7 @@ class HybridRecallService:
                         item_type=itype,
                         item_id=iid,
                         since_ms=since_ms,
+                        until_ms=until_ms,
                         vis_allowed=vis_allowed,
                         target_visibility=vis_level,
                         all_ext_ids=all_ext_ids,
@@ -727,6 +927,7 @@ class HybridRecallService:
                         now_ms_val=now,
                         echo_branch=echo_branch,
                         high_confidence_only=high_confidence_only,
+                        src_filter=src_filter,
                     )
                     if item is not None:
                         resolved.append((sim, key, item))
@@ -775,10 +976,267 @@ class HybridRecallService:
                 break
 
         any_strong = any(h.strong_hit for h in selected)
+        body_text = "\n".join(h.text for h in selected)
+        if window is not None or src_filter is not None:
+            header_parts: List[str] = []
+            if window is not None:
+                header_parts.append(window.label)
+            if src_filter is not None:
+                header_parts.append(f"来源：{src_filter.label}")
+            header = f"【已按 {' · '.join(header_parts)} 检索】"
+            full_text = f"{header}\n{body_text}"
+        else:
+            full_text = body_text
         return RecallResult(
-            text="\n".join(h.text for h in selected),
+            text=full_text,
             hits=selected,
             strong_hit=any_strong,
+        )
+
+    async def _recall_timetable(
+        self,
+        *,
+        window: ResolvedTimeWindow,
+        raw_query: str,
+        current_day: str,
+        now_ms_val: int,
+        cap: int,
+        vis_level: str,
+        vis_allowed: Sequence[str],
+        echo_branch: str,
+        high_confidence_only: bool,
+        src_filter: Optional[SourceFilter],
+    ) -> RecallResult:
+        """时间表直查通路（对齐 WebUI 日程表）：按绝对窗口返回规划、直播场次精确起止、分时段纪要与高信号事件。"""
+        want_live = (
+            window.last_live_only
+            or is_live_session_intent(raw_query)
+            or (src_filter is not None and src_filter.prefer_episodes)
+        )
+        want_schedule = is_schedule_intent(raw_query) or (src_filter is not None and src_filter.schedule_only)
+
+        def _op(conn: sqlite3.Connection) -> Tuple[List[str], List[RecallHit]]:
+            all_ext_ids = [item.external_id for item in self._persons.list_all_identities(conn)]
+            lines: List[str] = []
+            hits: List[RecallHit] = []
+
+            # 1. 日程规划（当窗口覆盖今天或未来，或显式查询日程规划时展开）
+            if (window.includes_future or want_schedule) and window.day_keys and (
+                src_filter is None or src_filter.schedule_only or want_schedule
+            ):
+                sched_items = self._schedule.list_items(
+                    conn, statuses=("planned",), visibilities=vis_allowed, limit=200
+                )
+                sched_excs = (
+                    self._schedule.list_exceptions(conn, item_ids=[s.id for s in sched_items]) if sched_items else []
+                )
+                occs = expand_schedule_range(
+                    sched_items,
+                    sched_excs,
+                    start_date=window.day_keys[0],
+                    end_date=window.day_keys[-1],
+                )
+                if window.slot_keys is not None:
+                    allowed_slots = set(window.slot_keys)
+                    occs = [
+                        occ
+                        for occ in occs
+                        if occ.time_mode != "slot" or not occ.slot_key or occ.slot_key in allowed_slots
+                    ]
+                if occs:
+                    for occ in occs[: max(cap, 6)]:
+                        d_label = format_cn_date_with_rel(
+                            occ.date_key, current_day=current_day, include_weekday=True
+                        )
+                        t_label = format_time_label(occ.time_mode, occ.slot_key, occ.start_time, occ.end_time)
+                        cat_label = SCHEDULE_CATEGORY_LABELS.get(occ.category, occ.category)
+                        cert_label = SCHEDULE_CERTAINTY_LABELS.get(occ.certainty, occ.certainty)
+                        title = sanitize_for_model(occ.title, all_ext_ids)
+                        notes = sanitize_for_model(occ.notes, all_ext_ids)
+                        note_part = f"：{notes}" if notes else ""
+                        line = f"[日程规划 · {d_label} {t_label} · {cert_label} · {cat_label}] {title}{note_part}"
+                        lines.append(line)
+                        hits.append(
+                            RecallHit(
+                                item_type="schedule",
+                                item_id=occ.item_id,
+                                text=line,
+                                score=1.0,
+                                occurred_at_ms=now_ms_val,
+                                strong_hit=True,
+                            )
+                        )
+                elif window.includes_future or (src_filter is not None and src_filter.schedule_only):
+                    empty_sched = (
+                        f"[日程规划] {window.label}目前暂未排定具体日程或开播时间"
+                        "（未排定的未来时间、开播档期与活动均属尚未确定，被问及时如实说明还没定好，切勿自行定档）。"
+                    )
+                    lines.append(empty_sched)
+                    hits.append(
+                        RecallHit(
+                            item_type="schedule",
+                            item_id=0,
+                            text=empty_sched,
+                            score=0.95,
+                            occurred_at_ms=now_ms_val,
+                            strong_hit=True,
+                        )
+                    )
+
+            # 2. 客观直播场次（附精确起止时刻、时长与概览，彻底杜绝“播了多久”口胡）
+            matched_episodes: List[EpisodeRow] = []
+            if window.includes_past and (src_filter is None or not src_filter.schedule_only):
+                if window.last_live_only:
+                    recent_eps = self._episodes.list_recent_episodes(conn, visibilities=vis_allowed, limit=10)
+                    filtered = [ep for ep in recent_eps if src_filter is None or src_filter.matches_episode(ep)]
+                    substantive = [
+                        ep
+                        for ep in filtered
+                        if ep.overview.strip()
+                        or (ep.ended_at_ms is not None and (ep.ended_at_ms - ep.started_at_ms) >= 120_000)
+                    ]
+                    matched_episodes = (substantive or filtered)[:1]
+                else:
+                    raw_eps = self._episodes.list_episodes_in_range(
+                        conn,
+                        start_ms=window.start_ms,
+                        end_ms=window.end_ms,
+                        visibilities=vis_allowed,
+                        limit=max(cap, 6),
+                    )
+                    filtered = [ep for ep in raw_eps if src_filter is None or src_filter.matches_episode(ep)]
+                    substantive = [
+                        ep
+                        for ep in filtered
+                        if ep.overview.strip()
+                        or (ep.ended_at_ms is not None and (ep.ended_at_ms - ep.started_at_ms) >= 120_000)
+                    ]
+                    matched_episodes = (substantive or filtered)[:cap]
+
+                for ep in matched_episodes:
+                    span = format_episode_time_span(
+                        ep.started_at_ms, ep.ended_at_ms, timezone_offset_hours=self._tz_offset
+                    )
+                    clean_title = sanitize_for_model(ep.title or ep.external_episode_id, all_ext_ids)
+                    clean_ov = sanitize_for_model(ep.overview, all_ext_ids)
+                    ov_part = f" {clean_ov[:320]}" if clean_ov else ""
+                    line = f"[{span} · 直播《{clean_title}》]{ov_part}"
+                    lines.append(line)
+                    hits.append(
+                        RecallHit(
+                            item_type="episode",
+                            item_id=ep.id,
+                            text=line,
+                            score=1.2,
+                            occurred_at_ms=ep.ended_at_ms or ep.started_at_ms,
+                            strong_hit=True,
+                        )
+                    )
+
+            # 自动预召回明确在问直播时间且已经拿到精确场次时，直接收口返回，避免把无关闲聊纪要灌给模型
+            if high_confidence_only and want_live and matched_episodes:
+                return lines, hits
+
+            # 3. 日内时段纪要（按作息日 + 目标时段精确筛选，不混入非目标时段）
+            matched_chronicles = 0
+            if (
+                window.includes_past
+                and window.day_keys
+                and not window.last_live_only
+                and (src_filter is None or src_filter.prefer_episodes)
+            ):
+                ch_rows = self._chronicle.list_by_days(
+                    conn,
+                    day_keys=window.day_keys,
+                    slot_keys=window.slot_keys,
+                    exclude_carry=True,
+                )
+                for row in ch_rows[: max(cap, 4)]:
+                    ch_item = self._format_chronicle(
+                        row,
+                        target_visibility=vis_level,
+                        current_day=current_day,
+                        all_ext_ids=all_ext_ids,
+                        terms=[],
+                        max_len=280,
+                    )
+                    if ch_item is None:
+                        continue
+                    lines.append(ch_item.text)
+                    hits.append(
+                        RecallHit(
+                            item_type="chronicle",
+                            item_id=row.id,
+                            text=ch_item.text,
+                            score=1.05,
+                            occurred_at_ms=ch_item.occurred_at_ms,
+                            strong_hit=True,
+                        )
+                    )
+                    matched_chronicles += 1
+
+            # 4. 指定了单平台筛选（如 QQ群/Minecraft/B站），或窗口内无场次也无纪要时，补充高信号原始事件
+            need_events = (
+                window.includes_past
+                and not window.last_live_only
+                and (src_filter is None or not src_filter.schedule_only)
+                and (
+                    (src_filter is not None and not src_filter.prefer_episodes)
+                    or (not matched_episodes and matched_chronicles == 0)
+                )
+            )
+            if need_events:
+                ev_rows = self._events.list_range(
+                    conn,
+                    start_ms=window.start_ms,
+                    end_ms=window.end_ms,
+                    visibilities=vis_allowed,
+                    limit=max(cap * 6, 40),
+                )
+                picked_events: List[ExperienceEventRow] = []
+                for ev in ev_rows:
+                    if src_filter is not None and not src_filter.matches_event(ev):
+                        continue
+                    excluded, _same_speech = should_exclude_recall_item(
+                        conn,
+                        self._identity,
+                        ev,
+                        item_type="event",
+                        echo_branch=echo_branch,
+                        high_confidence_only=high_confidence_only,
+                    )
+                    if excluded:
+                        continue
+                    picked_events.append(ev)
+                # 优先保住里程碑/承诺更新，其余按发生时间取最新若干条
+                picked_events.sort(
+                    key=lambda e: (0 if e.kind in ("milestone", "promise_update") else 1, -e.occurred_at_ms)
+                )
+                for ev in sorted(picked_events[:cap], key=lambda e: e.occurred_at_ms):
+                    ev_item = self._format_event(ev, all_ext_ids, [])
+                    lines.append(ev_item.text)
+                    hits.append(
+                        RecallHit(
+                            item_type="event",
+                            item_id=ev.id,
+                            text=ev_item.text,
+                            score=0.9,
+                            occurred_at_ms=ev.occurred_at_ms,
+                            strong_hit=True,
+                        )
+                    )
+
+            return lines, hits
+
+        lines, hits = await self._db.run(_op)
+        if not lines:
+            return RecallResult(text="", hits=[], strong_hit=False)
+        src_suffix = f" · 来源：{src_filter.label}" if src_filter is not None else ""
+        header = f"【时间表 · {window.label}{src_suffix}】"
+        return RecallResult(
+            text=f"{header}\n" + "\n".join(lines),
+            hits=hits,
+            strong_hit=any(h.strong_hit for h in hits),
         )
 
     def _load_dense_item(
@@ -788,6 +1246,7 @@ class HybridRecallService:
         item_type: str,
         item_id: int,
         since_ms: int,
+        until_ms: Optional[int],
         vis_allowed: Sequence[str],
         target_visibility: str,
         all_ext_ids: Sequence[str],
@@ -795,11 +1254,21 @@ class HybridRecallService:
         now_ms_val: int,
         echo_branch: str,
         high_confidence_only: bool,
+        src_filter: Optional[SourceFilter] = None,
     ) -> Optional[_CandidateItem]:
         del now_ms_val
+        if src_filter is not None and src_filter.schedule_only:
+            return None
         if item_type == "record":
             rec = self._episodes.get_record_by_id(conn, item_id)
-            if rec is None or rec.visibility not in vis_allowed or (since_ms > 0 and rec.occurred_at_ms < since_ms):
+            if (
+                rec is None
+                or rec.visibility not in vis_allowed
+                or (since_ms > 0 and rec.occurred_at_ms < since_ms)
+                or (until_ms is not None and rec.occurred_at_ms >= until_ms)
+            ):
+                return None
+            if src_filter is not None and not src_filter.matches_record(rec):
                 return None
             excluded, _same_speech = should_exclude_recall_item(
                 conn,
@@ -815,7 +1284,14 @@ class HybridRecallService:
             return self._format_record(rec, ep, all_ext_ids, terms)
         if item_type == "episode":
             ep = self._episodes.get_episode(conn, item_id)
-            if ep is None or ep.visibility not in vis_allowed or (since_ms > 0 and ep.started_at_ms < since_ms):
+            if (
+                ep is None
+                or ep.visibility not in vis_allowed
+                or (since_ms > 0 and (ep.ended_at_ms or ep.started_at_ms) < since_ms)
+                or (until_ms is not None and ep.started_at_ms >= until_ms)
+            ):
+                return None
+            if src_filter is not None and not src_filter.matches_episode(ep):
                 return None
             return self._format_episode(ep, all_ext_ids, terms)
         if item_type == "relation":
@@ -825,13 +1301,23 @@ class HybridRecallService:
                 or rel.status != "active"
                 or rel.visibility not in vis_allowed
                 or (since_ms > 0 and rel.occurred_at_ms < since_ms)
+                or (until_ms is not None and rel.occurred_at_ms >= until_ms)
             ):
+                return None
+            if src_filter is not None and not src_filter.matches_relation(rel):
                 return None
             ep = self._episodes.get_episode(conn, rel.episode_id) if rel.episode_id is not None else None
             return self._format_relation(rel, ep, all_ext_ids, terms)
         if item_type == "event":
             ev = self._events.get_by_id(conn, item_id)
-            if ev is None or ev.visibility not in vis_allowed or (since_ms > 0 and ev.occurred_at_ms < since_ms):
+            if (
+                ev is None
+                or ev.visibility not in vis_allowed
+                or (since_ms > 0 and ev.occurred_at_ms < since_ms)
+                or (until_ms is not None and ev.occurred_at_ms >= until_ms)
+            ):
+                return None
+            if src_filter is not None and not src_filter.matches_event(ev):
                 return None
             excluded, same_speech = should_exclude_recall_item(
                 conn,
@@ -848,6 +1334,10 @@ class HybridRecallService:
             anc = self._anchors.get_by_id(conn, item_id)
             if anc is None or anc.visibility not in vis_allowed:
                 return None
+            if until_ms is not None and (anc.created_at_ms >= until_ms or anc.updated_at_ms < since_ms):
+                return None
+            if src_filter is not None and not src_filter.matches_anchor(anc):
+                return None
             excluded, _same_speech = should_exclude_recall_item(
                 conn,
                 self._identity,
@@ -861,10 +1351,48 @@ class HybridRecallService:
             return self._format_anchor(anc, all_ext_ids, terms)
         if item_type == "arc":
             arc = self._arcs.get_by_id(conn, item_id)
-            if arc is None or arc.visibility not in vis_allowed or (since_ms > 0 and arc.last_event_at_ms < since_ms):
+            if (
+                arc is None
+                or arc.visibility not in vis_allowed
+                or (since_ms > 0 and arc.last_event_at_ms < since_ms)
+                or (until_ms is not None and arc.created_at_ms >= until_ms)
+            ):
+                return None
+            if src_filter is not None and not src_filter.matches_arc(arc):
                 return None
             return self._format_arc(arc, target_visibility=target_visibility, all_ext_ids=all_ext_ids, terms=terms)
         return None
+
+    def _format_chronicle(
+        self,
+        row: DailyChronicleRow,
+        *,
+        target_visibility: str,
+        current_day: str,
+        all_ext_ids: Sequence[str],
+        terms: List[str],
+        sparse_rank: Optional[int] = None,
+        max_len: int = 320,
+    ) -> Optional[_CandidateItem]:
+        level = normalize_visibility(target_visibility, default="public")
+        raw_body = row.public_body if level == "public" else (row.group_body if level == "group" else row.body)
+        clean_body = sanitize_for_model(raw_body, all_ext_ids).strip()
+        if not clean_body:
+            return None
+        excerpt = _excerpt_around_terms(clean_body, terms, max_len=max_len) if terms else clean_body[:max_len]
+        day_label = format_cn_date_with_rel(row.day_key, current_day=current_day)
+        slot_label = SLOT_BASE_LABELS.get(row.slot_key, row.slot_key)
+        mood_part = f"（状态：{row.mood_tag}）" if row.mood_tag else ""
+        prefix = f"[{row.day_key} · {day_label}{slot_label}纪要{mood_part}]"
+        return _CandidateItem(
+            key=("chronicle", row.id),
+            text=f"{prefix} {excerpt}",
+            raw_text=excerpt,
+            occurred_at_ms=row.sealed_at_ms or row.updated_at_ms,
+            weight=1.18,
+            sparse_rank=sparse_rank,
+            term_hits=count_term_hits(f"{clean_body} {row.unfinished_thread}", terms),
+        )
 
     def _format_record(
         self,
@@ -875,7 +1403,7 @@ class HybridRecallService:
         *,
         sparse_rank: Optional[int] = None,
     ) -> _CandidateItem:
-        dtag = self._date_tag(rec.occurred_at_ms)
+        dtag = self._datetime_tag(rec.occurred_at_ms) or self._date_tag(rec.occurred_at_ms)
         ep_label = f"直播《{sanitize_for_model(ep.title, all_ext_ids)}》" if (ep and ep.title) else branch_label(rec.branch_id)
         kind_word = _RECORD_TYPE_LABELS.get(rec.record_type, rec.record_type)
         prefix = f"[{dtag} · {ep_label} · {kind_word}]" if dtag else f"[{ep_label} · {kind_word}]"
@@ -910,13 +1438,13 @@ class HybridRecallService:
         *,
         sparse_rank: Optional[int] = None,
     ) -> _CandidateItem:
-        dtag = self._date_tag(ep.started_at_ms)
+        span = format_episode_time_span(ep.started_at_ms, ep.ended_at_ms, timezone_offset_hours=self._tz_offset)
         clean_title = sanitize_for_model(ep.title or ep.external_episode_id, all_ext_ids)
         clean_ov = sanitize_for_model(ep.overview, all_ext_ids)
-        prefix = f"[{dtag} · 场次《{clean_title}》]" if dtag else f"[场次《{clean_title}》]"
+        prefix = f"[{span} · 场次《{clean_title}》]" if span else f"[场次《{clean_title}》]"
         return _CandidateItem(
             key=("episode", ep.id),
-            text=f"{prefix} {clean_ov}",
+            text=f"{prefix} {clean_ov}".strip(),
             raw_text=clean_ov or clean_title,
             occurred_at_ms=ep.ended_at_ms or ep.started_at_ms,
             weight=1.2,
@@ -1037,7 +1565,7 @@ class HybridRecallService:
         sparse_rank: Optional[int] = None,
         echo_penalty: bool = False,
     ) -> _CandidateItem:
-        dtag = self._date_tag(ev.occurred_at_ms)
+        dtag = self._datetime_tag(ev.occurred_at_ms) or self._date_tag(ev.occurred_at_ms)
         where = describe_visibility_scope(ev.visibility, branch_id=ev.branch_id)
         clean_s = sanitize_for_model(ev.summary, all_ext_ids)
         quote = f" 原话：「{sanitize_for_model(ev.verbatim, all_ext_ids)}」" if ev.verbatim else ""

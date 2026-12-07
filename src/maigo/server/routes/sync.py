@@ -32,12 +32,15 @@ from maigo.server.schemas import (
     KnowledgeIngestOut,
     KnowledgeRelationIn,
     SessionSignalOut,
+    SightingIngestIn,
+    SightingsViewOut,
     TopicConsumeIn,
-    TopicProjectionOut,
     to_board_message_out,
     to_new_event,
     to_schedule_projection_out,
+    to_topic_projection_out,
 )
+from maigo.core.models import NewExperienceEvent
 from maigo.storage.schema import SCHEMA_VERSION
 
 logger = get_logger("server.sync")
@@ -140,8 +143,9 @@ async def get_context_view(
     if_brief_etag: Optional[str] = Query(default=None),
     include_topics: bool = Query(default=True),
     topic_limit: int = Query(default=6, ge=1, le=30),
+    context_scope: str = Query(default="", max_length=256),
 ) -> ContextViewOut:
-    """拉取按场合与分支裁剪的上下文视图（支持 etag 命中时省略稳定背景）。"""
+    """拉取按场合与分支裁剪的上下文视图（支持 etag 命中时省略稳定背景，支持原群作用域过滤）。"""
     await ctx.db.run(
         lambda c: ctx.sessions_repo.touch_branch(c, branch_id=branch_id, mode="streaming", status="online")
     )
@@ -155,6 +159,7 @@ async def get_context_view(
         include_topics=include_topics,
         include_directory=False,
         topic_limit=topic_limit,
+        context_scope=context_scope,
     )
     # 往来要点：先说稳定背景。带了上次的版本号且命中是“没变”，带了没命中是“已更新”，没带是“带回”。
     # 带了在场人物时形态记 actors（看板不折叠这一种），要点再写在场几人、认出几人。
@@ -195,18 +200,7 @@ async def get_context_view(
             )
             for card in proj.actor_cards
         ],
-        fresh_topics=[
-            TopicProjectionOut(
-                id=t.id,
-                title=t.title,
-                summary=t.summary,
-                reaction=t.reaction,
-                source_branch=t.source_branch,
-                consumed_branches=t.consumed_branches,
-                transition_hint=t.transition_hint,
-            )
-            for t in proj.fresh_topics
-        ],
+        fresh_topics=[to_topic_projection_out(t) for t in proj.fresh_topics],
         open_promises=[
             AnchorProjectionOut(
                 id=a.id,
@@ -401,6 +395,142 @@ async def ingest_knowledge(payload: KnowledgeIngestIn, ctx: CtxDep) -> Knowledge
     )
 
 
+@router.post("/api/v1/sightings")
+async def ingest_sighting(payload: SightingIngestIn, ctx: CtxDep) -> Dict[str, Any]:
+    """接收外部平台（B站/X/RSS/群聊）的结构化见闻，幂等入库、建立向量索引并温和演化兴趣热度。"""
+    now = int(payload.occurred_at_ms) if payload.occurred_at_ms is not None else int(ctx.clock_ms())
+    ttl = payload.ttl_ms or ctx.config.synthesizer.topic_ttl_ms
+    expires_at = now + ttl
+    eff_vis = normalize_visibility(payload.visibility, default="public")
+    if payload.scope_type == "peer" and eff_vis == "public":
+        eff_vis = "group"
+
+    # 先写入一条幂等原始事件（kind=browsed/interaction）保证事件时间线可追溯，再入见闻库
+    ev_kind = "browsed" if payload.scope_type == "world" else ("interaction" if payload.scope_type == "peer" else "speech")
+    ev_role = "peer" if payload.scope_type == "peer" else "self"
+    ev_meta: Dict[str, Any] = {
+        "sighting_direct": True,
+        "scope_type": payload.scope_type,
+        "epistemic": payload.epistemic,
+        "event_date": payload.event_date,
+        "event_end_date": payload.event_end_date,
+        "event_time_label": payload.event_time_label,
+        "source_platform": payload.source_platform,
+        "source_url": payload.source_url,
+        "source_author": payload.source_author,
+        "tags": list(payload.tags),
+    }
+
+    def _op(conn: sqlite3.Connection) -> Tuple[Any, bool]:
+        ing = ctx.events_repo.ingest_batch(
+            conn,
+            [
+                NewExperienceEvent(
+                    idempotency_key=payload.idempotency_key,
+                    branch_id=payload.branch_id,
+                    occurred_at_ms=now,
+                    kind=ev_kind,
+                    actor_role=ev_role,
+                    visibility=eff_vis,
+                    context_scope=payload.origin_scope,
+                    summary=f"{payload.title}：{payload.summary}" if payload.title not in payload.summary else payload.summary,
+                    reaction=payload.reaction,
+                    metadata=ev_meta,
+                )
+            ],
+        )
+        dedup = ing.deduplicated_count > 0 and not ing.inserted_ids
+        if ing.inserted_ids:
+            src_ev_id = ing.inserted_ids[0]
+        else:
+            existing_ev = conn.execute(
+                "SELECT id FROM experience_events WHERE branch_id = ? AND idempotency_key = ? LIMIT 1",
+                (payload.branch_id, payload.idempotency_key),
+            ).fetchone()
+            src_ev_id = int(existing_ev["id"]) if existing_ev is not None else None
+
+        topic_row = ctx.topics_repo.create(
+            conn,
+            title=payload.title,
+            summary=payload.summary,
+            reaction=payload.reaction,
+            source_branch=payload.branch_id,
+            source_event_id=src_ev_id,
+            visibility=eff_vis,
+            expires_at_ms=expires_at,
+            scope_type=payload.scope_type,
+            epistemic=payload.epistemic,
+            event_date=payload.event_date,
+            event_end_date=payload.event_end_date,
+            event_time_label=payload.event_time_label,
+            origin_scope=payload.origin_scope,
+            source_platform=payload.source_platform,
+            source_url=payload.source_url,
+            source_author=payload.source_author,
+            tags=payload.tags,
+            cross_branch_allowed=payload.cross_branch_allowed,
+        )
+        if not dedup and topic_row.epistemic != "rumor" and topic_row.tags:
+            ctx.interest_engine.record_exposure(
+                conn,
+                topic_row.tags,
+                event_id=src_ev_id,
+                epistemic=topic_row.epistemic,
+                now_ms_val=now,
+            )
+        ctx.sessions_repo.touch_branch(conn, branch_id=payload.branch_id, mode="streaming", status="online")
+        return topic_row, dedup
+
+    saved_row, deduplicated = await ctx.db.run(_op)
+    if not deduplicated and ctx.config.embedding.auto_index:
+        embed_text = " ".join(p for p in (saved_row.title, saved_row.summary, saved_row.reaction, " ".join(saved_row.tags)) if p)
+        if embed_text:
+            try:
+                await ctx.retrieval.index_items([("topic", saved_row.id, embed_text)])
+            except Exception as exc:
+                logger.warning(f"见闻入库后自动向量化失败（不影响主库落盘）: topic_id={saved_row.id} err={exc}")
+    note_interaction(
+        kind=KIND_TOPIC,
+        branch_id=payload.branch_id,
+        scope=eff_vis,
+        summary=f"见闻入库 · #{saved_row.id}" + (" · 判重" if deduplicated else ""),
+    )
+    ctx.broker.publish("brief_updated", {"reason": "sighting_ingested", "topic_id": saved_row.id, "ts_ms": now})
+    return {"ok": True, "deduplicated": deduplicated, "topic_id": saved_row.id}
+
+
+@router.get("/api/v1/views/sightings", response_model=SightingsViewOut)
+async def get_sightings_view(
+    ctx: CtxDep,
+    branch_id: str = Query(..., min_length=1),
+    target_visibility: str = Query(default="public"),
+    context_scope: str = Query(default="", max_length=256),
+    mode: str = Query(default="fresh"),
+    limit: int = Query(default=8, ge=1, le=30),
+) -> SightingsViewOut:
+    """为主动杂谈与跨端搬运返回排序后的可见见闻候选（严格执行原群隔离与传闻护栏）。"""
+    clean_mode = mode if mode in ("fresh", "upcoming", "all") else "fresh"
+    vis = normalize_visibility(target_visibility, default="public")
+    items = await ctx.projector.list_proactive_sightings(
+        branch_id=branch_id,
+        target_visibility=vis,
+        context_scope=context_scope,
+        mode=clean_mode,
+        limit=limit,
+    )
+    note_interaction(
+        kind=KIND_PULL,
+        branch_id=branch_id,
+        scope=vis,
+        summary=f"拉取见闻候选 · {len(items)} 条",
+    )
+    return SightingsViewOut(
+        ok=True,
+        mode=clean_mode,
+        items=[to_topic_projection_out(item) for item in items],
+    )
+
+
 @router.get("/api/v1/views/recall")
 async def recall_life_view(
     ctx: CtxDep,
@@ -414,6 +544,7 @@ async def recall_life_view(
     time_range: Optional[str] = Query(default=None, max_length=80),
     source: Optional[str] = Query(default=None, max_length=40),
     reference_time_ms: Optional[int] = Query(default=None, ge=0),
+    context_scope: str = Query(default="", max_length=256),
 ) -> Dict[str, Any]:
     """双通路回忆检索：支持按主题（向量+全文+平台筛选）与按相对/绝对日期翻看时间表（与 MCP 同源）。"""
     clean_query = query.strip()
@@ -440,6 +571,7 @@ async def recall_life_view(
             time_range=clean_time_range,
             source=clean_source,
             reference_time_ms=reference_time_ms,
+            context_scope=context_scope,
         )
         note_interaction(
             kind=KIND_RECALL,
@@ -473,6 +605,7 @@ async def recall_life_view(
         time_range=clean_time_range,
         source=clean_source,
         reference_time_ms=reference_time_ms,
+        context_scope=context_scope,
     )
     note_interaction(kind=KIND_RECALL, branch_id=clean_branch or "", scope=vis, summary=scope_desc)
     return {"ok": True, "text": text}

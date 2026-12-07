@@ -40,6 +40,8 @@ from maigo.server.schemas import (
     ForgetIdentityIn,
     IdentityBindIn,
     IdentityUnbindIn,
+    InterestCreateIn,
+    InterestPatchIn,
     LifeArcCreateIn,
     LifeArcPatchIn,
     PersonCreateIn,
@@ -163,6 +165,14 @@ async def get_timeline(
             include_cancelled=True,
             include_done=True,
         )
+        day_sightings = ctx.topics_repo.list_by_event_date_range(
+            conn,
+            start_date=target_day,
+            end_date=target_day,
+            visibilities=None,
+            include_archived=False,
+            limit=30,
+        )
         return {
             "day_key": target_day,
             "current_day": current_day,
@@ -195,6 +205,7 @@ async def get_timeline(
                 }
                 for occ in day_schedule
             ],
+            "day_sightings": [asdict(s) for s in day_sightings],
         }
 
     return await ctx.db.run(_op)
@@ -470,27 +481,41 @@ async def delete_anchor(anchor_id: int, ctx: CtxDep) -> Dict[str, Any]:
     return {"ok": True}
 
 
-# ---- 待聊话题 ----
+# ---- 见闻与待聊话题 ----
 
 
 @router.get("/topics")
 async def list_topics(
     ctx: CtxDep,
     status: Optional[str] = Query(default=None),
+    scope_type: Optional[str] = Query(default=None),
+    epistemic: Optional[str] = Query(default=None),
+    has_event_date: Optional[bool] = Query(default=None),
 ) -> Dict[str, Any]:
-    """列出待聊话题及消费分支轨迹。"""
-    rows = await ctx.db.run(lambda c: ctx.topics_repo.list_all(c, status=status, limit=200))
+    """列出见闻与待聊话题及消费分支轨迹（支持按视角、信源级别与是否含事件日期筛选）。"""
+    rows = await ctx.db.run(
+        lambda c: ctx.topics_repo.list_all(
+            c,
+            status=status,
+            scope_type=scope_type,
+            epistemic=epistemic,
+            has_event_date=has_event_date,
+            limit=200,
+        )
+    )
     return {"items": [asdict(item) for item in rows]}
 
 
 @router.post("/topics")
 async def create_topic(payload: TopicCreateIn, ctx: CtxDep) -> Dict[str, Any]:
-    """运营人工录入一条日常见闻话题进话题池。"""
+    """运营人工录入一条见闻或待聊话题（支持外界节点日期、信源可信度与兴趣标签）。"""
+    now = int(ctx.clock_ms())
     ttl = payload.ttl_ms or ctx.config.synthesizer.topic_ttl_ms
-    expires_at = int(ctx.clock_ms()) + ttl
-    created = await ctx.db.run(
-        lambda c: ctx.topics_repo.create(
-            c,
+    expires_at = now + ttl
+
+    def _op(conn: sqlite3.Connection) -> Any:
+        row = ctx.topics_repo.create(
+            conn,
             title=payload.title,
             summary=payload.summary,
             reaction=payload.reaction,
@@ -498,8 +523,37 @@ async def create_topic(payload: TopicCreateIn, ctx: CtxDep) -> Dict[str, Any]:
             source_event_id=None,
             visibility=payload.visibility,
             expires_at_ms=expires_at,
+            scope_type=payload.scope_type,
+            epistemic=payload.epistemic,
+            event_date=payload.event_date,
+            event_end_date=payload.event_end_date,
+            event_time_label=payload.event_time_label,
+            origin_scope=payload.origin_scope,
+            source_platform=payload.source_platform,
+            source_url=payload.source_url,
+            source_author=payload.source_author,
+            tags=payload.tags,
+            cross_branch_allowed=payload.cross_branch_allowed,
         )
-    )
+        if row.epistemic != "rumor" and row.tags:
+            ctx.interest_engine.record_exposure(
+                conn,
+                row.tags,
+                event_id=None,
+                epistemic=row.epistemic,
+                now_ms_val=now,
+            )
+        return row
+
+    created = await ctx.db.run(_op)
+    if ctx.config.embedding.auto_index:
+        embed_text = " ".join(p for p in (created.title, created.summary, created.reaction, " ".join(created.tags)) if p)
+        if embed_text:
+            try:
+                await ctx.retrieval.index_items([("topic", created.id, embed_text)])
+            except Exception as exc:
+                logger.warning(f"看板新增见闻后补齐向量失败: topic_id={created.id} err={exc}")
+    ctx.broker.publish("brief_updated", {"reason": "topic_created", "topic_id": created.id, "ts_ms": now})
     return {"item": asdict(created)}
 
 
@@ -509,7 +563,8 @@ async def patch_topic(
     payload: TopicPatchIn,
     ctx: CtxDep,
 ) -> Dict[str, Any]:
-    """更新或归档待聊话题。"""
+    """更新或归档见闻与待聊话题。"""
+    fields = payload.model_fields_set
     updated = await ctx.db.run(
         lambda c: ctx.topics_repo.update(
             c,
@@ -518,10 +573,25 @@ async def patch_topic(
             summary=payload.summary,
             reaction=payload.reaction,
             status=payload.status,
+            visibility=payload.visibility,
+            scope_type=payload.scope_type,
+            epistemic=payload.epistemic,
+            event_date=payload.event_date,
+            clear_event_date="event_date" in fields and payload.event_date is None,
+            event_end_date=payload.event_end_date,
+            clear_event_end_date="event_end_date" in fields and payload.event_end_date is None,
+            event_time_label=payload.event_time_label,
+            origin_scope=payload.origin_scope,
+            source_platform=payload.source_platform,
+            source_url=payload.source_url,
+            source_author=payload.source_author,
+            tags=payload.tags,
+            cross_branch_allowed=payload.cross_branch_allowed,
         )
     )
     if updated is None:
         raise HTTPException(status_code=404, detail=f"待聊话题不存在: {topic_id}")
+    ctx.broker.publish("brief_updated", {"reason": "topic_updated", "topic_id": updated.id, "ts_ms": int(ctx.clock_ms())})
     return {"item": asdict(updated)}
 
 
@@ -531,6 +601,77 @@ async def delete_topic(topic_id: int, ctx: CtxDep) -> Dict[str, Any]:
     ok = await ctx.db.run(lambda c: ctx.topics_repo.delete(c, topic_id))
     if not ok:
         raise HTTPException(status_code=404, detail=f"待聊话题不存在: {topic_id}")
+    ctx.broker.publish("brief_updated", {"reason": "topic_deleted", "topic_id": topic_id, "ts_ms": int(ctx.clock_ms())})
+    return {"ok": True}
+
+
+# ---- 兴趣热度与偏好培养 ----
+
+
+@router.get("/interests")
+async def list_interests(
+    ctx: CtxDep,
+    status: Optional[str] = Query(default=None),
+) -> Dict[str, Any]:
+    """列出麦麦的兴趣热度与偏好培养方向（含运营置顶、自动升格、活跃关注、萌芽与已屏蔽）。"""
+    statuses = [status] if status else None
+    rows = await ctx.db.run(lambda c: ctx.interests_repo.list_all(c, statuses=statuses, limit=200))
+    return {"items": [asdict(item) for item in rows]}
+
+
+@router.post("/interests")
+async def create_interest(payload: InterestCreateIn, ctx: CtxDep) -> Dict[str, Any]:
+    """运营手动新增一条置顶关注方向或屏蔽方向。"""
+    initial_heat = 5.0 if payload.status == "pinned" else (0.0 if payload.status == "muted" else 2.0)
+    created = await ctx.db.run(
+        lambda c: ctx.interests_repo.create_or_update(
+            c,
+            tag=payload.tag or payload.display_name,
+            display_name=payload.display_name,
+            category=payload.category,
+            heat_score=initial_heat,
+            status=payload.status,
+            notes=payload.notes,
+        )
+    )
+    note_interaction(kind=KIND_OPERATOR, summary=f"维护兴趣方向 · #{created.id}")
+    ctx.broker.publish("brief_updated", {"reason": "interest_created", "interest_id": created.id, "ts_ms": int(ctx.clock_ms())})
+    return {"item": asdict(created)}
+
+
+@router.patch("/interests/{interest_id}")
+async def patch_interest(
+    interest_id: int,
+    payload: InterestPatchIn,
+    ctx: CtxDep,
+) -> Dict[str, Any]:
+    """局部更新兴趣方向（支持运营一键置顶、屏蔽、恢复活跃或改备注）。"""
+    updated = await ctx.db.run(
+        lambda c: ctx.interests_repo.update(
+            c,
+            interest_id,
+            display_name=payload.display_name,
+            category=payload.category,
+            status=payload.status,
+            heat_score=payload.heat_score,
+            notes=payload.notes,
+        )
+    )
+    if updated is None:
+        raise HTTPException(status_code=404, detail=f"兴趣方向不存在: {interest_id}")
+    note_interaction(kind=KIND_OPERATOR, summary=f"调整兴趣方向 · #{updated.id}")
+    ctx.broker.publish("brief_updated", {"reason": "interest_updated", "interest_id": updated.id, "ts_ms": int(ctx.clock_ms())})
+    return {"item": asdict(updated)}
+
+
+@router.delete("/interests/{interest_id}")
+async def delete_interest(interest_id: int, ctx: CtxDep) -> Dict[str, Any]:
+    """删除一条兴趣画像记录。"""
+    ok = await ctx.db.run(lambda c: ctx.interests_repo.delete(c, interest_id))
+    if not ok:
+        raise HTTPException(status_code=404, detail=f"兴趣方向不存在: {interest_id}")
+    note_interaction(kind=KIND_OPERATOR, summary=f"删除兴趣方向 · #{interest_id}")
+    ctx.broker.publish("brief_updated", {"reason": "interest_deleted", "interest_id": interest_id, "ts_ms": int(ctx.clock_ms())})
     return {"ok": True}
 
 
@@ -950,6 +1091,14 @@ async def get_schedule(
             include_cancelled=include_cancelled,
             include_done=True,
         )
+        sightings = ctx.topics_repo.list_by_event_date_range(
+            conn,
+            start_date=start_key,
+            end_date=end_key,
+            visibilities=None,
+            include_archived=False,
+            limit=200,
+        )
         excs_by_item: Dict[int, List[Dict[str, Any]]] = {}
         for exc in excs:
             excs_by_item.setdefault(exc.item_id, []).append(asdict(exc))
@@ -972,6 +1121,7 @@ async def get_schedule(
                 }
                 for occ in occurrences
             ],
+            "sightings": [asdict(s) for s in sightings],
         }
 
     return await ctx.db.run(_op)

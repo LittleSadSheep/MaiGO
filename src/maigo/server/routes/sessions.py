@@ -64,9 +64,9 @@ from maigo.server.schemas import (
     SessionSignalOut,
     SessionSignalPatchIn,
     SessionSignalsListOut,
-    TopicProjectionOut,
     to_board_message_out,
     to_schedule_projection_out,
+    to_topic_projection_out,
 )
 
 router = APIRouter(dependencies=[Depends(require_auth)])
@@ -196,18 +196,7 @@ async def checkout_session(
             )
             for a in proj.open_promises
         ],
-        topic_cards=[
-            TopicProjectionOut(
-                id=t.id,
-                title=t.title,
-                summary=t.summary,
-                reaction=t.reaction,
-                source_branch=t.source_branch,
-                consumed_branches=t.consumed_branches,
-                transition_hint=t.transition_hint,
-            )
-            for t in proj.fresh_topics
-        ],
+        topic_cards=[to_topic_projection_out(t) for t in proj.fresh_topics],
         person_directory=[
             PersonDirectoryEntryOut(
                 person_id=entry.person_id,

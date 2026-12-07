@@ -12,7 +12,7 @@ from maigo.core.schedule import parse_iso_date
 
 if TYPE_CHECKING:
     from maigo.core.board import BoardMessageProjection
-    from maigo.core.context import ScheduleProjection
+    from maigo.core.context import ScheduleProjection, TopicProjection
 
 _HHMM_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
@@ -76,8 +76,14 @@ class ActorCardOut(BaseModel):
     platforms: List[str]
 
 
+SightingScopeType = Literal["world", "peer", "self"]
+SightingEpistemic = Literal["confirmed", "tentative", "rumor"]
+InterestStatus = Literal["emerging", "active", "promoted", "pinned", "muted"]
+InterestCategory = Literal["music", "game", "anime", "tech", "vtuber", "life", "general"]
+
+
 class TopicProjectionOut(BaseModel):
-    """投影待聊话题条目。"""
+    """投影见闻与待聊话题条目（含视角归属、信源可信度、事件日期与防串视角边界提示）。"""
 
     id: int
     title: str
@@ -86,6 +92,43 @@ class TopicProjectionOut(BaseModel):
     source_branch: str
     consumed_branches: List[str]
     transition_hint: str
+    scope_type: str = "world"
+    epistemic: str = "confirmed"
+    event_date: Optional[str] = None
+    event_end_date: Optional[str] = None
+    event_time_label: str = ""
+    origin_scope: str = ""
+    source_platform: str = ""
+    source_url: str = ""
+    source_author: str = ""
+    tags: List[str] = Field(default_factory=list)
+    cross_branch_allowed: bool = True
+    perspective_hint: str = ""
+
+
+def to_topic_projection_out(item: "TopicProjection") -> TopicProjectionOut:
+    """把 core 层见闻投影转换为 HTTP 响应模型（供流式视图、签出视图与主动供材接口共用）。"""
+    return TopicProjectionOut(
+        id=item.id,
+        title=item.title,
+        summary=item.summary,
+        reaction=item.reaction,
+        source_branch=item.source_branch,
+        consumed_branches=list(item.consumed_branches),
+        transition_hint=item.transition_hint,
+        scope_type=item.scope_type,
+        epistemic=item.epistemic,
+        event_date=item.event_date,
+        event_end_date=item.event_end_date,
+        event_time_label=item.event_time_label,
+        origin_scope=item.origin_scope,
+        source_platform=item.source_platform,
+        source_url=item.source_url,
+        source_author=item.source_author,
+        tags=list(item.tags),
+        cross_branch_allowed=item.cross_branch_allowed,
+        perspective_hint=item.perspective_hint,
+    )
 
 
 class AnchorProjectionOut(BaseModel):
@@ -749,6 +792,8 @@ class LifeArcPatchIn(BaseModel):
 
 
 class TopicCreateIn(BaseModel):
+    """新建见闻或待聊话题请求体（兼容旧话题表单并支持视角、信源、事件日期与标签）。"""
+
     model_config = ConfigDict(extra="forbid")
 
     title: str = Field(..., min_length=1, max_length=120)
@@ -757,15 +802,154 @@ class TopicCreateIn(BaseModel):
     source_branch: str = Field(default="operator", max_length=64)
     visibility: Literal["public", "group", "private"] = "public"
     ttl_ms: Optional[int] = Field(default=None, ge=60_000)
+    scope_type: SightingScopeType = "world"
+    epistemic: SightingEpistemic = "confirmed"
+    event_date: Optional[str] = Field(default=None, max_length=10)
+    event_end_date: Optional[str] = Field(default=None, max_length=10)
+    event_time_label: str = Field(default="", max_length=64)
+    origin_scope: str = Field(default="", max_length=256)
+    source_platform: str = Field(default="", max_length=32)
+    source_url: str = Field(default="", max_length=1024)
+    source_author: str = Field(default="", max_length=120)
+    tags: List[str] = Field(default_factory=list, max_length=8)
+    cross_branch_allowed: Optional[bool] = None
+
+    @field_validator("event_date")
+    @classmethod
+    def _check_event_date(cls, value: Optional[str]) -> Optional[str]:
+        return _validate_iso_date_str(value, "event_date")
+
+    @field_validator("event_end_date")
+    @classmethod
+    def _check_event_end_date(cls, value: Optional[str]) -> Optional[str]:
+        return _validate_iso_date_str(value, "event_end_date")
+
+    @field_validator("source_url")
+    @classmethod
+    def _check_source_url(cls, value: str) -> str:
+        clean = (value or "").strip()
+        if clean and not clean.lower().startswith(("http://", "https://")):
+            raise ValueError("source_url 仅支持 http 或 https 链接")
+        return clean
 
 
 class TopicPatchIn(BaseModel):
+    """部分更新见闻与待聊话题（支持改状态、视角、信源、事件日期与标签）。"""
+
     model_config = ConfigDict(extra="forbid")
 
     title: Optional[str] = Field(default=None, min_length=1, max_length=120)
     summary: Optional[str] = Field(default=None, min_length=1, max_length=1000)
     reaction: Optional[str] = Field(default=None, max_length=1000)
     status: Optional[Literal["active", "archived", "expired"]] = None
+    visibility: Optional[Literal["public", "group", "private"]] = None
+    scope_type: Optional[SightingScopeType] = None
+    epistemic: Optional[SightingEpistemic] = None
+    event_date: Optional[str] = Field(default=None, max_length=10)
+    event_end_date: Optional[str] = Field(default=None, max_length=10)
+    event_time_label: Optional[str] = Field(default=None, max_length=64)
+    origin_scope: Optional[str] = Field(default=None, max_length=256)
+    source_platform: Optional[str] = Field(default=None, max_length=32)
+    source_url: Optional[str] = Field(default=None, max_length=1024)
+    source_author: Optional[str] = Field(default=None, max_length=120)
+    tags: Optional[List[str]] = Field(default=None, max_length=8)
+    cross_branch_allowed: Optional[bool] = None
+
+    @field_validator("event_date")
+    @classmethod
+    def _check_patch_event_date(cls, value: Optional[str]) -> Optional[str]:
+        return _validate_iso_date_str(value, "event_date")
+
+    @field_validator("event_end_date")
+    @classmethod
+    def _check_patch_event_end_date(cls, value: Optional[str]) -> Optional[str]:
+        return _validate_iso_date_str(value, "event_end_date")
+
+    @field_validator("source_url")
+    @classmethod
+    def _check_patch_source_url(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        clean = value.strip()
+        if clean and not clean.lower().startswith(("http://", "https://")):
+            raise ValueError("source_url 仅支持 http 或 https 链接")
+        return clean
+
+
+class SightingIngestIn(BaseModel):
+    """外部采集端（B站/X/RSS/群聊）直接上报结构化见闻的入站契约。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    idempotency_key: str = Field(..., min_length=1, max_length=256)
+    branch_id: str = Field(..., min_length=1, max_length=64)
+    title: str = Field(..., min_length=1, max_length=120)
+    summary: str = Field(..., min_length=1, max_length=1000)
+    reaction: str = Field(default="", max_length=1000)
+    scope_type: SightingScopeType = "world"
+    epistemic: SightingEpistemic = "confirmed"
+    visibility: Literal["public", "group", "private"] = "public"
+    event_date: Optional[str] = Field(default=None, max_length=10)
+    event_end_date: Optional[str] = Field(default=None, max_length=10)
+    event_time_label: str = Field(default="", max_length=64)
+    origin_scope: str = Field(default="", max_length=256)
+    source_platform: str = Field(default="", max_length=32)
+    source_url: str = Field(default="", max_length=1024)
+    source_author: str = Field(default="", max_length=120)
+    tags: List[str] = Field(default_factory=list, max_length=8)
+    cross_branch_allowed: Optional[bool] = None
+    occurred_at_ms: Optional[int] = Field(default=None, ge=0)
+    ttl_ms: Optional[int] = Field(default=None, ge=60_000)
+
+    @field_validator("event_date")
+    @classmethod
+    def _check_ingest_event_date(cls, value: Optional[str]) -> Optional[str]:
+        return _validate_iso_date_str(value, "event_date")
+
+    @field_validator("event_end_date")
+    @classmethod
+    def _check_ingest_event_end_date(cls, value: Optional[str]) -> Optional[str]:
+        return _validate_iso_date_str(value, "event_end_date")
+
+    @field_validator("source_url")
+    @classmethod
+    def _check_ingest_source_url(cls, value: str) -> str:
+        clean = (value or "").strip()
+        if clean and not clean.lower().startswith(("http://", "https://")):
+            raise ValueError("source_url 仅支持 http 或 https 链接")
+        return clean
+
+
+class SightingsViewOut(BaseModel):
+    """面向主动杂谈与跨端起话头的见闻供材响应。"""
+
+    ok: bool = True
+    mode: str = "fresh"
+    items: List[TopicProjectionOut] = Field(default_factory=list)
+
+
+class InterestCreateIn(BaseModel):
+    """运营手动新增关注方向或屏蔽方向请求体。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    display_name: str = Field(..., min_length=1, max_length=64)
+    tag: str = Field(default="", max_length=64)
+    category: InterestCategory = "general"
+    status: InterestStatus = "pinned"
+    notes: str = Field(default="", max_length=300)
+
+
+class InterestPatchIn(BaseModel):
+    """部分更新兴趣画像（运营一键置顶、屏蔽、恢复活跃或修改分类与备注）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    display_name: Optional[str] = Field(default=None, min_length=1, max_length=64)
+    category: Optional[InterestCategory] = None
+    status: Optional[InterestStatus] = None
+    heat_score: Optional[float] = Field(default=None, ge=0.0, le=10.0)
+    notes: Optional[str] = Field(default=None, max_length=300)
 
 
 class PersonCreateIn(BaseModel):

@@ -34,9 +34,9 @@ def _tool_definitions() -> List[types.Tool]:
         types.Tool(
             name="maigo_recall_life",
             description=(
-                "双通路翻查麦麦的跨端记忆与日程时间表："
-                "1) 按主题搜：传 query（实体关键词）并可配 source（来源平台如 live/qq/minecraft/bilibili/schedule）与 time_range/days；"
-                "2) 按日期/时间表翻看：传 time_range（如 昨晚/昨天/前天/今天/明天/下周/2026-12-06/最近一场直播），query 可留空，直接返回该时段的客观日程、精确起止直播场次与分时段纪要。"
+                "双通路翻查麦麦的跨端记忆、日程时间表与外界见闻："
+                "1) 按主题搜：传 query（实体关键词）并可配 source（来源平台如 live/qq/minecraft/bilibili/x/rss/world/schedule）与 time_range/days；"
+                "2) 按日期/时间表翻看：传 time_range（如 昨晚/昨天/前天/今天/明天/下周/2026-12-06/最近一场直播），query 可留空，直接返回该时段的麦麦日程规划、外界见闻节点、精确起止直播场次与分时段纪要。"
             ),
             inputSchema={
                 "type": "object",
@@ -52,7 +52,7 @@ def _tool_definitions() -> List[types.Tool]:
                     },
                     "source": {
                         "type": "string",
-                        "description": "可选：按来源平台筛选（如 live/直播间、qq/QQ群、minecraft/MC、bilibili/B站、schedule/日程规划）",
+                        "description": "可选：按来源平台筛选（如 live/直播间、qq/QQ群、minecraft/MC、bilibili/B站、x/X、rss/订阅、world/外界见闻、schedule/日程规划）",
                     },
                     "days": {
                         "type": "integer",
@@ -70,6 +70,10 @@ def _tool_definitions() -> List[types.Tool]:
                     "branch_id": {
                         "type": "string",
                         "description": "调用方分支标识，用于降低近期同端群聊回声权重",
+                    },
+                    "context_scope": {
+                        "type": "string",
+                        "description": "可选：当前会话作用域（如 qq:group:xxx），用于严格隔离群友个人近况不跨群外泄",
                     },
                 },
             },
@@ -272,6 +276,7 @@ async def _dispatch_tool_inner(ctx: MaiGOContext, *, name: str, args: Dict[str, 
         limit = int(raw_limit) if raw_limit is not None else 5
         vis = normalize_visibility(str(args.get("target_visibility") or "public"), default="public")
         branch_id = str(args.get("branch_id") or "").strip() or None
+        context_scope = str(args.get("context_scope") or "").strip()
         text = await ctx.projector.recall_life(
             query=query,
             days=days,
@@ -280,6 +285,7 @@ async def _dispatch_tool_inner(ctx: MaiGOContext, *, name: str, args: Dict[str, 
             exclude_branch=branch_id,
             time_range=time_range,
             source=source,
+            context_scope=context_scope,
         )
         return text, False
 

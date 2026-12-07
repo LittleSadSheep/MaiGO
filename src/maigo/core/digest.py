@@ -33,6 +33,7 @@ from maigo.core.interactions import (
 )
 from maigo.core.models import DailyChronicleRow, ExperienceEventRow, TopicSeedRow
 from maigo.core.privacy import sanitize_for_model
+from maigo.core.time_anchor import anchor_relative_time
 from maigo.runtime import ClockMs, get_logger, now_ms
 from maigo.storage.db import MaiGODatabase
 from maigo.storage.repos import (
@@ -132,6 +133,7 @@ class ChronicleSynthesizer:
                 api_key=config.api_key,
                 model=config.model,
                 timeout_ms=config.timeout_ms,
+                timezone_offset_hours=timezone_offset_hours,
             )
         else:
             self._llm = None
@@ -373,6 +375,13 @@ class ChronicleSynthesizer:
 
         return await self._db.run(_op)
 
+    def _day_key_of_ms(self, ts_ms: int) -> str:
+        """按本服务作息切日与时区口径计算毫秒时间戳归属的作息日 ``YYYY-MM-DD``。"""
+        day_key, _ = compute_day_and_slot(
+            ts_ms, day_rollover_hour=self._rollover_hour, timezone_offset_hours=self._tz_offset
+        )
+        return day_key
+
     async def _save_slot(
         self,
         *,
@@ -384,18 +393,22 @@ class ChronicleSynthesizer:
         known_external_ids: Sequence[str],
         draft_source: str = "llm",
     ) -> None:
+        # 落库前统一把正文与未完事项中的裸相对时间词锚定为本时段作息日的绝对日期，防止跨日语义错位
+        def _clean(raw: str) -> str:
+            return anchor_relative_time(sanitize_for_model(raw, known_external_ids), anchor_day=day_key)
+
         def _op(conn: sqlite3.Connection) -> None:
             self._chronicle.upsert_slot(
                 conn,
                 day_key=day_key,
                 slot_key=slot_key,
                 status=status,
-                body=sanitize_for_model(draft.body, known_external_ids),
-                public_body=sanitize_for_model(draft.public_body, known_external_ids),
-                group_body=sanitize_for_model(draft.group_body, known_external_ids),
+                body=_clean(draft.body),
+                public_body=_clean(draft.public_body),
+                group_body=_clean(draft.group_body),
                 source_event_ids=source_event_ids,
                 mood_tag=sanitize_for_model(draft.mood_tag, known_external_ids)[:24],
-                unfinished_thread=sanitize_for_model(draft.unfinished_thread, known_external_ids)[:100],
+                unfinished_thread=_clean(draft.unfinished_thread)[:100],
                 draft_source=draft_source,
             )
 
@@ -473,20 +486,25 @@ class ChronicleSynthesizer:
         index_items.extend(anchor_idx)
 
         created_topics = 0
-        expires_at = int(self._clock_ms()) + self._config.topic_ttl_ms
+        now_val = int(self._clock_ms())
+        fallback_day = self._day_key_of_ms(now_val)
+        expires_at = now_val + self._config.topic_ttl_ms
         for tcand in draft.topics:
             src = ev_map.get(tcand.source_event_id) or self._events.get_by_id(conn, tcand.source_event_id)
             if src is None or src.visibility == "private" or not tcand.title.strip():
                 continue
+            src_day = self._day_key_of_ms(src.occurred_at_ms)
             before_exists = conn.execute(
                 "SELECT id FROM topic_seeds WHERE source_event_id = ? LIMIT 1",
                 (src.id,),
             ).fetchone()
             self._topics.create(
                 conn,
-                title=sanitize_for_model(tcand.title, known_external_ids),
-                summary=sanitize_for_model(tcand.summary, known_external_ids),
-                reaction=sanitize_for_model(tcand.reaction, known_external_ids),
+                title=anchor_relative_time(sanitize_for_model(tcand.title, known_external_ids), anchor_day=src_day),
+                summary=anchor_relative_time(sanitize_for_model(tcand.summary, known_external_ids), anchor_day=src_day),
+                reaction=anchor_relative_time(
+                    sanitize_for_model(tcand.reaction, known_external_ids), anchor_day=src_day
+                ),
                 source_branch=src.branch_id,
                 source_event_id=src.id,
                 visibility=src.visibility,
@@ -507,9 +525,16 @@ class ChronicleSynthesizer:
             )
             if src_arc is not None and src_arc.visibility == "private":
                 continue
-            clean_title = sanitize_for_model(acand.title, known_external_ids)[:64]
-            clean_sum = sanitize_for_model(acand.summary, known_external_ids)[:240]
-            clean_pub = sanitize_for_model(acand.public_summary or acand.summary, known_external_ids)[:240]
+            arc_day = self._day_key_of_ms(src_arc.occurred_at_ms) if src_arc is not None else fallback_day
+            clean_title = anchor_relative_time(sanitize_for_model(acand.title, known_external_ids), anchor_day=arc_day)[
+                :64
+            ]
+            clean_sum = anchor_relative_time(sanitize_for_model(acand.summary, known_external_ids), anchor_day=arc_day)[
+                :240
+            ]
+            clean_pub = anchor_relative_time(
+                sanitize_for_model(acand.public_summary or acand.summary, known_external_ids), anchor_day=arc_day
+            )[:240]
             saved_arc = self._arcs.upsert_or_create(
                 conn,
                 title=clean_title,
@@ -566,7 +591,10 @@ class ChronicleSynthesizer:
                 logger.warning(f"防投毒护栏拦截无麦麦原话的锚点候选: event_id={src.id}")
                 continue
 
-            clean_content = sanitize_for_model(cand.content, known_external_ids).strip()
+            src_day = self._day_key_of_ms(src.occurred_at_ms)
+            clean_content = anchor_relative_time(
+                sanitize_for_model(cand.content, known_external_ids), anchor_day=src_day
+            ).strip()
             if not clean_content or (cand.anchor_type, clean_content) in seen_keys:
                 continue
             seen_keys.add((cand.anchor_type, clean_content))
@@ -733,13 +761,18 @@ class ChronicleSynthesizer:
         prev_rows = self._chronicle.list_by_day(conn, day_key=prev_day, status="sealed")
         if not prev_rows:
             return
-        body = compress_yesterday(prev_rows, "body")
-        pub_body = compress_yesterday(prev_rows, "public_body")
-        grp_body = compress_yesterday(prev_rows, "group_body")
+        body = compress_yesterday(prev_rows, "body", day_key=prev_day)
+        pub_body = compress_yesterday(prev_rows, "public_body", day_key=prev_day)
+        grp_body = compress_yesterday(prev_rows, "group_body", day_key=prev_day)
         if not (body or pub_body or grp_body):
             return
         existing_carry = self._chronicle.get_slot(conn, day_key=current_day, slot_key="yesterday_carry")
-        if existing_carry is not None and existing_carry.body == body and existing_carry.public_body == pub_body:
+        if (
+            existing_carry is not None
+            and existing_carry.body == body
+            and existing_carry.public_body == pub_body
+            and existing_carry.group_body == grp_body
+        ):
             return
         self._chronicle.upsert_slot(
             conn,

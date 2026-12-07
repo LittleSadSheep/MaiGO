@@ -527,7 +527,7 @@ async def test_v2_life_arcs_mood_wake_hint_stance_evolution_and_stale_promises(t
     brief = ctx_afternoon.stable_brief or ""
     # 持续主线、昨晚熬夜上午补觉留白、情绪标注、未完事项、更新后的新立场全在稳定背景
     assert "【近期一直在忙的主线】" in brief and "咖啡手冲研究" in brief
-    assert "昨晚忙到深夜收工，今天上午一直在补觉休息" in brief
+    assert "11月23日深夜收工较晚，11月24日上午一直在补觉休息" in brief
     assert "状态：惬意" in brief and "待续：下次试试冷萃配方" in brief
     assert "最近其实挺喜欢冰美式" in brief
     assert "以前嫌冰美式太苦" not in brief
@@ -720,7 +720,7 @@ async def test_stable_brief_time_prefix_dedup_chat_placeholder_and_meta_dev_filt
         unfinished_thread="",
         draft_source="llm",
     )
-    assert compress_yesterday([sample_row], "public_body") == "昨天上午去矿洞挖铁矿。"
+    assert compress_yesterday([sample_row], "public_body") == "11月30日上午去矿洞挖铁矿。"
 
     clock = MutableClock(_ms(2026, 12, 1, 20, 0))
     db = MaiGODatabase(tmp_path / "ms2_clean.sqlite3", clock_ms=clock)
@@ -764,7 +764,7 @@ async def test_stable_brief_time_prefix_dedup_chat_placeholder_and_meta_dev_filt
     assert "昨天上午今天上午" not in view.stable_brief
     assert "昨天晚上今天晚上" not in view.stable_brief
     assert "昨天上午去海边摸鱼。" in view.stable_brief
-    assert "- 今天上午（状态：专注）：在仓库整理箱子，看到。" in view.stable_brief
+    assert "- 12月1日（今天）上午（状态：专注）：在仓库整理箱子，看到。" in view.stable_brief
     assert "[卡片消息]" not in view.stable_brief
 
     # 群聊研发元讨论（含 PR/commit/pytest/改代码 等）无论规则抽取还是模型输出 stance 均拦截；正常生活偏好放行
@@ -873,7 +873,7 @@ async def test_arc_dedup_freshness_bare_prefix_and_chat_dump_guard(tmp_path) -> 
             updated_at_ms=2000,
         ),
     ]
-    assert compress_yesterday(bare_rows, "public_body") == "昨天上午起来去矿洞探路。 昨天下午在工坊搭了一座水车。"
+    assert compress_yesterday(bare_rows, "public_body") == "12月4日上午起来去矿洞探路。 12月4日下午在工坊搭了一座水车。"
     assert (
         normalize_yesterday_carry_text("昨天下午下午在工坊忙活。 昨天上午早上起床。")
         == "昨天下午在工坊忙活。 昨天上午起床。"

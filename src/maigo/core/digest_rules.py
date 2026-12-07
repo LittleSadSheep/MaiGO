@@ -12,6 +12,12 @@ import httpx
 
 from maigo.core.models import DailyChronicleRow, ExperienceEventRow, LifeArcRow, PersonaAnchorRow
 from maigo.core.privacy import describe_visibility_scope, sanitize_for_model
+from maigo.core.time_anchor import (
+    SLOT_BASE_LABELS,
+    anchor_relative_time,
+    format_cn_date_label,
+    format_local_datetime,
+)
 from maigo.runtime import get_logger
 
 logger = get_logger("services.synthesizer.rules")
@@ -50,7 +56,8 @@ _HOLLOW_INTERACTION_RE = re.compile(r"发生游戏互动（(?:greet|gift|spar|he
 _HASH_SAVE_TITLE_RE = re.compile(r"^(?:存档\s*)?[0-9a-fA-F]{12,}(?:\s*近况)?$")
 _HEX_HASH_RE = re.compile(r"[0-9a-fA-F]{16,}")
 _LEADING_TIME_SLOT_RE = re.compile(
-    r"^(?:(?:今天|昨天|昨日|今日)(?:凌晨|早上|清晨|上午|中午|下午|傍晚|晚上|深夜|夜间)[：:，,\s]*|"
+    r"^(?:(?:\d{4}年)?\d{1,2}月\d{1,2}[日号](?:凌晨|早上|清晨|上午|中午|下午|傍晚|晚上|晚间|深夜|夜间|晚)?[：:，,\s]*|"
+    r"(?:今天|昨天|昨日|今日)(?:凌晨|早上|清晨|上午|中午|下午|傍晚|晚上|深夜|夜间)[：:，,\s]*|"
     r"(?:凌晨|早上|清晨|上午|中午|下午|傍晚|晚上|深夜|夜间)(?![茶点班餐])[：:，,\s]*)+"
 )
 _DUP_CARRY_PREFIX_RE = re.compile(
@@ -238,11 +245,20 @@ class SynthesisLLMClient(Protocol):
 class OpenAISynthesisClient:
     """基于 OpenAI Chat Completions 兼容接口的异步整理模型客户端。"""
 
-    def __init__(self, *, base_url: str, api_key: str, model: str, timeout_ms: int = 15_000) -> None:
+    def __init__(
+        self,
+        *,
+        base_url: str,
+        api_key: str,
+        model: str,
+        timeout_ms: int = 15_000,
+        timezone_offset_hours: int = 8,
+    ) -> None:
         self._base_url = base_url.rstrip("/")
         self._api_key = api_key
         self._model = model
         self._timeout_s = max(1.0, timeout_ms / 1000.0)
+        self._tz_offset = timezone_offset_hours
 
     async def summarize_slot(
         self,
@@ -263,29 +279,49 @@ class OpenAISynthesisClient:
         existing_stances: Sequence[PersonaAnchorRow] = (),
         existing_arcs: Sequence[LifeArcRow] = (),
         persona_name: str = "麦麦",
+        timezone_offset_hours: Optional[int] = None,
     ) -> Optional[SlotSynthesisDraft]:
-        """调用外部模型将多渠道碎片整理成带情绪与因果线索的第一人称纪要，失败回落规则兜底。"""
+        """调用外部模型将多渠道碎片整理成带绝对日期、情绪与因果线索的第一人称纪要，失败回落规则兜底。"""
         if not self._base_url or not self._model:
             return None
-        # 裁剪单条事件的摘要与原话长度，避免大批量长聊天窗口撑爆上下文导致外部整理模型超时
+        tz_offset = self._tz_offset if timezone_offset_hours is None else timezone_offset_hours
+        # 裁剪单条事件的摘要与原话长度，并强制附带每条事件的本地绝对日期时刻，避免模型抄写原话中的相对时间词
         lines = [
             (
-                f"[id={ev.id}][branch={ev.branch_id}][role={ev.actor_role}][vis={ev.visibility}]"
+                f"[id={ev.id}][time={format_local_datetime(ev.occurred_at_ms, timezone_offset_hours=tz_offset) or day_key}]"
+                f"[branch={ev.branch_id}][role={ev.actor_role}][vis={ev.visibility}]"
                 f"[kind={ev.kind}][save={ev.save_id or '-'}] {ev.summary[:280]}"
                 f" | verbatim={ev.verbatim[:360]} | reaction={ev.reaction[:200]}"
             )
             for ev in events
         ]
+        # 构造本时段对应的绝对日期换算锚点，供整理模型把原话里的“昨晚/今天/明天”直接转写为具体日期
+        try:
+            anchor_dt = datetime.strptime(day_key, "%Y-%m-%d").date()
+            prev_day_label = format_cn_date_label((anchor_dt - timedelta(days=1)).isoformat())
+            curr_day_label = format_cn_date_label(day_key)
+            next_day_label = format_cn_date_label((anchor_dt + timedelta(days=1)).isoformat())
+            date_anchor_hint = (
+                f"绝对日期锚点：本时段作息日={day_key}（{curr_day_label}，时段={SLOT_BASE_LABELS.get(slot_key, slot_key)}）；"
+                f"前一天={prev_day_label}，后一天={next_day_label}。\n"
+            )
+        except ValueError:
+            curr_day_label = day_key
+            date_anchor_hint = f"作息日={day_key} 时段={SLOT_BASE_LABELS.get(slot_key, slot_key)}\n"
+
         stance_hint = "\n".join(f"- #{s.id}: {s.content}" for s in existing_stances[:10]) or "（暂无）"
         arc_hint = "\n".join(f"- [{a.status}] {a.title}: {a.summary}" for a in existing_arcs[:6]) or "（暂无）"
         prompt = (
             f"你是虚拟主播「{persona_name}」的 24 小时跨端日内时间线整理器。\n"
-            f"请只根据下面「事件列表」中本时段新发生的多端碎片，梳理成连贯、有因果和口语生活感的 JSON（严禁写相对时间词）：\n"
-            f"作息日={day_key} 时段={SLOT_LABELS.get(slot_key, slot_key)}\n"
+            f"请只根据下面「事件列表」中本时段新发生的多端碎片，梳理成连贯、有因果和口语生活感的 JSON：\n"
+            f"{date_anchor_hint}"
+            f"时间硬规则：本整理结果会跨日持久化保存，正文（body/public_body/group_body）、unfinished_thread、"
+            f"anchors、topics、arcs 中提到任何时间时，必须全部写成绝对日期（如「{curr_day_label}下午」或前一日具体日期），"
+            f"严禁留下“今天/昨天/昨晚/今晚/明天/明早/前天/后天”等相对时间词（若原话里提到“昨晚”，请根据事件 [time=...] 换算成实际日期再写）。\n"
             f"当前已有立场（仅作去重与演化对照，如有明确改变可填 supersedes_id，严禁当成本时段新事件写进日记）：\n{stance_hint}\n"
             f"近期进行中主线（仅作标题延续与完结对照，严禁把未出现在事件列表里的旧主线改写成本时段经历）：\n{arc_hint}\n"
             "输出字段：\n"
-            '{"body": "第一人称本时段主线+插曲日记（含私聊，严禁把旧背景写成此刻刚发生）", '
+            '{"body": "第一人称本时段主线+插曲日记（含私聊，严禁把旧背景写成此刻刚发生，严禁相对时间词）", '
             '"public_body": "去掉所有private并把群聊趣事自然改写为公开口吻的本时段日记", '
             '"group_body": "去掉private事件的群聊可见本时段日记", '
             '"mood_tag": "2~6字当前情绪标注", '
@@ -605,15 +641,37 @@ def _extract_rule_topics(
     )
 
 
-def compress_yesterday(rows: Sequence[DailyChronicleRow], attr: str) -> str:
-    """将前一日各已封存时段的纪要拼接为简短的昨日摘要（剥离重复时段前缀后再拼接）。"""
+def compress_yesterday(
+    rows: Sequence[DailyChronicleRow],
+    attr: str,
+    *,
+    day_key: Optional[str] = None,
+) -> str:
+    """将前一日各已封存时段的纪要拼接为绝对日期锚定的前日摘要（杜绝相对时间跨日漂移）。
+
+    触发条件：跨日切日写入 ``yesterday_carry`` 时调用；
+    执行顺序：按每条纪要自身的 ``day_key`` 锚定正文残留的相对时间词 -> 剥离重复时段前缀
+    -> 统一冠以绝对日期与时段标签（如 ``12月6日上午``），不再把“今天”机械改写成“昨天”。
+    """
     parts: List[str] = []
     for row in rows:
         if row.slot_key == "yesterday_carry":
             continue
-        text = strip_leading_time_slot_prefix(str(getattr(row, attr, "") or "").strip())
+        raw_text = str(getattr(row, attr, "") or "").strip()
+        if not raw_text:
+            continue
+        row_day = (row.day_key or day_key or "").strip()
+        text = strip_leading_time_slot_prefix(raw_text)
+        if row_day:
+            text = anchor_relative_time(text, anchor_day=row_day)
+            text = strip_leading_time_slot_prefix(text)
         if not text:
             continue
-        prefix = SLOT_LABELS.get(row.slot_key, "").replace("今天", "昨天")
+        slot_base = SLOT_BASE_LABELS.get(row.slot_key, "")
+        if row_day:
+            date_prefix = format_cn_date_label(row_day)
+            prefix = f"{date_prefix}{slot_base}" if slot_base else date_prefix
+        else:
+            prefix = slot_base
         parts.append(f"{prefix}{text}" if prefix else text)
     return " ".join(parts).strip()

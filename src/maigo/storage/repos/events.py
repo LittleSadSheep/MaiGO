@@ -62,14 +62,18 @@ def _query_fts_table(
     since_ms: int,
     vis_list: Sequence[str],
     limit: int,
+    until_ms: Optional[int] = None,
 ) -> List[ExperienceEventRow]:
     if not match_expr:
         return []
     vis_placeholders = ",".join("?" for _ in vis_list)
     time_clause = "AND e.occurred_at_ms >= ?" if int(since_ms) > 0 else ""
+    until_clause = "AND e.occurred_at_ms < ?" if until_ms is not None else ""
     params: List[Any] = [match_expr]
     if int(since_ms) > 0:
         params.append(int(since_ms))
+    if until_ms is not None:
+        params.append(int(until_ms))
     params.extend(vis_list)
     params.append(max(1, int(limit)))
     try:
@@ -79,6 +83,7 @@ def _query_fts_table(
             JOIN experience_events e ON e.id = f.rowid
             WHERE {fts_table} MATCH ?
               {time_clause}
+              {until_clause}
               AND e.visibility IN ({vis_placeholders})
             ORDER BY rank, e.occurred_at_ms DESC
             LIMIT ?
@@ -295,6 +300,7 @@ class ExperienceEventRepo:
         since_ms: int,
         visibilities: Sequence[str],
         limit: int = 10,
+        until_ms: Optional[int] = None,
     ) -> List[ExperienceEventRow]:
         """混合 FTS5（unicode61 + trigram）与中文拆词 LIKE 检索事件，按实词命中数与新近度排序。"""
         vis_list = list(visibilities)
@@ -303,6 +309,14 @@ class ExperienceEventRepo:
         vis_placeholders = ",".join("?" for _ in vis_list)
         stripped = query.strip()
         if not stripped:
+            if until_ms is not None:
+                return self.list_range(
+                    conn,
+                    start_ms=max(0, int(since_ms)),
+                    end_ms=int(until_ms),
+                    visibilities=vis_list,
+                    limit=limit,
+                )
             return self.list_recent(
                 conn,
                 since_ms=since_ms if int(since_ms) > 0 else None,
@@ -323,6 +337,7 @@ class ExperienceEventRepo:
                 fts_table=table,
                 match_expr=expr,
                 since_ms=since_ms,
+                until_ms=until_ms,
                 vis_list=vis_list,
                 limit=max(1, int(limit) * 2),
             ):
@@ -334,9 +349,12 @@ class ExperienceEventRepo:
             "(summary LIKE ? OR verbatim LIKE ? OR reaction LIKE ? OR context_scope LIKE ?)" for _ in like_terms
         )
         time_clause = "occurred_at_ms >= ? AND" if int(since_ms) > 0 else ""
+        until_clause = "occurred_at_ms < ? AND" if until_ms is not None else ""
         like_params: List[Any] = []
         if int(since_ms) > 0:
             like_params.append(int(since_ms))
+        if until_ms is not None:
+            like_params.append(int(until_ms))
         like_params.extend(vis_list)
         for tok in like_terms:
             pat = f"%{tok}%"
@@ -345,7 +363,7 @@ class ExperienceEventRepo:
         like_rows = conn.execute(
             f"""
             SELECT * FROM experience_events
-            WHERE {time_clause} visibility IN ({vis_placeholders})
+            WHERE {time_clause} {until_clause} visibility IN ({vis_placeholders})
               AND ({or_clauses})
             ORDER BY occurred_at_ms DESC, id DESC
             LIMIT ?

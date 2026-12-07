@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from typing import List, Optional, Sequence
+from typing import Any, List, Optional, Sequence
 
 from maigo.core.models import DailyChronicleRow
 from maigo.runtime import ClockMs, now_ms
+from maigo.storage.repos._text import count_term_hits, extract_query_terms
 
 
 def _row_to_chronicle(row: sqlite3.Row) -> DailyChronicleRow:
@@ -173,3 +174,109 @@ class DailyChronicleRepo:
             (since_day_key, max(1, int(limit))),
         ).fetchall()
         return [_row_to_chronicle(row) for row in rows]
+
+    def list_by_days(
+        self,
+        conn: sqlite3.Connection,
+        *,
+        day_keys: Sequence[str],
+        slot_keys: Optional[Sequence[str]] = None,
+        exclude_carry: bool = True,
+    ) -> List[DailyChronicleRow]:
+        """按作息日清单与可选时段清单正序读取日内纪要，供时间表按日期/时段直查。"""
+        clean_days = [d.strip() for d in day_keys if d and d.strip()]
+        if not clean_days:
+            return []
+        day_ph = ",".join("?" for _ in clean_days)
+        clauses = [f"day_key IN ({day_ph})"]
+        params: List[Any] = list(clean_days)
+        if exclude_carry:
+            clauses.append("slot_key != 'yesterday_carry'")
+        if slot_keys is not None:
+            clean_slots = [s.strip() for s in slot_keys if s and s.strip()]
+            if not clean_slots:
+                return []
+            slot_ph = ",".join("?" for _ in clean_slots)
+            clauses.append(f"slot_key IN ({slot_ph})")
+            params.extend(clean_slots)
+        order_case = """
+            CASE slot_key
+                WHEN 'yesterday_carry' THEN 0
+                WHEN 'morning' THEN 1
+                WHEN 'afternoon' THEN 2
+                WHEN 'evening' THEN 3
+                WHEN 'late_night' THEN 4
+                ELSE 9
+            END
+        """
+        rows = conn.execute(
+            f"SELECT * FROM daily_chronicles WHERE {' AND '.join(clauses)} ORDER BY day_key ASC, {order_case}",
+            tuple(params),
+        ).fetchall()
+        return [_row_to_chronicle(row) for row in rows]
+
+    def search(
+        self,
+        conn: sqlite3.Connection,
+        *,
+        query: str,
+        target_visibility: str = "public",
+        start_day: Optional[str] = None,
+        end_day: Optional[str] = None,
+        slot_keys: Optional[Sequence[str]] = None,
+        limit: int = 6,
+    ) -> List[DailyChronicleRow]:
+        """按拆词检索日内时段纪要（不含昨日承接副本），严格按可见性仅匹配对应脱敏正文列避免私聊侧信道。"""
+        terms = [tok for tok in extract_query_terms(query) if len(tok) >= 2][:6]
+        if not terms:
+            return []
+        vis = (target_visibility or "public").strip().lower()
+        if vis == "private":
+            search_cols = ("body", "unfinished_thread")
+        elif vis == "group":
+            search_cols = ("group_body",)
+        else:
+            search_cols = ("public_body",)
+        clauses = ["slot_key != 'yesterday_carry'"]
+        params: List[Any] = []
+        if start_day:
+            clauses.append("day_key >= ?")
+            params.append(start_day)
+        if end_day:
+            clauses.append("day_key <= ?")
+            params.append(end_day)
+        if slot_keys is not None:
+            clean_slots = [s.strip() for s in slot_keys if s and s.strip()]
+            if not clean_slots:
+                return []
+            slot_ph = ",".join("?" for _ in clean_slots)
+            clauses.append(f"slot_key IN ({slot_ph})")
+            params.extend(clean_slots)
+        or_clauses = " OR ".join(
+            "(" + " OR ".join(f"{col} LIKE ?" for col in search_cols) + ")" for _ in terms
+        )
+        clauses.append(f"({or_clauses})")
+        for tok in terms:
+            pat = f"%{tok}%"
+            params.extend(pat for _ in search_cols)
+        params.append(max(1, int(limit) * 2))
+        rows = conn.execute(
+            f"""
+            SELECT * FROM daily_chronicles
+            WHERE {" AND ".join(clauses)}
+            ORDER BY day_key DESC, updated_at_ms DESC
+            LIMIT ?
+            """,
+            tuple(params),
+        ).fetchall()
+        scored = [
+            (
+                count_term_hits(" ".join(str(r[col]) for col in search_cols), terms),
+                str(r["day_key"]),
+                int(r["updated_at_ms"]),
+                _row_to_chronicle(r),
+            )
+            for r in rows
+        ]
+        scored.sort(key=lambda item: (item[0], item[1], item[2]), reverse=True)
+        return [item[3] for item in scored[: max(1, int(limit))]]

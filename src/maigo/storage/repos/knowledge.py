@@ -233,6 +233,7 @@ class KnowledgeGraphRepo:
         since_ms: int,
         visibilities: Sequence[str],
         limit: int = 10,
+        until_ms: Optional[int] = None,
     ) -> List[KnowledgeRelationRow]:
         """按实体名与关系事实做 trigram + 拆词 LIKE 混合检索。"""
         vis_list = list(visibilities)
@@ -241,10 +242,16 @@ class KnowledgeGraphRepo:
         vis_ph = ",".join("?" for _ in vis_list)
         terms = extract_query_terms(query)
         found: Dict[int, KnowledgeRelationRow] = {}
+        until_clause = "AND r.occurred_at_ms < ?" if until_ms is not None else ""
 
         tri_expr = build_trigram_match(query)
         if tri_expr:
             try:
+                tri_params: List[Any] = [tri_expr, int(since_ms)]
+                if until_ms is not None:
+                    tri_params.append(int(until_ms))
+                tri_params.extend(vis_list)
+                tri_params.append(max(1, int(limit) * 2))
                 rows = conn.execute(
                     f"""
                     SELECT r.*, s.name AS subject_name, COALESCE(o.name, '') AS object_name
@@ -255,11 +262,12 @@ class KnowledgeGraphRepo:
                     WHERE knowledge_relations_fts MATCH ?
                       AND r.status = 'active'
                       AND r.occurred_at_ms >= ?
+                      {until_clause}
                       AND r.visibility IN ({vis_ph})
                     ORDER BY rank, r.occurred_at_ms DESC
                     LIMIT ?
                     """,
-                    (tri_expr, int(since_ms), *vis_list, max(1, int(limit) * 2)),
+                    tuple(tri_params),
                 ).fetchall()
                 for row in rows:
                     rel = _row_to_relation(row)
@@ -273,10 +281,14 @@ class KnowledgeGraphRepo:
                 "(s.name LIKE ? OR COALESCE(o.name, '') LIKE ? OR r.object_text LIKE ? OR r.fact_text LIKE ?)"
                 for _ in like_terms
             )
-            params: List[Any] = []
+            params: List[Any] = [int(since_ms)]
+            if until_ms is not None:
+                params.append(int(until_ms))
+            params.extend(vis_list)
             for tok in like_terms:
                 pat = f"%{tok}%"
                 params.extend((pat, pat, pat, pat))
+            params.append(max(1, int(limit) * 2))
             rows = conn.execute(
                 f"""
                 SELECT r.*, s.name AS subject_name, COALESCE(o.name, '') AS object_name
@@ -285,12 +297,13 @@ class KnowledgeGraphRepo:
                 LEFT JOIN knowledge_entities o ON o.id = r.object_entity_id
                 WHERE r.status = 'active'
                   AND r.occurred_at_ms >= ?
+                  {until_clause}
                   AND r.visibility IN ({vis_ph})
                   AND ({or_clauses})
                 ORDER BY r.occurred_at_ms DESC
                 LIMIT ?
                 """,
-                (int(since_ms), *vis_list, *params, max(1, int(limit) * 2)),
+                tuple(params),
             ).fetchall()
             for row in rows:
                 rel = _row_to_relation(row)

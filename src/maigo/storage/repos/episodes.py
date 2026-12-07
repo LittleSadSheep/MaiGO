@@ -157,6 +157,35 @@ class EpisodeRepo:
         ).fetchall()
         return [_row_to_episode(r) for r in rows]
 
+    def list_episodes_in_range(
+        self,
+        conn: sqlite3.Connection,
+        *,
+        start_ms: int,
+        end_ms: int,
+        visibilities: Optional[Sequence[str]] = None,
+        limit: int = 12,
+    ) -> List[EpisodeRow]:
+        """按时间区间 ``[start_ms, end_ms)`` 正序查询有交集的场次（支持跨零点场次命中）。"""
+        clauses = ["started_at_ms < ?", "COALESCE(ended_at_ms, started_at_ms) >= ?"]
+        params: List[Any] = [int(end_ms), int(start_ms)]
+        if visibilities is not None:
+            vis_list = list(visibilities)
+            if not vis_list:
+                return []
+            clauses.append(f"visibility IN ({','.join('?' for _ in vis_list)})")
+            params.extend(vis_list)
+        rows = conn.execute(
+            f"""
+            SELECT * FROM episodes
+            WHERE {' AND '.join(clauses)}
+            ORDER BY started_at_ms ASC, id ASC
+            LIMIT ?
+            """,
+            (*params, max(1, int(limit))),
+        ).fetchall()
+        return [_row_to_episode(r) for r in rows]
+
     def ingest_records(
         self,
         conn: sqlite3.Connection,
@@ -209,6 +238,7 @@ class EpisodeRepo:
         since_ms: int,
         visibilities: Sequence[str],
         limit: int = 12,
+        until_ms: Optional[int] = None,
     ) -> List[EpisodeRecordRow]:
         """在 L0 原件书库执行 unicode61 + trigram + 拆词 LIKE 三路检索，按实词命中数排序。"""
         vis_list = list(visibilities)
@@ -217,6 +247,8 @@ class EpisodeRepo:
         vis_ph = ",".join("?" for _ in vis_list)
         terms = extract_query_terms(query)
         found: Dict[int, EpisodeRecordRow] = {}
+        until_clause_r = "AND r.occurred_at_ms < ?" if until_ms is not None else ""
+        until_clause = "AND occurred_at_ms < ?" if until_ms is not None else ""
 
         for table, expr in (
             ("episode_records_fts", build_fts_match(query)),
@@ -225,17 +257,23 @@ class EpisodeRepo:
             if not expr:
                 continue
             try:
+                fts_params: List[Any] = [expr, int(since_ms)]
+                if until_ms is not None:
+                    fts_params.append(int(until_ms))
+                fts_params.extend(vis_list)
+                fts_params.append(max(1, int(limit) * 2))
                 rows = conn.execute(
                     f"""
                     SELECT r.* FROM {table} f
                     JOIN episode_records r ON r.id = f.rowid
                     WHERE {table} MATCH ?
                       AND r.occurred_at_ms >= ?
+                      {until_clause_r}
                       AND r.visibility IN ({vis_ph})
                     ORDER BY rank, r.occurred_at_ms DESC
                     LIMIT ?
                     """,
-                    (expr, int(since_ms), *vis_list, max(1, int(limit) * 2)),
+                    tuple(fts_params),
                 ).fetchall()
                 for row in rows:
                     rec = _row_to_record(row)
@@ -247,20 +285,25 @@ class EpisodeRepo:
         like_terms = [t for t in terms if len(t) >= 2][:6]
         if like_terms:
             or_clauses = " OR ".join("(title LIKE ? OR content LIKE ? OR verbatim LIKE ?)" for _ in like_terms)
-            like_params: List[Any] = []
+            like_params: List[Any] = [int(since_ms)]
+            if until_ms is not None:
+                like_params.append(int(until_ms))
+            like_params.extend(vis_list)
             for tok in like_terms:
                 pat = f"%{tok}%"
                 like_params.extend((pat, pat, pat))
+            like_params.append(max(1, int(limit) * 2))
             rows = conn.execute(
                 f"""
                 SELECT * FROM episode_records
                 WHERE occurred_at_ms >= ?
+                  {until_clause}
                   AND visibility IN ({vis_ph})
                   AND ({or_clauses})
                 ORDER BY occurred_at_ms DESC
                 LIMIT ?
                 """,
-                (int(since_ms), *vis_list, *like_params, max(1, int(limit) * 2)),
+                tuple(like_params),
             ).fetchall()
             for row in rows:
                 rec = _row_to_record(row)
@@ -282,6 +325,7 @@ class EpisodeRepo:
         since_ms: int,
         visibilities: Sequence[str],
         limit: int = 6,
+        until_ms: Optional[int] = None,
     ) -> List[EpisodeRow]:
         """按拆词在场次标题与概览中检索，直接定位某一场直播或活动。"""
         vis_list = list(visibilities)
@@ -290,21 +334,27 @@ class EpisodeRepo:
             return []
         vis_ph = ",".join("?" for _ in vis_list)
         or_clauses = " OR ".join("(title LIKE ? OR overview LIKE ?)" for _ in terms)
-        params: List[Any] = []
+        until_clause = "AND started_at_ms < ?" if until_ms is not None else ""
+        params: List[Any] = [int(since_ms)]
+        if until_ms is not None:
+            params.append(int(until_ms))
+        params.extend(vis_list)
         for tok in terms:
             pat = f"%{tok}%"
             params.extend((pat, pat))
+        params.append(max(1, int(limit) * 2))
         rows = conn.execute(
             f"""
             SELECT * FROM episodes
             WHERE started_at_ms >= ?
+              {until_clause}
               AND visibility IN ({vis_ph})
               AND overview != ''
               AND ({or_clauses})
             ORDER BY started_at_ms DESC
             LIMIT ?
             """,
-            (int(since_ms), *vis_list, *params, max(1, int(limit) * 2)),
+            tuple(params),
         ).fetchall()
         scored = [
             (count_term_hits(f"{r['title']} {r['overview']}", terms), int(r["started_at_ms"]), _row_to_episode(r))

@@ -474,8 +474,8 @@ async def checkin_session(
         )
     )
     if result.ignored_rehearsal:
-        # 彩排场只结束会话不入库，往来要点单独写明
-        note_interaction(kind=KIND_CHECKIN, branch_id=result.branch_id, summary="彩排场次，没有入库")
+        # 显式丢弃的场次只结束会话不入库，往来要点单独写明
+        note_interaction(kind=KIND_CHECKIN, branch_id=result.branch_id, summary="场次已丢弃，没有入库")
         return CheckinResponse(checkout_id=checkout_id, ignored_rehearsal=True)
     # 签入入库事务提交后将向量建索引与封存整理排入后台队列，避免阻塞下播超时窗口
     ctx.bg_synthesizer.enqueue_post_checkin(

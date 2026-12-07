@@ -525,3 +525,93 @@ async def test_v4_to_v5_migration_preserves_signals_and_enables_idea_media(tmp_p
     assert old_content == "旧托付事项"
     assert old_media == ""
     await db.close()
+
+
+def test_rehearsal_checkin_ingests_unless_discarded(tmp_path: Path) -> None:
+    """彩排场次签入默认与正式场一样入库；只有 discarded=true 才丢弃并返回 ignored_rehearsal。"""
+    clock = _Clock(_ms(2026, 11, 29, 20, 0))
+    with _build_test_client(tmp_path, clock) as client:
+        # 1. 彩排场签出后正常签入（不丢弃）：纪要照常入库
+        co = client.post(
+            "/api/v1/sessions/checkout",
+            json={
+                "branch_id": "mc_runner",
+                "external_session_id": "reh-ingest-1",
+                "kind": "rehearsal",
+                "visibility": "public",
+                "title": "生存服推进",
+                "save_id": "save-reh-01",
+            },
+        )
+        assert co.status_code == 200
+        checkout_id = co.json()["checkout_id"]
+
+        ci = client.post(
+            f"/api/v1/sessions/{checkout_id}/checkin",
+            json={
+                "ended_at_ms": _ms(2026, 11, 29, 22, 0),
+                "overview": "彩排场推进到下界要塞",
+                "save_id": "save-reh-01",
+                "save_summary": "找到下界要塞",
+                "archive_lines": [
+                    {"title": "找到下界要塞", "verbatim": "在尝试推进下界要塞的路线", "highlight": True}
+                ],
+            },
+        )
+        assert ci.status_code == 200
+        ci_data = ci.json()
+        assert ci_data["ignored_rehearsal"] is False
+        assert ci_data["ingested_events"] >= 1
+        assert ci_data["ingested_records"] >= 1
+
+        # 入库后分支回到离线状态
+        conn = sqlite3.connect(tmp_path / "realtime.sqlite3")
+        try:
+            status = conn.execute("SELECT status FROM branch_presence WHERE branch_id='mc_runner'").fetchone()[0]
+            events = conn.execute(
+                "SELECT COUNT(*) FROM experience_events WHERE branch_id='mc_runner' AND kind='milestone'"
+            ).fetchone()[0]
+            remaining = conn.execute(
+                "SELECT COUNT(*) FROM checkout_sessions WHERE checkout_id=? AND active=1", (checkout_id,)
+            ).fetchone()[0]
+        finally:
+            conn.close()
+        assert status == "offline"
+        assert events >= 2
+        assert remaining == 0
+
+        # 2. 另一场彩排带 discarded=true 签入：只结束会话，不写任何经历
+        co2 = client.post(
+            "/api/v1/sessions/checkout",
+            json={
+                "branch_id": "mc_runner",
+                "external_session_id": "reh-discard-1",
+                "kind": "rehearsal",
+                "visibility": "public",
+                "title": "废弃彩排",
+            },
+        )
+        assert co2.status_code == 200
+        checkout_id2 = co2.json()["checkout_id"]
+
+        ci2 = client.post(
+            f"/api/v1/sessions/{checkout_id2}/checkin",
+            json={
+                "ended_at_ms": _ms(2026, 11, 29, 23, 0),
+                "overview": "这段不该入库",
+                "discarded": True,
+            },
+        )
+        assert ci2.status_code == 200
+        ci2_data = ci2.json()
+        assert ci2_data["ignored_rehearsal"] is True
+        assert ci2_data["ingested_events"] == 0
+
+        conn = sqlite3.connect(tmp_path / "realtime.sqlite3")
+        try:
+            discarded_events = conn.execute(
+                "SELECT COUNT(*) FROM experience_events WHERE summary='这段不该入库'"
+            ).fetchone()[0]
+        finally:
+            conn.close()
+        assert discarded_events == 0

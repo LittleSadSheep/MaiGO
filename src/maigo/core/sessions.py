@@ -509,18 +509,18 @@ class SessionUseCases:
     async def checkin(self, payload: CheckinInput) -> CheckinResult:
         """会话签入：单事务写入本场纪要、约定状态、实体关系与存档更新。
 
-        执行顺序：读取签出场次 -> 彩排场或显式丢弃仅结束会话不污染时间线
-        -> 否则映射 L1 纪要事件、L0 原件记录与 L2 实体社交事实后单事务写入
+        执行顺序：读取签出场次 -> 显式丢弃（``discarded=true``）仅结束会话不污染时间线
+        -> 否则（含未丢弃的彩排场）映射 L1 纪要事件、L0 原件记录与 L2 实体社交事实后单事务写入
         （含约定增改、待聊话题消费、存档摘要与未结案托付自动转正），最后结束场次。
         """
         session = await self._db.run(lambda conn: self._sessions_repo.get_checkout(conn, payload.checkout_id))
         if session is None:
             raise SessionNotFoundError(payload.checkout_id)
 
-        if session.kind == "rehearsal" or payload.discarded:
+        if payload.discarded:
 
             def _finish_only(conn: sqlite3.Connection) -> None:
-                # 彩排场与显式丢弃场次只结束会话并置分支离线，不写任何经历记录
+                # 显式丢弃的场次只结束会话并置分支离线，不写任何经历记录
                 self._sessions_repo.finish_checkout(conn, checkout_id=payload.checkout_id)
                 self._sessions_repo.touch_branch(conn, branch_id=session.branch_id, mode="session", status="offline")
 

@@ -141,7 +141,7 @@ async def test_auth_events_context_and_sessions_flow(tmp_path) -> None:
             assert cons_resp.status_code == 200
             assert "maibot" in cons_resp.json()["consumed_branches"]
 
-            # 5. 彩排场签出/签入不得进入正式记忆
+            # 5. 显式丢弃的场次签出/签入不得进入正式记忆
             reh_out = await client.post(
                 "/api/v1/sessions/checkout",
                 headers=headers,
@@ -160,6 +160,7 @@ async def test_auth_events_context_and_sessions_flow(tmp_path) -> None:
                     "ended_at_ms": clock() + 5000,
                     "overview": "彩排内容绝不进库",
                     "archive_lines": [{"title": "彩排虚构事件", "verbatim": "彩排台词"}],
+                    "discarded": True,
                 },
             )
             assert reh_in.json()["ignored_rehearsal"] is True

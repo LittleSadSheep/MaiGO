@@ -193,13 +193,23 @@ class AnchorCandidate:
 
 @dataclass(frozen=True)
 class TopicCandidate:
-    """整理产物中的候选待聊话题。"""
+    """整理产物中的候选见闻与待聊话题（含视角、信源可信度、事件日期与兴趣标签）。"""
 
     title: str
     summary: str
     reaction: str
     source_event_id: int
     consumed_branches: Tuple[str, ...] = ()
+    scope_type: str = "world"
+    epistemic: str = "confirmed"
+    event_date: Optional[str] = None
+    event_end_date: Optional[str] = None
+    event_time_label: str = ""
+    source_platform: str = ""
+    source_url: str = ""
+    source_author: str = ""
+    tags: Tuple[str, ...] = ()
+    cross_branch_allowed: Optional[bool] = None
 
 
 @dataclass(frozen=True)
@@ -318,6 +328,12 @@ class OpenAISynthesisClient:
             f"时间硬规则：本整理结果会跨日持久化保存，正文（body/public_body/group_body）、unfinished_thread、"
             f"anchors、topics、arcs 中提到任何时间时，必须全部写成绝对日期（如「{curr_day_label}下午」或前一日具体日期），"
             f"严禁留下“今天/昨天/昨晚/今晚/明天/明早/前天/后天”等相对时间词（若原话里提到“昨晚”，请根据事件 [time=...] 换算成实际日期再写）。\n"
+            "视角与见闻硬规则：刷到的外界新闻、演出/发售公告或群友提到的个人近况，在日记里必须明确写成“看到/听说某事”，"
+            "严禁写成麦麦自己要参加或自己去过；并在 topics 中按多维语义提取：\n"
+            "- scope_type: 'world'（B站/X/RSS 公开新闻与热梗，或群友转发的公共消息）、'peer'（群友个人私事与近况，如明天可能去医院）、'self'（麦麦自身经历衍生谈资）；\n"
+            "- epistemic: 'confirmed'（官方公告或明确事实）、'tentative'（群友口述/尚未确定/可能发生）、'rumor'（小道消息/吃瓜传闻/未证实）；\n"
+            "- event_date / event_end_date: 若见闻提到具体发生日期（过去或未来，如演唱会日期、群友去医院日期），必须换算为绝对 YYYY-MM-DD，否则 null；\n"
+            "- tags: 提取 1~4 个简短主题词（如乐队名、游戏名、模组名），用于兴趣热度积累（小道传闻可留空）。\n"
             f"当前已有立场（仅作去重与演化对照，如有明确改变可填 supersedes_id，严禁当成本时段新事件写进日记）：\n{stance_hint}\n"
             f"近期进行中主线（仅作标题延续与完结对照，严禁把未出现在事件列表里的旧主线改写成本时段经历）：\n{arc_hint}\n"
             "输出字段：\n"
@@ -327,7 +343,10 @@ class OpenAISynthesisClient:
             '"mood_tag": "2~6字当前情绪标注", '
             '"unfinished_thread": "15~30字未完事项或还没聊透的事（无则空串）", '
             '"anchors": [{"anchor_type": "stance|promise", "content": "...", "source_event_id": 1, "status": "active|open|closed|void", "supersedes_id": null}], '
-            '"topics": [{"title": "...", "summary": "...", "reaction": "...", "source_event_id": 1}], '
+            '"topics": [{"title": "...", "summary": "...", "reaction": "...", "source_event_id": 1, '
+            '"scope_type": "world|peer|self", "epistemic": "confirmed|tentative|rumor", '
+            '"event_date": "YYYY-MM-DD或null", "event_end_date": null, "event_time_label": "", '
+            '"source_author": "", "tags": ["标签1"]}], '
             '"arcs": [{"title": "...", "summary": "...", "public_summary": "...", "status": "active|paused|completed", "save_id": null, "mood_hint": "...", "source_event_id": 1}]}\n'
             "硬约束：anchors 只能从 actor_role=self 的事件提取，严禁把 peer 的话或整段多轮群聊流水当成自己的立场或承诺；"
             "arcs 如属上方已有主线的推进或完结，必须原样沿用已有标题并在结束时将 status 设为 completed，不要换词另建重复主线；"
@@ -367,6 +386,21 @@ class OpenAISynthesisClient:
                     summary=str(t.get("summary", "")).strip(),
                     reaction=str(t.get("reaction", "")).strip(),
                     source_event_id=int(t["source_event_id"]),
+                    scope_type=(
+                        str(t.get("scope_type") or "world").strip().lower()
+                        if str(t.get("scope_type") or "world").strip().lower() in ("world", "peer", "self")
+                        else "world"
+                    ),
+                    epistemic=(
+                        str(t.get("epistemic") or "confirmed").strip().lower()
+                        if str(t.get("epistemic") or "confirmed").strip().lower() in ("confirmed", "tentative", "rumor")
+                        else "confirmed"
+                    ),
+                    event_date=str(t["event_date"]).strip() if t.get("event_date") else None,
+                    event_end_date=str(t["event_end_date"]).strip() if t.get("event_end_date") else None,
+                    event_time_label=str(t.get("event_time_label") or "").strip(),
+                    source_author=str(t.get("source_author") or "").strip(),
+                    tags=tuple(str(x).strip() for x in (t.get("tags") or []) if str(x).strip())[:6],
                 )
                 for t in (data.get("topics") or [])
                 if isinstance(t, dict) and t.get("source_event_id") is not None
@@ -613,14 +647,21 @@ def _extract_rule_topics(
     out: List[TopicCandidate],
     known_external_ids: Sequence[str],
 ) -> None:
-    """从刷到的社媒内容、带有主观感想的事件或高光节点提取待聊话题。"""
+    """从刷到的社媒内容、带有主观感想的事件、携带见闻元数据的事件或高光节点提取多维见闻。"""
     if ev.visibility == "private":
         return
-    is_highlight = bool(ev.metadata.get("highlight"))
-    should_seed = ev.kind == "browsed" or bool(ev.reaction.strip()) or (ev.kind == "milestone" and is_highlight)
+    meta = ev.metadata
+    is_highlight = bool(meta.get("highlight"))
+    has_sighting_meta = bool(meta.get("scope_type") or meta.get("event_date") or meta.get("epistemic"))
+    should_seed = (
+        ev.kind == "browsed"
+        or bool(ev.reaction.strip())
+        or (ev.kind == "milestone" and is_highlight)
+        or has_sighting_meta
+    )
     if not should_seed:
         return
-    raw_title = str(ev.metadata.get("topic_title") or ev.metadata.get("source_title") or ev.summary).strip()
+    raw_title = str(meta.get("topic_title") or meta.get("source_title") or ev.summary).strip()
     # 去掉脱敏标记与从句尾巴，保留紧凑直观的主题短标题
     clean_title = sanitize_for_model(raw_title, known_external_ids)
     clean_title = re.sub(r"\[[^\]]*已脱敏\]", "", clean_title)
@@ -630,6 +671,37 @@ def _extract_rule_topics(
     consumed: Tuple[str, ...] = ()
     if ev.kind == "speech" and ev.branch_id:
         consumed = (ev.branch_id,)
+
+    # 推断视角归属：优先尊重显式 metadata，否则 browsed 归外界资讯、peer 互动归群友近况、其余归本人见闻
+    raw_scope = str(meta.get("scope_type") or "").strip().lower()
+    if raw_scope in ("world", "peer", "self"):
+        scope_type = raw_scope
+    elif ev.kind == "browsed":
+        scope_type = "world"
+    elif ev.actor_role == "peer":
+        scope_type = "peer"
+    else:
+        scope_type = "self"
+
+    raw_epi = str(meta.get("epistemic") or "").strip().lower()
+    if raw_epi in ("confirmed", "tentative", "rumor"):
+        epistemic = raw_epi
+    elif any(kw in f"{ev.summary} {ev.verbatim}" for kw in ("小道消息", "传闻", "听说还不保真", "爆料", "瓜")):
+        epistemic = "rumor"
+    elif scope_type == "peer" and any(kw in f"{ev.summary} {ev.verbatim}" for kw in ("可能", "大概", "不确定", "打算")):
+        epistemic = "tentative"
+    else:
+        epistemic = "confirmed"
+
+    raw_tags = meta.get("tags")
+    tags: Tuple[str, ...] = (
+        tuple(str(x).strip() for x in raw_tags if str(x).strip())[:6]
+        if isinstance(raw_tags, (list, tuple))
+        else ()
+    )
+    raw_cross = meta.get("cross_branch_allowed")
+    cross_allowed = bool(raw_cross) if isinstance(raw_cross, bool) else None
+
     out.append(
         TopicCandidate(
             title=clean_title or "今日见闻",
@@ -637,6 +709,16 @@ def _extract_rule_topics(
             reaction=reaction,
             source_event_id=ev.id,
             consumed_branches=consumed,
+            scope_type=scope_type,
+            epistemic=epistemic,
+            event_date=str(meta.get("event_date") or "").strip() or None,
+            event_end_date=str(meta.get("event_end_date") or "").strip() or None,
+            event_time_label=str(meta.get("event_time_label") or "").strip(),
+            source_platform=str(meta.get("source_platform") or "").strip(),
+            source_url=str(meta.get("source_url") or meta.get("url") or "").strip(),
+            source_author=str(meta.get("source_author") or meta.get("author") or "").strip(),
+            tags=tags,
+            cross_branch_allowed=cross_allowed,
         )
     )
 

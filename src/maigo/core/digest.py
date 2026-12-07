@@ -31,6 +31,7 @@ from maigo.core.interactions import (
     InteractionEntry,
     InteractionLog,
 )
+from maigo.core.interests import InterestEngine, infer_sentiment_from_text
 from maigo.core.models import DailyChronicleRow, ExperienceEventRow, TopicSeedRow
 from maigo.core.privacy import sanitize_for_model
 from maigo.core.time_anchor import anchor_relative_time
@@ -39,6 +40,7 @@ from maigo.storage.db import MaiGODatabase
 from maigo.storage.repos import (
     DailyChronicleRepo,
     ExperienceEventRepo,
+    InterestProfileRepo,
     LifeArcRepo,
     PersonaAnchorRepo,
     TopicSeedRepo,
@@ -118,6 +120,8 @@ class ChronicleSynthesizer:
         self._chronicle = DailyChronicleRepo(clock_ms=clock_ms)
         self._anchors = PersonaAnchorRepo(clock_ms=clock_ms)
         self._topics = TopicSeedRepo(clock_ms=clock_ms)
+        self._interests = InterestProfileRepo(clock_ms=clock_ms)
+        self._interest_engine = InterestEngine(interests_repo=self._interests, clock_ms=clock_ms)
         self._arcs = LifeArcRepo(clock_ms=clock_ms)
         self._retrieval = retrieval
         self._maintenance = maintenance
@@ -498,21 +502,97 @@ class ChronicleSynthesizer:
                 "SELECT id FROM topic_seeds WHERE source_event_id = ? LIMIT 1",
                 (src.id,),
             ).fetchone()
-            self._topics.create(
+            meta = src.metadata
+            # 元数据字段优先于模型缺省值，保证采集器显式给出的 URL/来源/事件日不丢失
+            eff_event_date = tcand.event_date or (str(meta.get("event_date") or "").strip() or None)
+            eff_event_end = tcand.event_end_date or (str(meta.get("event_end_date") or "").strip() or None)
+            eff_time_label = tcand.event_time_label or str(meta.get("event_time_label") or "").strip()
+            eff_platform = tcand.source_platform or str(meta.get("source_platform") or "").strip()
+            eff_url = tcand.source_url or str(meta.get("source_url") or meta.get("url") or "").strip()
+            eff_author = sanitize_for_model(
+                tcand.source_author or str(meta.get("source_author") or meta.get("author") or "").strip(),
+                known_external_ids,
+            )
+            eff_tags = list(tcand.tags)
+            if isinstance(meta.get("tags"), (list, tuple)):
+                for mt in meta["tags"]:
+                    s_mt = str(mt).strip()
+                    if s_mt and s_mt not in eff_tags:
+                        eff_tags.append(s_mt)
+
+            # 身边人近况强制继承原会话作用域并禁止跨端，避免群友私事外泄到直播间或其它群
+            eff_origin_scope = src.context_scope if tcand.scope_type == "peer" else str(meta.get("origin_scope") or "")
+            eff_visibility = src.visibility
+            eff_cross = tcand.cross_branch_allowed
+            if tcand.scope_type == "peer":
+                eff_cross = False
+                if eff_visibility == "public":
+                    eff_visibility = "group"
+            elif tcand.epistemic == "rumor" and eff_visibility == "public":
+                eff_cross = False
+
+            subject_pid: Optional[int] = None
+            if tcand.scope_type == "peer" and len(src.actors) == 1:
+                ident = self._identity.get_identity_sync(
+                    conn, platform=src.actors[0].platform, external_id=src.actors[0].external_id
+                )
+                if ident is not None:
+                    subject_pid = ident.person_id
+
+            clean_title = anchor_relative_time(sanitize_for_model(tcand.title, known_external_ids), anchor_day=src_day)
+            clean_summary = anchor_relative_time(
+                sanitize_for_model(tcand.summary, known_external_ids), anchor_day=src_day
+            )
+            clean_reaction = anchor_relative_time(
+                sanitize_for_model(tcand.reaction, known_external_ids), anchor_day=src_day
+            )
+            saved_topic = self._topics.create(
                 conn,
-                title=anchor_relative_time(sanitize_for_model(tcand.title, known_external_ids), anchor_day=src_day),
-                summary=anchor_relative_time(sanitize_for_model(tcand.summary, known_external_ids), anchor_day=src_day),
-                reaction=anchor_relative_time(
-                    sanitize_for_model(tcand.reaction, known_external_ids), anchor_day=src_day
-                ),
+                title=clean_title,
+                summary=clean_summary,
+                reaction=clean_reaction,
                 source_branch=src.branch_id,
                 source_event_id=src.id,
-                visibility=src.visibility,
+                visibility=eff_visibility,
                 consumed_branches=tcand.consumed_branches,
                 expires_at_ms=expires_at,
+                scope_type=tcand.scope_type,
+                epistemic=tcand.epistemic,
+                event_date=eff_event_date,
+                event_end_date=eff_event_end,
+                event_time_label=eff_time_label,
+                origin_scope=eff_origin_scope,
+                source_platform=eff_platform,
+                source_url=eff_url,
+                source_author=eff_author,
+                subject_person_id=subject_pid,
+                tags=eff_tags,
+                cross_branch_allowed=eff_cross,
             )
             if before_exists is None:
                 created_topics += 1
+                embed_parts = [saved_topic.title, saved_topic.summary, saved_topic.reaction, " ".join(saved_topic.tags)]
+                embed_text = " ".join(p for p in embed_parts if p).strip()
+                if embed_text:
+                    index_items.append(("topic", saved_topic.id, embed_text))
+                # 非传闻见闻的标签温和累加接触热度；若含麦麦自身明确感想/原话，再计一次正向/负向互动
+                if saved_topic.epistemic != "rumor" and saved_topic.tags:
+                    self._interest_engine.record_exposure(
+                        conn,
+                        saved_topic.tags,
+                        event_id=src.id,
+                        epistemic=saved_topic.epistemic,
+                        now_ms_val=src.occurred_at_ms,
+                    )
+                    if src.actor_role == "self" and (clean_reaction.strip() or src.verbatim.strip()):
+                        self._interest_engine.record_self_engagement(
+                            conn,
+                            saved_topic.tags,
+                            sentiment=infer_sentiment_from_text(f"{clean_reaction} {src.verbatim}"),
+                            event_id=src.id,
+                            has_self_verbatim=bool(src.verbatim.strip()),
+                            now_ms_val=src.occurred_at_ms,
+                        )
 
         upserted_arcs = 0
         for acand in draft.arcs:
@@ -698,8 +778,18 @@ class ChronicleSynthesizer:
                 continue
             explicit_id = ev.metadata.get("topic_seed_id")
             if explicit_id is not None:
-                if self._topics.mark_consumed(conn, topic_id=int(explicit_id), branch_id=ev.branch_id) is not None:
+                consumed_row = self._topics.mark_consumed(conn, topic_id=int(explicit_id), branch_id=ev.branch_id)
+                if consumed_row is not None:
                     marked += 1
+                    if consumed_row.epistemic != "rumor" and consumed_row.tags:
+                        self._interest_engine.record_self_engagement(
+                            conn,
+                            consumed_row.tags,
+                            sentiment=infer_sentiment_from_text(f"{ev.summary} {ev.verbatim} {ev.reaction}"),
+                            event_id=ev.id,
+                            has_self_verbatim=bool(ev.verbatim.strip()),
+                            now_ms_val=ev.occurred_at_ms,
+                        )
                 continue
             combined_text = f"{ev.summary} {ev.verbatim}".lower()
             for topic in active_topics:
@@ -711,6 +801,15 @@ class ChronicleSynthesizer:
                 if self._topic_mentioned(topic, combined_text):
                     self._topics.mark_consumed(conn, topic_id=topic.id, branch_id=ev.branch_id)
                     marked += 1
+                    if topic.epistemic != "rumor" and topic.tags:
+                        self._interest_engine.record_self_engagement(
+                            conn,
+                            topic.tags,
+                            sentiment=infer_sentiment_from_text(f"{ev.summary} {ev.verbatim} {ev.reaction}"),
+                            event_id=ev.id,
+                            has_self_verbatim=bool(ev.verbatim.strip()),
+                            now_ms_val=ev.occurred_at_ms,
+                        )
         return marked
 
     @staticmethod

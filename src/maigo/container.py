@@ -21,6 +21,7 @@ from maigo.core import (
 from maigo.core.board import BoardService
 from maigo.core.ingest import EventIngestService
 from maigo.core.interactions import InteractionLog
+from maigo.core.interests import InterestEngine
 from maigo.core.sessions import SessionUseCases
 from maigo.core.digest_rules import SynthesisLLMClient
 from maigo.runtime import ClockMs, get_logger, now_ms
@@ -31,6 +32,7 @@ from maigo.storage.repos import (
     EmbeddingRepo,
     EpisodeRepo,
     ExperienceEventRepo,
+    InterestProfileRepo,
     KnowledgeGraphRepo,
     LifeArcRepo,
     PersonaAnchorRepo,
@@ -96,6 +98,8 @@ class MaiGOContext:
     arcs_repo: LifeArcRepo = field(init=False)
     anchors_repo: PersonaAnchorRepo = field(init=False)
     topics_repo: TopicSeedRepo = field(init=False)
+    interests_repo: InterestProfileRepo = field(init=False)
+    interest_engine: InterestEngine = field(init=False)
     persons_repo: PersonRepo = field(init=False)
     sessions_repo: SessionRepo = field(init=False)
     signals_repo: SessionSignalRepo = field(init=False)
@@ -119,6 +123,8 @@ class MaiGOContext:
         self.arcs_repo = LifeArcRepo(clock_ms=self.clock_ms)
         self.anchors_repo = PersonaAnchorRepo(clock_ms=self.clock_ms)
         self.topics_repo = TopicSeedRepo(clock_ms=self.clock_ms)
+        self.interests_repo = InterestProfileRepo(clock_ms=self.clock_ms)
+        self.interest_engine = InterestEngine(interests_repo=self.interests_repo, clock_ms=self.clock_ms)
         self.persons_repo = PersonRepo(clock_ms=self.clock_ms)
         self.sessions_repo = SessionRepo(clock_ms=self.clock_ms)
         self.signals_repo = SessionSignalRepo(clock_ms=self.clock_ms)

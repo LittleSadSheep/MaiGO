@@ -97,7 +97,12 @@ class PersonaAnchorRow:
 
 @dataclass(frozen=True)
 class TopicSeedRow:
-    """带多分支消费轨迹的待聊话题记录。"""
+    """见闻与待聊话题记录（融合多维视角、信源可信度、事件日期与跨端消费轨迹）。
+
+    视角归属（``scope_type``）区分外界资讯（``world``）、身边人近况（``peer``）与本人经历（``self``）；
+    信源可信度（``epistemic``）区分官方/已证实（``confirmed``）、当事人口述/待定（``tentative``）
+    与小道传闻（``rumor``）；可选 ``event_date`` 构成与个人日程物理隔离的外界关注时间轴。
+    """
 
     id: int
     title: str
@@ -111,6 +116,18 @@ class TopicSeedRow:
     created_at_ms: int
     updated_at_ms: int
     expires_at_ms: int
+    scope_type: str = "world"
+    epistemic: str = "confirmed"
+    event_date: Optional[str] = None
+    event_end_date: Optional[str] = None
+    event_time_label: str = ""
+    origin_scope: str = ""
+    source_platform: str = ""
+    source_url: str = ""
+    source_author: str = ""
+    subject_person_id: Optional[int] = None
+    tags: List[str] = field(default_factory=list)
+    cross_branch_allowed: bool = True
 
 
 @dataclass(frozen=True)
@@ -822,3 +839,29 @@ class ScheduleOccurrence:
     has_exception: bool
     pin_preview: bool
     is_pinned_preview: bool = False
+
+
+@dataclass(frozen=True)
+class InterestProfileRow:
+    """兴趣热度与偏好培养记录（记录多端见闻接触与麦麦正向互动积累出的关注方向）。
+
+    状态流转：``emerging``（萌芽） -> ``active``（活跃关注，参与见闻选材加权）
+    -> ``promoted``（高阈值稳定偏好，进入稳定背景）；运营也可显式设为 ``pinned``（置顶固定）
+    或 ``muted``（屏蔽该方向，永不自动反哺且不主动挑相关见闻去聊）。
+    """
+
+    id: int
+    tag: str
+    display_name: str
+    category: str
+    heat_score: float
+    exposure_count: int
+    positive_chat_count: int
+    negative_count: int
+    status: str
+    last_seen_ms: int
+    last_chatted_ms: Optional[int]
+    evidence_event_ids: List[int]
+    notes: str
+    created_at_ms: int
+    updated_at_ms: int

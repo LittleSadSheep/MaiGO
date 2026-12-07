@@ -7,6 +7,7 @@ from maigo.storage.repos.embeddings import EmbeddingRepo
 from maigo.storage.repos.episodes import EpisodeRepo
 from maigo.storage.repos.events import ExperienceEventRepo, IngestResult
 from maigo.storage.repos.interactions import InteractionRepo
+from maigo.storage.repos.interests import InterestProfileRepo
 from maigo.storage.repos.knowledge import KnowledgeGraphRepo
 from maigo.storage.repos.persons import PersonRepo
 from maigo.storage.repos.schedule import ScheduleRepo
@@ -23,6 +24,7 @@ __all__ = [
     "ExperienceEventRepo",
     "IngestResult",
     "InteractionRepo",
+    "InterestProfileRepo",
     "KnowledgeGraphRepo",
     "LifeArcRepo",
     "PersonaAnchorRepo",

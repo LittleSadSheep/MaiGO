@@ -1,8 +1,13 @@
 """MaiGO 存储包：SQLite 连接管理、迁移与仓储导出。"""
 
+from maigo.storage.db import MaiGODatabase
+from maigo.storage.media import DurableMediaStore, StoredMedia, TempMediaStore, is_valid_media_id
+from maigo.storage.migrations import apply_migrations, verify_expected_tables
+from maigo.storage.schema import EXPECTED_TABLES, SCHEMA_VERSION, build_schema_sql
 from maigo.core.models import (
     ActorRef,
     BindTokenRow,
+    BranchInteractionStats,
     BranchPresenceRow,
     CheckoutSessionRow,
     DailyChronicleRow,
@@ -11,10 +16,10 @@ from maigo.core.models import (
     EpisodeRow,
     ExperienceEventRow,
     IdentityCandidateRow,
-    BranchInteractionStats,
-    KnowledgeEntityRow,
     InteractionEntry,
     InteractionSummary,
+    InterestProfileRow,
+    KnowledgeEntityRow,
     KnowledgeRelationRow,
     LifeArcRow,
     NewEpisodeRecord,
@@ -28,10 +33,6 @@ from maigo.core.models import (
     SessionSignalRow,
     TopicSeedRow,
 )
-from maigo.storage.db import MaiGODatabase
-from maigo.storage.media import DurableMediaStore, StoredMedia, TempMediaStore, is_valid_media_id
-from maigo.storage.migrations import apply_migrations, verify_expected_tables
-from maigo.storage.schema import EXPECTED_TABLES, SCHEMA_VERSION, build_schema_sql
 
 __all__ = [
     "ActorRef",
@@ -49,6 +50,7 @@ __all__ = [
     "IdentityCandidateRow",
     "InteractionEntry",
     "InteractionSummary",
+    "InterestProfileRow",
     "KnowledgeEntityRow",
     "KnowledgeRelationRow",
     "LifeArcRow",

@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-SCHEMA_VERSION: int = 8
+SCHEMA_VERSION: int = 9
 
 EXPECTED_TABLES: tuple[str, ...] = (
     "schema_migrations",
@@ -17,6 +17,9 @@ EXPECTED_TABLES: tuple[str, ...] = (
     "persona_anchors",
     "persona_anchors_fts",
     "topic_seeds",
+    "topic_seeds_fts",
+    "topic_seeds_trigram",
+    "interest_profiles",
     "persons",
     "person_identities",
     "person_interactions",
@@ -213,6 +216,7 @@ CREATE TRIGGER IF NOT EXISTS trg_anchors_au AFTER UPDATE ON persona_anchors BEGI
     VALUES (new.id, new.content, new.verbatim, new.note);
 END;
 
+-- 见闻与待聊话题库：承载 B站/X/RSS 外界资讯、群友近况与跨端经历谈资，独立于个人排期
 CREATE TABLE IF NOT EXISTS topic_seeds (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     title TEXT NOT NULL,
@@ -223,12 +227,103 @@ CREATE TABLE IF NOT EXISTS topic_seeds (
     visibility TEXT NOT NULL DEFAULT 'public' CHECK (visibility IN ('public', 'group', 'private')),
     consumed_branches_json TEXT NOT NULL DEFAULT '[]',
     status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'archived', 'expired')),
+    scope_type TEXT NOT NULL DEFAULT 'world' CHECK (scope_type IN ('world', 'peer', 'self')),
+    epistemic TEXT NOT NULL DEFAULT 'confirmed' CHECK (epistemic IN ('confirmed', 'tentative', 'rumor')),
+    event_date TEXT,
+    event_end_date TEXT,
+    event_time_label TEXT NOT NULL DEFAULT '',
+    origin_scope TEXT NOT NULL DEFAULT '',
+    source_platform TEXT NOT NULL DEFAULT '',
+    source_url TEXT NOT NULL DEFAULT '',
+    source_author TEXT NOT NULL DEFAULT '',
+    subject_person_id INTEGER REFERENCES persons(id) ON DELETE SET NULL,
+    tags_json TEXT NOT NULL DEFAULT '[]',
+    cross_branch_allowed INTEGER NOT NULL DEFAULT 1,
     created_at_ms INTEGER NOT NULL,
     updated_at_ms INTEGER NOT NULL,
     expires_at_ms INTEGER NOT NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_topics_active ON topic_seeds (status, expires_at_ms, updated_at_ms DESC);
+CREATE INDEX IF NOT EXISTS idx_topics_event_date ON topic_seeds (event_date, status);
+CREATE INDEX IF NOT EXISTS idx_topics_scope ON topic_seeds (scope_type, visibility, status, updated_at_ms DESC);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS topic_seeds_fts USING fts5(
+    title,
+    summary,
+    reaction,
+    tags_json,
+    source_author,
+    content='topic_seeds',
+    content_rowid='id'
+);
+
+CREATE TRIGGER IF NOT EXISTS trg_topics_ai AFTER INSERT ON topic_seeds BEGIN
+    INSERT INTO topic_seeds_fts(rowid, title, summary, reaction, tags_json, source_author)
+    VALUES (new.id, new.title, new.summary, new.reaction, new.tags_json, new.source_author);
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_topics_ad AFTER DELETE ON topic_seeds BEGIN
+    INSERT INTO topic_seeds_fts(topic_seeds_fts, rowid, title, summary, reaction, tags_json, source_author)
+    VALUES ('delete', old.id, old.title, old.summary, old.reaction, old.tags_json, old.source_author);
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_topics_au AFTER UPDATE ON topic_seeds BEGIN
+    INSERT INTO topic_seeds_fts(topic_seeds_fts, rowid, title, summary, reaction, tags_json, source_author)
+    VALUES ('delete', old.id, old.title, old.summary, old.reaction, old.tags_json, old.source_author);
+    INSERT INTO topic_seeds_fts(rowid, title, summary, reaction, tags_json, source_author)
+    VALUES (new.id, new.title, new.summary, new.reaction, new.tags_json, new.source_author);
+END;
+
+CREATE VIRTUAL TABLE IF NOT EXISTS topic_seeds_trigram USING fts5(
+    title,
+    summary,
+    reaction,
+    tags_json,
+    source_author,
+    content='topic_seeds',
+    content_rowid='id',
+    tokenize='trigram'
+);
+
+CREATE TRIGGER IF NOT EXISTS trg_topics_tri_ai AFTER INSERT ON topic_seeds BEGIN
+    INSERT INTO topic_seeds_trigram(rowid, title, summary, reaction, tags_json, source_author)
+    VALUES (new.id, new.title, new.summary, new.reaction, new.tags_json, new.source_author);
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_topics_tri_ad AFTER DELETE ON topic_seeds BEGIN
+    INSERT INTO topic_seeds_trigram(topic_seeds_trigram, rowid, title, summary, reaction, tags_json, source_author)
+    VALUES ('delete', old.id, old.title, old.summary, old.reaction, old.tags_json, old.source_author);
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_topics_tri_au AFTER UPDATE ON topic_seeds BEGIN
+    INSERT INTO topic_seeds_trigram(topic_seeds_trigram, rowid, title, summary, reaction, tags_json, source_author)
+    VALUES ('delete', old.id, old.title, old.summary, old.reaction, old.tags_json, old.source_author);
+    INSERT INTO topic_seeds_trigram(rowid, title, summary, reaction, tags_json, source_author)
+    VALUES (new.id, new.title, new.summary, new.reaction, new.tags_json, new.source_author);
+END;
+
+-- 兴趣热度与偏好培养表：由外部见闻接触与麦麦自身正向聊天互动渐进演化，支持运营一键置顶或屏蔽
+CREATE TABLE IF NOT EXISTS interest_profiles (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tag TEXT NOT NULL UNIQUE,
+    display_name TEXT NOT NULL,
+    category TEXT NOT NULL DEFAULT 'general',
+    heat_score REAL NOT NULL DEFAULT 0.0,
+    exposure_count INTEGER NOT NULL DEFAULT 0,
+    positive_chat_count INTEGER NOT NULL DEFAULT 0,
+    negative_count INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'emerging' CHECK (status IN ('emerging', 'active', 'promoted', 'pinned', 'muted')),
+    last_seen_ms INTEGER NOT NULL,
+    last_chatted_ms INTEGER,
+    evidence_event_ids_json TEXT NOT NULL DEFAULT '[]',
+    notes TEXT NOT NULL DEFAULT '',
+    created_at_ms INTEGER NOT NULL,
+    updated_at_ms INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_interests_status_heat
+    ON interest_profiles (status, heat_score DESC, updated_at_ms DESC);
 
 CREATE TABLE IF NOT EXISTS person_identities (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -351,7 +446,7 @@ CREATE TABLE IF NOT EXISTS save_states (
 
 CREATE TABLE IF NOT EXISTS memory_embeddings (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    item_type TEXT NOT NULL CHECK (item_type IN ('event', 'anchor', 'arc', 'episode', 'record', 'relation')),
+    item_type TEXT NOT NULL CHECK (item_type IN ('event', 'anchor', 'arc', 'episode', 'record', 'relation', 'topic')),
     item_id INTEGER NOT NULL,
     model TEXT NOT NULL,
     dims INTEGER NOT NULL,

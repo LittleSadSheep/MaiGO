@@ -369,6 +369,141 @@ def _migrate_v8(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
+def _table_exists(conn: sqlite3.Connection, table_name: str) -> bool:
+    row = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+        (table_name,),
+    ).fetchone()
+    return row is not None
+
+
+def _ensure_topic_seeds_v9_columns(conn: sqlite3.Connection) -> None:
+    """在执行建表脚本前为旧库 topic_seeds 补齐 v9 新增列，避免索引与 FTS 触发器引用缺列报错。"""
+    if not _table_exists(conn, "topic_seeds"):
+        return
+    cols = _column_names(conn, "topic_seeds")
+    additions = (
+        ("scope_type", "TEXT NOT NULL DEFAULT 'self'"),
+        ("epistemic", "TEXT NOT NULL DEFAULT 'confirmed'"),
+        ("event_date", "TEXT"),
+        ("event_end_date", "TEXT"),
+        ("event_time_label", "TEXT NOT NULL DEFAULT ''"),
+        ("origin_scope", "TEXT NOT NULL DEFAULT ''"),
+        ("source_platform", "TEXT NOT NULL DEFAULT ''"),
+        ("source_url", "TEXT NOT NULL DEFAULT ''"),
+        ("source_author", "TEXT NOT NULL DEFAULT ''"),
+        ("subject_person_id", "INTEGER REFERENCES persons(id) ON DELETE SET NULL"),
+        ("tags_json", "TEXT NOT NULL DEFAULT '[]'"),
+        ("cross_branch_allowed", "INTEGER NOT NULL DEFAULT 1"),
+    )
+    changed = False
+    for col_name, col_def in additions:
+        if col_name not in cols:
+            conn.execute(f"ALTER TABLE topic_seeds ADD COLUMN {col_name} {col_def}")
+            changed = True
+    if changed:
+        conn.commit()
+
+
+def _rebuild_embeddings_v9(conn: sqlite3.Connection) -> None:
+    """无损重建 memory_embeddings，扩展 item_type 约束以容纳见闻库（topic）语义向量。"""
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'memory_embeddings'"
+    ).fetchone()
+    ddl = str(row[0] or "") if row is not None else ""
+    if "'topic'" in ddl:
+        return
+    conn.execute("PRAGMA foreign_keys = OFF")
+    try:
+        conn.executescript(
+            """
+            DROP INDEX IF EXISTS idx_embeddings_type_model;
+            ALTER TABLE memory_embeddings RENAME TO _memory_embeddings_v8;
+
+            CREATE TABLE memory_embeddings (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                item_type TEXT NOT NULL CHECK (item_type IN ('event', 'anchor', 'arc', 'episode', 'record', 'relation', 'topic')),
+                item_id INTEGER NOT NULL,
+                model TEXT NOT NULL,
+                dims INTEGER NOT NULL,
+                vector_blob BLOB NOT NULL,
+                content_hash TEXT NOT NULL,
+                updated_at_ms INTEGER NOT NULL,
+                UNIQUE (item_type, item_id, model)
+            );
+
+            INSERT INTO memory_embeddings (
+                id, item_type, item_id, model, dims, vector_blob, content_hash, updated_at_ms
+            )
+            SELECT id, item_type, item_id, model, dims, vector_blob, content_hash, updated_at_ms
+            FROM _memory_embeddings_v8;
+
+            DROP TABLE _memory_embeddings_v8;
+            CREATE INDEX IF NOT EXISTS idx_embeddings_type_model
+                ON memory_embeddings (item_type, model, updated_at_ms DESC);
+            """
+        )
+    finally:
+        conn.execute("PRAGMA foreign_keys = ON")
+
+
+def _migrate_v9(conn: sqlite3.Connection) -> None:
+    """升级版本 9：扩展见闻库多维语义列、全文/三元组索引、向量约束与兴趣热度表。
+
+    处理顺序：补齐旧库列 -> 先重建 FTS5/Trigram 索引使其与存量行对齐（避免后续 UPDATE 触发外部内容 FTS 删空报错）
+    -> 回填存量话题的来源平台、默认视角与原始会话作用域 -> 放宽 memory_embeddings 约束以支持 topic 向量
+    -> 再次重建见闻库 FTS5 与 Trigram 索引。
+    """
+    _ensure_topic_seeds_v9_columns(conn)
+    conn.execute("INSERT INTO topic_seeds_fts(topic_seeds_fts) VALUES('rebuild')")
+    conn.execute("INSERT INTO topic_seeds_trigram(topic_seeds_trigram) VALUES('rebuild')")
+
+    # 存量话题按 source_branch 合理回填视角与来源平台：外部浏览端归为 world，其余旧记录保留 self
+    conn.execute(
+        """
+        UPDATE topic_seeds
+        SET scope_type = CASE
+            WHEN lower(source_branch) IN ('bilibili', 'bilibili_ops', 'rss', 'rss_collector', 'x', 'twitter', 'daily')
+            THEN 'world'
+            ELSE scope_type
+        END
+        WHERE scope_type = 'self'
+        """
+    )
+    conn.execute(
+        """
+        UPDATE topic_seeds
+        SET source_platform = CASE
+            WHEN lower(source_branch) LIKE '%maibot%' OR lower(source_branch) LIKE '%qq%' THEN 'qq'
+            WHEN lower(source_branch) LIKE '%amaidesu%' OR lower(source_branch) LIKE '%live%' THEN 'live'
+            WHEN lower(source_branch) LIKE '%bili%' THEN 'bilibili'
+            WHEN lower(source_branch) IN ('x', 'twitter') THEN 'x'
+            WHEN lower(source_branch) LIKE '%rss%' THEN 'rss'
+            WHEN lower(source_branch) LIKE '%mc%' OR lower(source_branch) LIKE '%minecraft%' THEN 'minecraft'
+            WHEN lower(source_branch) LIKE '%daily%' THEN 'daily'
+            WHEN lower(source_branch) = 'operator' THEN 'manual'
+            ELSE source_branch
+        END
+        WHERE source_platform = ''
+        """
+    )
+    conn.execute(
+        """
+        UPDATE topic_seeds
+        SET origin_scope = COALESCE(
+            (SELECT e.context_scope FROM experience_events e WHERE e.id = topic_seeds.source_event_id),
+            ''
+        )
+        WHERE origin_scope = '' AND source_event_id IS NOT NULL
+        """
+    )
+
+    _rebuild_embeddings_v9(conn)
+    conn.execute("INSERT INTO topic_seeds_fts(topic_seeds_fts) VALUES('rebuild')")
+    conn.execute("INSERT INTO topic_seeds_trigram(topic_seeds_trigram) VALUES('rebuild')")
+    conn.commit()
+
+
 MIGRATIONS: List[Tuple[int, MigrationFn]] = [
     (1, _migrate_v1),
     (2, _migrate_v2),
@@ -378,11 +513,14 @@ MIGRATIONS: List[Tuple[int, MigrationFn]] = [
     (6, _migrate_v6),
     (7, _migrate_v7),
     (8, _migrate_v8),
+    (9, _migrate_v9),
 ]
 
 
 def apply_migrations(conn: sqlite3.Connection, *, clock_ms: ClockMs = now_ms) -> int:
     """按版本号顺序幂等执行迁移，并返回最终 Schema 版本号。"""
+    # 若是升级旧库，需先补齐已有表的新增列，再执行全量幂等 DDL（含新索引与 FTS 触发器）
+    _ensure_topic_seeds_v9_columns(conn)
     conn.executescript(build_schema_sql())
     rows = conn.execute("SELECT version FROM schema_migrations ORDER BY version ASC").fetchall()
     applied = {int(row[0]) for row in rows}

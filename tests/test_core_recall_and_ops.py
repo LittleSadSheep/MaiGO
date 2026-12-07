@@ -10,7 +10,7 @@ from typing import List, Optional, Sequence
 
 from maigo.config import BackupConfig, EmbeddingConfig, MaiGOConfig, SynthesizerConfig, load_config
 from maigo.core import ChronicleSynthesizer, HybridRecallService, IdentityService, MaintenanceService
-from maigo.core.privacy import branch_label
+from maigo.core.privacy import branch_label, describe_visibility_scope
 from maigo.main import main as cli_main
 from maigo.storage import SCHEMA_VERSION, ActorRef, MaiGODatabase, NewExperienceEvent
 from maigo.storage.repos import DailyChronicleRepo, ExperienceEventRepo, LifeArcRepo, PersonaAnchorRepo, PersonRepo
@@ -318,6 +318,8 @@ async def test_idle_maintenance_creates_daily_backup_and_checkpoints_wal(tmp_pat
 def test_branch_label_maps_known_branches_and_keeps_unknown_ids() -> None:
     """分支中文名映射只有一份：已收录的分支显示中文名，未收录的分支原样返回标识。"""
     assert branch_label("mc_runner") == "Minecraft"
+    assert branch_label("maicraft") == "Minecraft"
+    assert describe_visibility_scope("public", branch_id="maicraft") == "Minecraft"
     assert branch_label("bilibili_ops") == "B站"
     assert branch_label("rss_collector") == "订阅浏览"
     assert branch_label("mc_ops") == "mc_ops"

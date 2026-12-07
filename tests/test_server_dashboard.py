@@ -462,6 +462,7 @@ async def test_timeline_events_for_day_window_total_and_branch_labels(tmp_path: 
                 "bilibili_ops",
                 "x_ops",
                 "mc_runner",
+                "maicraft",
                 "rss_collector",
                 "daily_feeder",
             ]
@@ -470,6 +471,7 @@ async def test_timeline_events_for_day_window_total_and_branch_labels(tmp_path: 
                 "直播间",
                 "B站",
                 "X",
+                "Minecraft",
                 "Minecraft",
                 "订阅浏览",
                 "日常浏览",

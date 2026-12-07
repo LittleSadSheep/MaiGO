@@ -84,7 +84,7 @@ def describe_visibility_scope(visibility: str, *, branch_id: str) -> str:
         return "X"
     if "amaidesu" in branch or "live" in branch:
         return "直播间"
-    if "mc" in branch or "minecraft" in branch:
+    if branch == "maicraft" or "mc" in branch or "minecraft" in branch:
         return "Minecraft"
     return "公开场合"
 
@@ -95,6 +95,7 @@ _BRANCH_LABELS = {
     "bilibili_ops": "B站",
     "x_ops": "X",
     "mc_runner": "Minecraft",
+    "maicraft": "Minecraft",
     "rss_collector": "订阅浏览",
     "daily_feeder": "日常浏览",
 }

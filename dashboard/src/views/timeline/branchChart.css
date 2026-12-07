@@ -560,3 +560,352 @@
   pointer-events: none;
 }
 
+/* ---- 交互层：盖在横轴到最后一个端行之间的轨道列上（日内时间线那一行 64px + 1px 顶线不盖） ---- */
+.layer {
+  position: absolute;
+  left: var(--name-w);
+  right: 0;
+  top: 0;
+  bottom: 65px;
+  width: calc(100% - var(--name-w));
+  height: calc(100% - 65px);
+  overflow: visible;
+  pointer-events: none;
+  z-index: 3;
+}
+
+/* 编辑模式：整层都能按，指针变十字；触屏上拖动是画时段而不是滚页面。 */
+.layer.live {
+  pointer-events: all;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+/* 当前时刻：粗一层的光晕线 + 实线，轴上的光点外面一圈波纹一直往外扩。 */
+.now .nowline.glow {
+  stroke-width: 6;
+  stroke: var(--red-glow);
+  opacity: 0.35;
+  animation: now-breathe 2.4s var(--ease-std) infinite;
+}
+
+.now-head {
+  fill: var(--red);
+}
+
+.now-ring {
+  fill: var(--red);
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ping 2s var(--ease-out) infinite;
+}
+
+.now-tip {
+  font-size: 11.5px;
+  fill: var(--red);
+  font-weight: 600;
+  font-family: var(--font-mono);
+}
+
+/* ---- 规划块：青色实块，左边一道亮边；暂定的是虚线描边的浅块，已完成的变淡 ---- */
+.plan-g {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: plan-land 560ms var(--ease-spring) backwards;
+  animation-delay: 300ms;
+}
+
+@keyframes plan-land {
+  from {
+    opacity: 0;
+    transform: scaleY(0.2);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.plan {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.plan-body {
+  fill: var(--teal);
+  stroke: var(--teal);
+  stroke-width: 1;
+  transition:
+    fill var(--dur-2) var(--ease-std),
+    filter var(--dur-2) var(--ease-std);
+}
+
+.plan-accent {
+  fill: var(--white);
+  opacity: 0.55;
+}
+
+.plan-title {
+  font-size: 12px;
+  font-weight: 700;
+  fill: var(--white);
+  font-family: var(--font-sans);
+}
+
+.plan-time {
+  font-size: 10.5px;
+  fill: var(--white);
+  opacity: 0.8;
+  font-family: var(--font-mono);
+}
+
+.plan:hover .plan-body {
+  filter: drop-shadow(0 0 6px var(--teal-glow)) brightness(1.08);
+}
+
+.plan-g.tentative .plan-body {
+  fill: var(--teal-soft);
+  stroke-dasharray: 4 3;
+}
+
+.plan-g.tentative .plan-title,
+.plan-g.tentative .plan-time {
+  fill: var(--teal);
+}
+
+.plan-g.tentative .plan-accent {
+  fill: var(--teal);
+}
+
+.plan-g.done {
+  opacity: 0.5;
+}
+
+/* 只写了开始时刻的规划：块尾渐隐，表示“几点开始，没说几点结束”。 */
+.plan-g.open-end .plan-body {
+  mask: linear-gradient(90deg, #000 55%, transparent);
+}
+
+/* 作息时段的规划：斜纹浅块，表示只定了大概时段。 */
+.plan-g.kind-slot .plan-body {
+  fill: var(--teal-soft);
+  stroke-dasharray: 1 3;
+}
+
+.plan-g.kind-slot .plan-title,
+.plan-g.kind-slot .plan-time {
+  fill: var(--teal);
+}
+
+.plan-g.kind-all .plan-body {
+  fill: var(--teal-soft);
+}
+
+.plan-g.kind-all .plan-title {
+  font-size: 10px;
+  fill: var(--teal);
+}
+
+/* 编辑模式下能拖的块：指针变成“抓手”，两端的把手悬停时亮起。 */
+.plan-g.draggable .plan {
+  cursor: grab;
+}
+
+.plan-handle {
+  fill: var(--white);
+  opacity: 0;
+  cursor: ew-resize;
+  transition: opacity var(--dur-1) var(--ease-std);
+}
+
+.plan:hover .plan-handle {
+  opacity: 0.35;
+}
+
+.plan-handle:hover {
+  opacity: 0.7 !important;
+}
+
+/* 正在拖的那一块：提起来（发光、略放大），其余块让到后面去。 */
+.plan-g.moving {
+  animation: none;
+  filter: drop-shadow(0 8px 14px var(--teal-glow));
+}
+
+.plan-g.moving .plan {
+  cursor: grabbing;
+}
+
+.chart.dragging .plan-g:not(.moving) {
+  opacity: 0.55;
+}
+
+/* ---- 正在划的新时段 / 等着填表的那一段 ---- */
+.ghost-col {
+  fill: var(--teal);
+  opacity: 0.12;
+}
+
+.ghost-edge {
+  stroke: var(--teal);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
+}
+
+.ghost-block {
+  fill: var(--teal);
+  stroke: var(--white);
+  stroke-width: 1;
+  filter: drop-shadow(0 0 8px var(--teal-glow));
+}
+
+.ghost-dur {
+  font-size: 12px;
+  font-weight: 700;
+  fill: var(--white);
+  font-family: var(--font-sans);
+  paint-order: stroke;
+  stroke: var(--teal);
+  stroke-width: 3px;
+}
+
+.ghost-time {
+  font-size: 12px;
+  font-weight: 600;
+  fill: var(--teal);
+  font-family: var(--font-mono);
+  paint-order: stroke;
+  stroke: var(--white);
+  stroke-width: 4px;
+}
+
+/* 等着填表时整段呼吸，提醒“这一段还没保存”。光柱本身很淡，单独一组关键帧，不被拉成实心。 */
+.ghost.pending .ghost-block {
+  animation: ghost-breathe 1.6s var(--ease-std) infinite;
+}
+
+.ghost.pending .ghost-col {
+  animation: ghost-col-breathe 1.6s var(--ease-std) infinite;
+}
+
+@keyframes ghost-breathe {
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.55;
+  }
+}
+
+@keyframes ghost-col-breathe {
+  0%,
+  100% {
+    opacity: 0.18;
+  }
+
+  50% {
+    opacity: 0.08;
+  }
+}
+
+/* ---- 准星 ---- */
+.xhair-line {
+  stroke: var(--ink);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+  opacity: 0.55;
+}
+
+.chart.editing .xhair-line {
+  stroke: var(--teal);
+  opacity: 0.9;
+}
+
+.xhair-chip {
+  fill: var(--ink);
+}
+
+.chart.editing .xhair-chip {
+  fill: var(--teal);
+}
+
+.xhair-text {
+  font-size: 11px;
+  fill: var(--on-ink);
+  font-family: var(--font-mono);
+}
+
+.chart.editing .xhair-text {
+  fill: var(--white);
+}
+
+/* ---- 图例 ---- */
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin: 10px 2px 18px;
+  font-size: var(--font-size-xs);
+  color: var(--ink2);
+  align-items: center;
+}
+
+.legend i {
+  display: inline-block;
+  vertical-align: middle;
+  margin-right: 6px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--ink);
+}
+
+.legend i.lg-plan {
+  width: 22px;
+  height: 12px;
+  border-radius: 3px;
+  background: var(--teal);
+}
+
+.legend i.lg-peer {
+  background: var(--white);
+  box-shadow: inset 0 0 0 1.5px var(--ink);
+}
+
+.legend i.lg-priv {
+  border-radius: 2px;
+  background: var(--plum);
+}
+
+.legend i.lg-sess {
+  width: 26px;
+  height: 14px;
+  border-radius: 3px;
+  background: var(--soft);
+  border: 1px solid var(--sess-stroke);
+}
+
+.legend i.lg-bar {
+  width: 4px;
+  height: 16px;
+  border-radius: 2px;
+  background: var(--brown);
+}
+
+.legend i.lg-sys {
+  width: 16px;
+  height: 3px;
+  border-radius: 1.5px;
+  background: var(--mark-sys);
+}
+
+.legend i.lg-now {
+  width: 2px;
+  height: 16px;
+  border-radius: 0;
+  background: var(--red);
+  box-shadow: 0 0 6px var(--red-glow);
+}

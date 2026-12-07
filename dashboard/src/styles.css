@@ -1053,11 +1053,12 @@ textarea {
 /* =====================================================================
    动效基座
    时长与曲线都在 :root 里取，组件里不再写具体毫秒数。
-   规则只有四条：
+   规则：
    1. 悬停、按下、选中这类状态变化一律 --dur-1，不拖泥带水；
    2. 出场比入场快：离开的东西不该让人等；
-   3. 位移只给几像素，方向跟着内容来的方向走（列表从上往下长，提示从右往左进）；
-   4. 有人关掉了动效（prefers-reduced-motion）就全部停掉，见文末。
+   3. 位移方向跟着内容来的方向走（列表从上往下长，提示从右往左进，换页按导航顺序）；
+   4. 大块内容第一次出现时可以“演”一下（揭幕、扫描、依次落位），之后的刷新只做轻量过渡；
+   5. 有人关掉了动效（prefers-reduced-motion）就全部停掉，见文末。
    ===================================================================== */
 
 @keyframes fade-up {
@@ -1072,27 +1073,34 @@ textarea {
   }
 }
 
-/* 内容块依次浮上来（对话框里的标题、正文、表单）。 */
+/* 内容块依次浮上来（对话框里的标题、正文、表单；换页后的各块）。 */
 @keyframes rise-in {
   from {
     opacity: 0;
-    transform: translateY(10px);
+    transform: translateY(14px);
+    filter: blur(4px);
   }
 
   to {
     opacity: 1;
     transform: none;
+    filter: none;
   }
 }
 
-/* 图上的事件标记：新取到的数据从一个小点弹出来。 */
+/* 图上的事件标记：新取到的数据从一个小点弹出来，稍微冲过头再落回。 */
 @keyframes mark-pop {
-  from {
+  0% {
     opacity: 0;
     transform: scale(0.2);
   }
 
-  to {
+  70% {
+    opacity: 1;
+    transform: scale(1.35);
+  }
+
+  100% {
     opacity: 1;
     transform: scale(1);
   }
@@ -1133,6 +1141,110 @@ textarea {
   }
 }
 
+/* 主按钮上的斜光扫过。 */
+@keyframes btn-shine {
+  from {
+    transform: translateX(-120%);
+  }
+
+  to {
+    transform: translateX(120%);
+  }
+}
+
+/* 状态灯往外扩散的一圈波纹。 */
+@keyframes ping {
+  0% {
+    transform: scale(1);
+    opacity: 0.75;
+  }
+
+  80%,
+  100% {
+    transform: scale(3.2);
+    opacity: 0;
+  }
+}
+
+/* 忙碌条来回扫。 */
+@keyframes busy {
+  0% {
+    transform: translateX(-100%);
+  }
+
+  100% {
+    transform: translateX(300%);
+  }
+}
+
+/* 仪表块的刷新光带从上往下走。 */
+@keyframes deck-scan {
+  from {
+    transform: translateY(0);
+  }
+
+  to {
+    transform: translateY(350%);
+  }
+}
+
+/* 横条从左端长出来（标题下的橙色刻度、顶部三色条）。 */
+@keyframes bar-grow {
+  from {
+    transform: scaleX(0);
+  }
+
+  to {
+    transform: scaleX(1);
+  }
+}
+
+/* 出错提示的一下“信号干扰”：横向抖两帧、颜色错位一帧，然后稳定。 */
+@keyframes glitch-in {
+  0% {
+    transform: translateX(-6px);
+    text-shadow: 2px 0 var(--teal);
+  }
+
+  20% {
+    transform: translateX(5px);
+    text-shadow: -2px 0 var(--amber-dot);
+  }
+
+  40% {
+    transform: translateX(-2px);
+    text-shadow: none;
+  }
+
+  60%,
+  100% {
+    transform: none;
+  }
+}
+
+/* 换外观的圆形揭幕：裁剪圆从点击处扩到盖满整屏。 */
+@keyframes theme-reveal {
+  from {
+    clip-path: circle(0 at var(--vt-x, 50%) var(--vt-y, 0));
+  }
+
+  to {
+    clip-path: circle(var(--vt-r, 150vmax) at var(--vt-x, 50%) var(--vt-y, 0));
+  }
+}
+
+/* 当前时刻线的呼吸光。 */
+@keyframes now-breathe {
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.55;
+  }
+}
+
 /* v-show 切回来的块没法用 <Transition>，显示时重播一次入场动画。 */
 .enter-fade-up {
   animation: fade-up var(--dur-3) var(--ease-out) both;
@@ -1158,43 +1270,6 @@ textarea {
   opacity: 0;
 }
 
-/* ---- 内容替换：按点击方向左右换 ----
-   点的是右边的时段或后一天，新内容从右边进来、旧内容往左边走；点左边反过来。
-   方向由组件按“这一项在上一项的哪一侧”选 name，不是固定的。 */
-.swap-next-enter-active,
-.swap-prev-enter-active {
-  transition:
-    opacity var(--dur-2) var(--ease-std),
-    transform var(--dur-3) var(--ease-out);
-}
-
-.swap-next-leave-active,
-.swap-prev-leave-active {
-  transition:
-    opacity var(--dur-1) var(--ease-in),
-    transform var(--dur-2) var(--ease-in);
-}
-
-.swap-next-enter-from {
-  opacity: 0;
-  transform: translateX(28px);
-}
-
-.swap-next-leave-to {
-  opacity: 0;
-  transform: translateX(-28px);
-}
-
-.swap-prev-enter-from {
-  opacity: 0;
-  transform: translateX(-28px);
-}
-
-.swap-prev-leave-to {
-  opacity: 0;
-  transform: translateX(28px);
-}
-
 /* ---- 淡入淡出：只换不透明度，用于小块的显隐 ---- */
 .fade-enter-active,
 .fade-leave-active {
@@ -1206,103 +1281,25 @@ textarea {
   opacity: 0;
 }
 
-/* ---- 页面切换：按导航里的左右顺序滑 ----
-   新页面在导航里更靠右：旧页往左让出去，新页从右边进来；更靠左则反过来。
-   方向由 App.vue 按页面在导航里的先后选 name。 */
-.page-next-enter-active,
-.page-prev-enter-active {
-  transition:
-    opacity var(--dur-3) var(--ease-std),
-    transform var(--dur-3) var(--ease-out);
+/* 开场时首屏页面各块依次浮上来：标题先到，主体随后。换页切换本身由 App.vue 的可打断物理弹簧接管。 */
+.app-boot .page > * {
+  animation: rise-in 520ms var(--ease-out) both;
 }
 
-.page-next-leave-active,
-.page-prev-leave-active {
-  transition:
-    opacity var(--dur-2) var(--ease-in),
-    transform var(--dur-2) var(--ease-in);
+.app-boot .page > :nth-child(2) {
+  animation-delay: 60ms;
 }
 
-.page-next-enter-from {
-  opacity: 0;
-  transform: translateX(40px);
-}
-
-.page-next-leave-to {
-  opacity: 0;
-  transform: translateX(-40px);
-}
-
-.page-prev-enter-from {
-  opacity: 0;
-  transform: translateX(-40px);
-}
-
-.page-prev-leave-to {
-  opacity: 0;
-  transform: translateX(40px);
-}
-
-/* ---- 对话框：遮罩淡入淡出，面板从“来处”长出来、退场时回到来处 ----
-   来处（--from-x / --from-y / --from-s）由 DialogTransition 在入场前算好写进面板：
-   入场时面板缩在触发它的那一点上，到位时铺开；退场时原路缩回去。 */
-.dialog-enter-active,
-.dialog-leave-active {
-  transition: opacity var(--dur-2) var(--ease-std);
-}
-
-.dialog-enter-active .dialog {
-  transition:
-    opacity var(--dur-2) var(--ease-std),
-    transform var(--dur-3) var(--ease-out);
-}
-
-.dialog-leave-active .dialog {
-  transition:
-    opacity var(--dur-1) var(--ease-in),
-    transform var(--dur-2) var(--ease-in);
-}
-
-.dialog-enter-from,
-.dialog-leave-to {
-  opacity: 0;
-}
-
-.dialog-enter-from .dialog {
-  opacity: 0;
-  transform: translate(var(--from-x, 0px), var(--from-y, 12px)) scale(var(--from-s, 0.98));
-}
-
-.dialog-leave-to .dialog {
-  opacity: 0;
-  transform: translate(var(--from-x, 0px), var(--from-y, 6px)) scale(var(--from-s, 0.99));
-}
-
-/* 面板里的内容跟着面板落位后依次浮上来，层次从标题往下排开。
-   is-entering 由 DialogTransition 在入场前挂上并保留：Vue 的入场类在遮罩过渡结束（200ms）时就被摘掉，
-   挂在面板自己身上，排队才不会被截断。 */
-.dialog.is-entering > * {
-  animation: rise-in 360ms var(--ease-out) both;
-}
-
-.dialog.is-entering > :nth-child(2) {
-  animation-delay: 40ms;
-}
-
-.dialog.is-entering > :nth-child(3) {
-  animation-delay: 80ms;
-}
-
-.dialog.is-entering > :nth-child(4) {
+.app-boot .page > :nth-child(3) {
   animation-delay: 120ms;
 }
 
-.dialog.is-entering > :nth-child(5) {
-  animation-delay: 160ms;
+.app-boot .page > :nth-child(4) {
+  animation-delay: 180ms;
 }
 
-.dialog.is-entering > :nth-child(6) {
-  animation-delay: 200ms;
+.app-boot .page > :nth-child(n + 5) {
+  animation-delay: 240ms;
 }
 
 /* ---- 弹出菜单：从触发它的按钮一侧长出来 ---- */
@@ -1326,13 +1323,13 @@ textarea {
 .toast-move {
   transition:
     opacity var(--dur-2) var(--ease-std),
-    transform var(--dur-3) var(--ease-out);
+    transform 460ms var(--ease-spring);
 }
 
 .toast-enter-from,
 .toast-leave-to {
   opacity: 0;
-  transform: translateX(16px);
+  transform: translateX(40px) skewX(-6deg);
 }
 
 /* ---- 列表增删：新增的条目从上往下落进列表，其余条目平滑补位 ---- */
@@ -1419,46 +1416,64 @@ textarea {
   z-index: -1;
 }
 
+.slide-ind--pill {
+  z-index: 0;
+}
+
 .slide-ind--ring {
   z-index: 1;
 }
 
 .slide-ind rect {
+  fill: var(--red);
+}
+
+.slide-ind--pill rect {
   fill: var(--ink);
 }
 
 .slide-ind--ring rect {
   fill: none;
-  stroke: var(--ink);
+  stroke: var(--red);
   stroke-width: 2;
+  filter: drop-shadow(0 0 6px var(--red-glow));
 }
 
-/* 指示器停在鼠标所在的那一项（不是当前项）时换成浅色。 */
+/* 指示器停在鼠标所在的那一项（不是当前项）时换成浅色。
+   几何位置与尺寸由 v-slide-indicator 内的阻尼弹簧实时驱动，这里不再加 CSS 几何过渡以免冲突。 */
 .slide-ind--underline.is-hover rect {
-  fill: var(--rule-strong);
+  fill: var(--ink2);
 }
 
-/* 首帧直接摆到位（见指令里的 is-tracking），之后每次换目标项都滑过去。
-   颜色不做过渡：换外观时整页换一套颜色，跟着过渡会把黑块、白字拖成灰的。 */
-.slide-ind.is-tracking rect {
-  transition:
-    x var(--dur-3) var(--ease-out),
-    y var(--dur-3) var(--ease-out),
-    width var(--dur-3) var(--ease-out),
-    height var(--dur-3) var(--ease-out);
-}
-
-/* ---- 读取中的占位：一块和内容同形的静态灰块，数据回来时整块淡入替换掉（不做扫光，免得一直闪） ---- */
+/* ---- 读取中的占位：和内容同形的灰块，上面一道光带慢慢扫过 ---- */
 .skeleton {
+  position: relative;
+  overflow: hidden;
   background: var(--soft);
   border-radius: var(--radius-lg);
+}
+
+.skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 20%, var(--soft) 45%, var(--rule) 50%, var(--soft) 55%, transparent 80%);
+  transform: translateX(-100%);
+  animation: skeleton-sweep 1.6s var(--ease-std) infinite;
+}
+
+@keyframes skeleton-sweep {
+  to {
+    transform: translateX(100%);
+  }
 }
 
 /* ---- 关掉了动效：只留状态变化本身，不做位移与明暗过渡 ---- */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
-  *::after {
+  *::after,
+  ::view-transition-new(root) {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;

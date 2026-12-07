@@ -568,25 +568,59 @@ body::after {
   font-weight: 600;
 }
 
-/* ---- 面板与页面骨架 ---- */
+/* ---- 面板与页面骨架 ----
+   面板：比纸面亮一档，四角各压一个小角标；指针在面板上移动时，一团极淡的橙光跟着指针走
+   （位置由 useSpotlight 写进 --mx / --my），面板顶边同时亮起一条细线。 */
 .panel {
+  position: relative;
   background: var(--white);
   border: 1px solid var(--rule);
   border-radius: var(--radius-lg);
-  padding: 12px 16px;
-  /* 贴纸层：一道极淡的投影，把白面板从纸面底色里托起来。 */
+  padding: 14px 18px;
   box-shadow: var(--shadow-1);
+  transition:
+    border-color var(--dur-2) var(--ease-std),
+    box-shadow var(--dur-3) var(--ease-std),
+    transform var(--dur-3) var(--ease-out);
+}
+
+.panel::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  pointer-events: none;
+  background:
+    radial-gradient(360px circle at var(--mx, -999px) var(--my, -999px), var(--spot), transparent 62%),
+    linear-gradient(
+        90deg,
+        transparent calc(var(--mx, -999px) - 140px),
+        var(--red) var(--mx, -999px),
+        transparent calc(var(--mx, -999px) + 140px)
+      )
+      top / 100% 1px no-repeat;
+  opacity: 0;
+  transition: opacity var(--dur-3) var(--ease-std);
+}
+
+.panel:hover {
+  border-color: var(--rule-strong);
+}
+
+.panel:hover::before {
+  opacity: 1;
 }
 
 .panel-title {
-  font-size: 14.5px;
-  font-weight: 650;
+  font-size: 15px;
+  font-weight: 700;
   margin: 0;
+  letter-spacing: 0.02em;
 }
 
 .page {
-  padding: 22px 24px 36px;
-  max-width: 1180px;
+  padding: 18px 24px 48px;
+  max-width: 1360px;
   margin: 0 auto;
 }
 
@@ -596,14 +630,32 @@ body::after {
   align-items: flex-end;
   justify-content: space-between;
   gap: 10px 24px;
-  margin-bottom: 16px;
+  margin-bottom: 18px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--ink);
+  position: relative;
+}
+
+/* 标题下划线左端一截橙色短条，像仪表上的刻度起点。 */
+.page-head::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: -2px;
+  width: 72px;
+  height: 3px;
+  background: var(--red);
+  transform-origin: left center;
+  animation: bar-grow 700ms var(--ease-out) both;
 }
 
 .page-head h1 {
-  font-size: 24px;
-  line-height: 1.3;
-  font-weight: 650;
-  margin: 0;
+  font-family: var(--font-display);
+  font-size: 40px;
+  line-height: 1;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  margin: 0 0 6px;
 }
 
 .page-head p {
@@ -619,6 +671,133 @@ body::after {
   gap: 8px 14px;
   font-size: 13px;
   color: var(--ink2);
+}
+
+/* ---- 深色仪表块：一排读数，大号窄体数字微微发光 ----
+   用法：<section class="deck"><div class="deck-cell"><div class="deck-label">…</div><div class="deck-value">…</div></div>…</section> */
+.deck {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 18px 0;
+  background: var(--deck);
+  color: var(--deck-ink);
+  border-radius: 10px;
+  padding: 22px 8px;
+  box-shadow:
+    inset 0 3px 0 rgba(0, 0, 0, 0.45),
+    inset 0 0 0 1px var(--deck-line);
+}
+
+/* 仪表块上一道慢慢往下扫的光带，像老式显示器的刷新线。 */
+.deck::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -40%;
+  height: 40%;
+  pointer-events: none;
+  background: linear-gradient(180deg, transparent, rgba(243, 217, 164, 0.05) 70%, rgba(243, 217, 164, 0.1));
+  animation: deck-scan 6s linear infinite;
+}
+
+.deck-cell {
+  flex: 1 1 160px;
+  min-width: 0;
+  padding: 0 24px;
+  border-left: 1px solid var(--deck-line);
+}
+
+.deck-cell:first-child {
+  border-left: 0;
+}
+
+.deck-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--deck-soft);
+  letter-spacing: 0.1em;
+  white-space: nowrap;
+}
+
+.deck-value {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 52px;
+  line-height: 1;
+  margin-top: 6px;
+  color: var(--deck-ink);
+  text-shadow: 0 0 22px rgba(240, 170, 70, 0.28);
+  white-space: nowrap;
+}
+
+.deck-value small {
+  font-size: 22px;
+  margin-left: 4px;
+  color: var(--deck-soft);
+  text-shadow: none;
+}
+
+.deck-value.hot {
+  color: var(--deck-hot);
+  text-shadow: 0 0 26px rgba(236, 106, 50, 0.4);
+}
+
+.deck-sub {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--deck-soft);
+  margin-top: 6px;
+}
+
+/* ---- 会发光的状态灯：橙=进行中，绿=在线；ping 是一圈往外扩散的波纹 ---- */
+.glow-dot {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--deck-hot);
+  box-shadow: 0 0 10px rgba(236, 106, 50, 0.9);
+}
+
+.glow-dot.green {
+  background: var(--live-green);
+  box-shadow: 0 0 8px rgba(88, 184, 104, 0.8);
+}
+
+.glow-dot.ping::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: inherit;
+  animation: ping 1.8s var(--ease-out) infinite;
+}
+
+/* ---- 忙碌中：面板顶边一截橙条来回扫 ---- */
+.is-busy {
+  position: relative;
+  overflow: hidden;
+}
+
+.is-busy::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 3px;
+  width: 35%;
+  background: var(--red);
+  box-shadow: 0 0 12px var(--red-glow);
+  animation: busy 1.1s ease-in-out infinite;
+  z-index: 2;
 }
 
 /* ---- 她的话用楷体，系统概括用黑体 ---- */
@@ -648,12 +827,23 @@ body::after {
 }
 
 .attention-dot {
+  position: relative;
   display: inline-block;
-  width: 7px;
-  height: 7px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   background: var(--amber-dot);
-  margin-right: 7px;
+  margin-right: 8px;
+  box-shadow: 0 0 8px var(--amber-dot);
+}
+
+.attention-dot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: inherit;
+  animation: ping 1.6s var(--ease-out) infinite;
 }
 
 .row {
@@ -669,12 +859,12 @@ body::after {
   gap: 10px;
 }
 
-/* ---- 表单控件：照纸面风格着色；聚焦时墨色描边加一圈淡墨色光环，不用红色 ---- */
+/* ---- 表单控件：照纸面风格着色；聚焦时墨色描边加一圈淡橙光环 ---- */
 input,
 select,
 textarea {
-  background: var(--white);
-  border: 1px solid var(--rule);
+  background: var(--paper);
+  border: 1px solid var(--rule-strong);
   border-radius: var(--radius);
   color: var(--ink);
   padding: 6px 10px;
@@ -683,13 +873,20 @@ textarea {
   line-height: 1.6;
   transition:
     border-color var(--dur-1) var(--ease-std),
-    box-shadow var(--dur-1) var(--ease-std);
+    box-shadow var(--dur-2) var(--ease-std),
+    background-color var(--dur-2) var(--ease-std);
+}
+
+input[type="time"],
+input[type="date"],
+input[type="number"] {
+  font-family: var(--font-mono);
 }
 
 input:hover,
 select:hover,
 textarea:hover {
-  border-color: var(--rule-strong);
+  border-color: var(--ink2);
 }
 
 input:focus-visible,
@@ -697,7 +894,14 @@ select:focus-visible,
 textarea:focus-visible {
   outline: none;
   border-color: var(--ink);
-  box-shadow: 0 0 0 3px var(--focus-ring);
+  background: var(--white);
+  box-shadow:
+    0 0 0 3px var(--focus-ring),
+    inset 0 -2px 0 var(--red);
+}
+
+input[type="checkbox"] {
+  accent-color: var(--red);
 }
 
 textarea {
@@ -705,51 +909,56 @@ textarea {
   resize: vertical;
 }
 
-/* ---- 对话框遮罩：压顶层，遮罩淡入淡出，面板自身上浮下沉（见文末 .dialog-* 过渡类） ---- */
+/* ---- 对话框遮罩：压顶层，遮罩淡入淡出，面板自身从来处长出来（见文末 .dialog-* 过渡类） ---- */
 .dialog-mask {
   position: fixed;
   inset: 0;
   background: var(--mask);
-  backdrop-filter: blur(2px);
+  backdrop-filter: blur(4px) saturate(0.8);
   display: flex;
   align-items: center;
   justify-content: center;
   z-index: var(--z-dialog);
 }
 
+/* 面板：顶边三色细条（同顶栏的条纹），四周墨色描边，像一张插进控制台的卡片。 */
 .dialog {
+  position: relative;
   background: var(--white);
-  border: 1px solid var(--rule);
+  border: 1px solid var(--ink);
   border-radius: var(--radius-lg);
-  padding: 18px 20px;
+  padding: 22px 22px 18px;
   max-width: 560px;
   width: min(560px, calc(100vw - 48px));
   max-height: calc(100vh - 96px);
   overflow-y: auto;
   box-shadow: var(--shadow-3);
+  background-image: linear-gradient(90deg, var(--red) 0 33.3%, var(--mustard) 33.3% 66.6%, var(--teal) 66.6%);
+  background-size: 100% 4px;
+  background-repeat: no-repeat;
 }
 
 .dialog h3 {
   margin: 0 0 10px;
-  font-size: 16px;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
 }
 
-/* ---- 全局消息区：固定在顶栏下方靠右，不遮挡导航和待处理数字 ---- */
+/* ---- 全局消息区：固定在右下角，不去盖顶栏里的导航、外观开关与“快捷录入” ---- */
 .message-area {
   position: fixed;
-  top: 64px;
+  bottom: 24px;
   right: 24px;
   z-index: var(--z-toast);
   display: flex;
-  flex-direction: column;
+  flex-direction: column-reverse;
   gap: 8px;
   max-width: min(420px, calc(100vw - 48px));
 }
 
-/* 窄屏：顶栏会折成两行并吸在顶上，提示改到右下角，不去盖住导航和“快捷录入”。 */
 @media (max-width: 720px) {
   .message-area {
-    top: auto;
     bottom: 16px;
     right: 16px;
     max-width: calc(100vw - 32px);
@@ -762,13 +971,25 @@ textarea {
   display: flex;
   align-items: baseline;
   gap: 10px;
-  padding: 8px 14px;
+  padding: 10px 16px 10px 18px;
   border-radius: var(--radius);
   font-size: var(--font-size-sm);
   line-height: 1.6;
-  border: 1px solid var(--rule);
-  background: var(--white);
+  border: 1px solid var(--deck-line);
+  background: var(--deck);
+  color: var(--deck-ink);
   box-shadow: var(--shadow-2);
+}
+
+/* 左边一道竖色条：成功是青，出错是橙。 */
+.message-item::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  background: var(--teal);
 }
 
 /* 成功提示底下一条走完就消失的细线：让人看得出它还剩多久（与 useMessages 的 4 秒一致）。 */
@@ -779,16 +1000,33 @@ textarea {
   bottom: 0;
   width: 100%;
   height: 2px;
-  background: var(--ink2);
-  opacity: 0.35;
+  background: var(--deck-ink);
+  opacity: 0.45;
   transform-origin: left center;
   animation: toast-timer 4s linear forwards;
 }
 
 .message-item.error {
   border-color: var(--red-rule);
-  background: var(--red-soft);
-  color: var(--red);
+  color: #ffd8c4;
+}
+
+/* 提示是深底，里面的“关闭”要用仪表块的亮色字，否则看不清。 */
+.message-item .btn {
+  margin-left: auto;
+  color: var(--deck-soft);
+  border-color: var(--deck-line);
+}
+
+.message-item .btn:hover:not([disabled]) {
+  color: var(--deck-ink);
+  background: rgba(243, 217, 164, 0.1);
+  border-color: var(--deck-soft);
+}
+
+.message-item.error::before {
+  background: var(--deck-hot);
+  box-shadow: 0 0 12px var(--deck-hot);
 }
 
 /* ---- 少量通用修饰：避免组件里写内联样式 ---- */

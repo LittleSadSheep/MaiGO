@@ -1,7 +1,16 @@
 <template>
-  <div class="app-shell" :class="{ 'app-boot': booting }">
-    <!-- 开场：本会话第一次打开时演一遍（点击或按任意键可立即打断跳过），演完再让外壳各块依次入场。 -->
-    <BootSplash @done="onBootDone" />
+  <!-- 全屏遥测安全登录闸门：服务端要求 Bearer 鉴权且未通过时只渲染闸门，不渲染看板主体。 -->
+  <AuthGate v-if="authState === 'locked'" :reason="gateReason" @unlocked="onGateUnlocked" />
+
+  <!-- 启动首帧快速探活期间仅保留顶部三色信号条，避免未拿到 200/401 结论前闪烁。 -->
+  <div v-else-if="authState === 'checking'" class="app-checking" aria-busy="true">
+    <div class="stripes" aria-hidden="true"><i></i><i></i><i></i></div>
+  </div>
+
+  <div v-else class="app-shell" :class="{ 'app-boot': booting }">
+    <!-- 开场：本会话第一次打开时演一遍（点击或按任意键可立即打断跳过）；
+         若刚从登录闸门解锁进入，则跳过重复开场，直接触发外壳级联入场。 -->
+    <BootSplash v-if="!skipBootSplash" @done="onBootDone" />
 
     <!-- 页首三色条：还原遥测控制台标志性的厚实三色标带（橙 / 芥末黄 / 青），随页面自然滚出视口。 -->
     <div class="stripes" aria-hidden="true"><i></i><i></i><i></i></div>
@@ -101,6 +110,12 @@
 import { computed, onMounted, onUnmounted, ref, watch, type Component } from "vue";
 import { PAGES, branchName } from "./constants/labels";
 import { registerBranchLabels } from "./constants/branchLabels";
+import {
+  AUTH_REQUIRED_EVENT,
+  TOKEN_CHANGED_EVENT,
+  getStoredToken,
+  verifyAuthToken,
+} from "./api/client";
 import { listBranches } from "./api/endpoints";
 import { useHashPage } from "./composables/useHashPage";
 import { useServerEvents } from "./composables/useServerEvents";
@@ -108,6 +123,7 @@ import { usePendingItems } from "./composables/usePendingItems";
 import { useTheme } from "./composables/useTheme";
 import { REPLAY_EVENT } from "./directives/scramble";
 import { SPRINGS, SpringGroup } from "./utils/spring";
+import AuthGate from "./components/AuthGate.vue";
 import BootSplash from "./components/BootSplash.vue";
 import MessageBox from "./components/MessageBox.vue";
 import QuickNoteDialog from "./components/QuickNoteDialog.vue";
@@ -301,7 +317,22 @@ function onBootDone(): void {
   }, BOOT_ANIMATION_MS);
 }
 
-const { total: pendingTotal, requestPing } = usePendingItems();
+// ---- 鉴权闸门状态 ----
+
+/** 启动时先探活一次：200 直接进入看板，401 进入全屏登录闸门，网络异常不强行拦在门外。 */
+const authState = ref<"checking" | "locked" | "unlocked">("checking");
+/** 锁回闸门时展示的原因（新设备首次访问留空，旧令牌失效或被更换时带提示）。 */
+const gateReason = ref<string>("");
+/** 刚通过登录闸门解锁进入时跳过 BootSplash，避免连续演两遍开场。 */
+const skipBootSplash = ref<boolean>(false);
+
+const {
+  total: pendingTotal,
+  start: startPending,
+  stop: stopPending,
+  refresh: refreshPending,
+  requestPing,
+} = usePendingItems({ autoStart: false });
 
 /** 点顶栏的“待处理”：回到“日程”页，并让那一页的待处理面板滚进视野、亮一下。 */
 function goPending(): void {
@@ -373,19 +404,94 @@ async function loadBranchLabels(): Promise<void> {
 }
 
 let unsubscribePresence: (() => void) | null = null;
+let appUnmounted = false;
+
+/** 鉴权通过（或免鉴权）后进入看板：按需挂载待处理聚合、各端名登记与实时通知流。 */
+function enterDashboard(fromGate: boolean): void {
+  skipBootSplash.value = fromGate;
+  gateReason.value = "";
+  authState.value = "unlocked";
+  startPending();
+  void loadBranchLabels();
+  if (!unsubscribePresence) {
+    // 新接入的端只有在上线后才会出现在分支列表里，收到上线变化就重新登记。
+    unsubscribePresence = onServerEvent("presence_updated", () => void loadBranchLabels());
+  }
+  if (fromGate) {
+    try {
+      window.sessionStorage.setItem("maigo_boot_played", "1");
+    } catch {
+      // 会话存储不可用时忽略
+    }
+    onBootDone();
+  }
+}
+
+/** 收到 401 或手动清掉令牌后锁回全屏登录闸门，同步停掉实时通知与待处理订阅。 */
+function lockDashboard(reason: string): void {
+  quickNoteVisible.value = false;
+  unsubscribePresence?.();
+  unsubscribePresence = null;
+  stopPending();
+  gateReason.value = reason;
+  authState.value = "locked";
+}
+
+function onGateUnlocked(): void {
+  enterDashboard(true);
+}
+
+function handleAuthRequired(event: Event): void {
+  if (authState.value !== "unlocked") return;
+  const detail = (event as CustomEvent<string>).detail;
+  lockDashboard(detail || "访问令牌已失效，请重新验证");
+}
+
+async function handleTokenChanged(): Promise<void> {
+  // 闸门内部解锁流程会自己触发 unlocked，这里只处理在控制台内修改或清除令牌的场景。
+  if (authState.value !== "unlocked") return;
+  const result = await verifyAuthToken(getStoredToken());
+  if (appUnmounted || authState.value !== "unlocked") return;
+  if (!result.ok && result.status === 401) {
+    lockDashboard("访问令牌已清除或失效，请重新验证");
+    return;
+  }
+  if (result.ok) {
+    void loadBranchLabels();
+    void refreshPending();
+  }
+}
+
+/** 启动首帧探测：用当前本地令牌请求轻量状态接口，决定直接进看板还是留在登录闸门。 */
+async function probeInitialAuth(): Promise<void> {
+  const saved = getStoredToken();
+  const result = await verifyAuthToken(saved);
+  if (appUnmounted) return;
+  if (!result.ok && result.status === 401) {
+    gateReason.value = saved ? "本地访问令牌已失效，请重新验证" : "";
+    authState.value = "locked";
+    return;
+  }
+  enterDashboard(false);
+}
 
 onMounted(() => {
-  void loadBranchLabels();
-  // 新接入的端只有在上线后才会出现在分支列表里，收到上线变化就重新登记。
-  unsubscribePresence = onServerEvent("presence_updated", () => void loadBranchLabels());
+  window.addEventListener(AUTH_REQUIRED_EVENT, handleAuthRequired);
+  window.addEventListener(TOKEN_CHANGED_EVENT, handleTokenChanged);
   // 滚动监听只改一个布尔值，用被动监听不挡滚动本身。
   window.addEventListener("scroll", handleWindowScroll, { passive: true });
   handleWindowScroll();
   tickClock();
   clockTimer = window.setInterval(tickClock, 1000);
+  void probeInitialAuth();
 });
 onUnmounted(() => {
+  appUnmounted = true;
   unsubscribePresence?.();
+  unsubscribePresence = null;
+  stopPending();
+  window.removeEventListener(AUTH_REQUIRED_EVENT, handleAuthRequired);
+  window.removeEventListener(TOKEN_CHANGED_EVENT, handleTokenChanged);
   window.removeEventListener("scroll", handleWindowScroll);
   if (clockTimer !== null) window.clearInterval(clockTimer);
   if (bootTimer !== null) window.clearTimeout(bootTimer);

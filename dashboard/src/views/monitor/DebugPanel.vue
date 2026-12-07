@@ -40,7 +40,7 @@
       <span v-if="backupResult" class="muted">{{ backupResult }}</span>
     </div>
 
-    <!-- 访问令牌：密钥，输入框用密码样式；写入后底座自动重连实时通知流 -->
+    <!-- 访问令牌：密钥，输入框用密码样式；写入后底座自动重连实时通知流，清除后若后端启用鉴权会自动锁回登录闸门 -->
     <form class="row tool-row" @submit.prevent="saveToken">
       <input
         v-model="tokenInput"
@@ -50,6 +50,7 @@
         placeholder="访问令牌（未启用鉴权时留空）"
       />
       <button class="btn" type="submit">应用</button>
+      <button v-if="hasStoredToken" class="btn btn-quiet" type="button" @click="logoutToken">清除令牌</button>
     </form>
   </div>
 </template>
@@ -59,8 +60,8 @@
  * 所有写请求都走 useAction（失败进全局消息区、按钮随运行禁用）；
  * 访问令牌是密钥，只在内存与 localStorage 之间搬运，不进日志与提示文字。
  */
-import { computed, onMounted, ref } from "vue";
-import { getStoredToken, setStoredToken } from "../../api/client";
+import { computed, onMounted, onUnmounted, ref } from "vue";
+import { TOKEN_CHANGED_EVENT, clearStoredToken, getStoredToken, setStoredToken } from "../../api/client";
 import { listBranches, simulateEvent, triggerBackup, triggerSynthesize } from "../../api/endpoints";
 import type { SimulateEventRequest } from "../../api/types";
 import { branchName } from "../../constants/labels";
@@ -207,13 +208,35 @@ async function runBackup(): Promise<void> {
 // ---- 访问令牌 ----
 
 const tokenInput = ref<string>(getStoredToken());
+const hasStoredToken = ref<boolean>(Boolean(getStoredToken()));
+
+function syncTokenFromStorage(): void {
+  const current = getStoredToken();
+  tokenInput.value = current;
+  hasStoredToken.value = Boolean(current);
+}
 
 function saveToken(): void {
   // 只写回存储；底座监听令牌变化事件并自动重连实时通知流，这里不做别的。
   setStoredToken(tokenInput.value);
+  hasStoredToken.value = Boolean(getStoredToken());
   // 给运营一句不带令牌内容的确认提示。
   showSuccess("访问令牌已应用");
 }
+
+function logoutToken(): void {
+  tokenInput.value = "";
+  hasStoredToken.value = false;
+  clearStoredToken();
+}
+
+onMounted(() => {
+  window.addEventListener(TOKEN_CHANGED_EVENT, syncTokenFromStorage);
+});
+
+onUnmounted(() => {
+  window.removeEventListener(TOKEN_CHANGED_EVENT, syncTokenFromStorage);
+});
 </script>
 
 <style scoped>

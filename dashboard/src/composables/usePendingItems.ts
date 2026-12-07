@@ -37,11 +37,20 @@ export interface PendingTopics {
 
 export type PendingGroup = PendingPromises | PendingCandidates | PendingTopics;
 
+export interface UsePendingItemsOptions {
+  /** 是否在调用时自动拉取并订阅实时事件；外壳未通过鉴权探测前传 false，避免产生无效 401 请求。 */
+  autoStart?: boolean;
+}
+
 export interface UsePendingItemsReturn {
   /** 三类事项的总条数，顶栏的小黄点数字用这个。 */
   total: Ref<number>;
   /** 分好组的三类事项列表。 */
   groups: Ref<PendingGroup[]>;
+  /** 启动初次拉取与事件订阅（幂等）。 */
+  start: () => void;
+  /** 停止订阅并清空缓存（会话重新锁回登录闸门时调用）。 */
+  stop: () => void;
   /** 手动刷新（初次加载会自动执行；一般不需要直接调用）。 */
   refresh: () => Promise<void>;
   /** 把一组待兑现约定标记为“已在页面上展示过”，不再计入待处理。 */
@@ -143,8 +152,17 @@ function ensureStarted(): void {
   };
 }
 
-export function usePendingItems(): UsePendingItemsReturn {
-  ensureStarted();
+function stopSingleton(): void {
+  unsubscribeEvents?.();
+  unsubscribeEvents = null;
+  initialized = false;
+  singletonGroups.value = [];
+}
+
+export function usePendingItems(options: UsePendingItemsOptions = {}): UsePendingItemsReturn {
+  if (options.autoStart !== false) {
+    ensureStarted();
+  }
 
   function markPromisesSeen(anchorIds: number[]): void {
     if (anchorIds.length === 0) return;
@@ -157,6 +175,8 @@ export function usePendingItems(): UsePendingItemsReturn {
   return {
     total: singletonTotal,
     groups: singletonGroups,
+    start: ensureStarted,
+    stop: stopSingleton,
     refresh: refreshSingleton,
     markPromisesSeen,
     ping: singletonPing,
@@ -168,9 +188,6 @@ export function usePendingItems(): UsePendingItemsReturn {
 
 /** 供测试或极端场景整体复位单例（常规页面代码不要调用）。 */
 export function resetPendingItemsForTest(): void {
-  unsubscribeEvents?.();
-  unsubscribeEvents = null;
-  initialized = false;
-  singletonGroups.value = [];
+  stopSingleton();
   singletonPing.value = 0;
 }

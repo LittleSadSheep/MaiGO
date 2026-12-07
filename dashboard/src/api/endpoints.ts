@@ -1,7 +1,7 @@
 /** 看板后端接口的薄封装：每个路由一个类型化函数，内部统一走 apiRequest。
  * 路由清单对应 src/maigo/server/routes/dashboard.py 与 sessions.py 的信令查询。
  */
-import { apiRequest, getStoredToken } from "./client";
+import { apiRequest, getStoredToken, notifyAuthRequired } from "./client";
 import type {
   AnchorCreateRequest,
   AnchorItemResponse,
@@ -370,6 +370,9 @@ export async function fetchBoardImage(materialId: number): Promise<string> {
   const token = getStoredToken();
   if (token) headers.set("Authorization", `Bearer ${token}`);
   const res = await fetch(`${BASE}/board/materials/${materialId}`, { headers });
+  if (res.status === 401) {
+    notifyAuthRequired("无效或缺失的 Bearer 访问令牌");
+  }
   if (!res.ok) throw new Error(`取附图失败 (${res.status})`);
   return URL.createObjectURL(await res.blob());
 }

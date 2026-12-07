@@ -5,7 +5,7 @@
  * 连续多帧会合并成一次回调（约 200ms 窗口），避免页面在事件突发时反复重新取数。
  */
 import { ref } from "vue";
-import { getStoredToken, TOKEN_CHANGED_EVENT } from "../api/client";
+import { getStoredToken, notifyAuthRequired, TOKEN_CHANGED_EVENT } from "../api/client";
 
 /** 后端实际推送的事件类型（核对 src/maigo/core/ingest.py、sessions.py 与各路由的 broker.publish）。 */
 export type ServerEventType =
@@ -107,6 +107,13 @@ async function connectLoop(signal: AbortSignal): Promise<void> {
       const token = getStoredToken();
       if (token) headers.Authorization = `Bearer ${token}`;
       const res = await fetch("/api/v1/stream/notifications", { headers, signal });
+      if (res.status === 401) {
+        // 服务端拒绝鉴权时暂停退避重连并通知顶层弹窗，避免无效令牌持续刷日志；
+        // 用户通过登录弹窗写入新令牌后，TOKEN_CHANGED_EVENT 会立即重连。
+        linkUp.value = false;
+        notifyAuthRequired("无效或缺失的 Bearer 访问令牌");
+        return;
+      }
       if (!res.ok || !res.body) throw new Error(`通知流连接失败 (${res.status})`);
 
       const reader = res.body.getReader();

@@ -28,6 +28,10 @@ except ImportError:  # pragma: no cover - 未安装可选 numpy 时自动退回�
 from maigo.config import EmbeddingConfig
 from maigo.core.digest_rules import is_hollow_interaction
 from maigo.core.identity import IdentityService
+from maigo.core.interests import (
+    format_sighting_badge,
+    format_sighting_perspective_hint,
+)
 from maigo.core.models import (
     DailyChronicleRow,
     EpisodeRecordRow,
@@ -38,6 +42,7 @@ from maigo.core.models import (
     PersonaAnchorRow,
     ScheduleExceptionRow,
     ScheduleItemRow,
+    TopicSeedRow,
 )
 from maigo.core.privacy import (
     allowed_visibilities,
@@ -81,7 +86,9 @@ from maigo.storage.repos import (
     PersonaAnchorRepo,
     PersonRepo,
     ScheduleRepo,
+    TopicSeedRepo,
 )
+from maigo.storage.repos.topics import is_sighting_allowed_for_context
 from maigo.storage.repos._text import count_term_hits, extract_query_terms
 
 logger = get_logger("services.retrieval")
@@ -373,6 +380,7 @@ class HybridRecallService:
         self._episodes = EpisodeRepo(clock_ms=clock_ms)
         self._knowledge = KnowledgeGraphRepo(clock_ms=clock_ms)
         self._schedule = ScheduleRepo(clock_ms=clock_ms)
+        self._topics = TopicSeedRepo(clock_ms=clock_ms)
 
         if embedding_client is not None:
             self._client: Optional[EmbeddingClient] = embedding_client
@@ -552,6 +560,7 @@ class HybridRecallService:
         time_range: Optional[str] = None,
         source: Optional[str] = None,
         reference_time_ms: Optional[int] = None,
+        context_scope: str = "",
     ) -> str:
         """执行双通路召回（按日期时间表翻看 / 按主题混合检索）并输出带绝对时间锚点的回想文本。"""
         result = await self.recall_structured(
@@ -564,6 +573,7 @@ class HybridRecallService:
             time_range=time_range,
             source=source,
             reference_time_ms=reference_time_ms,
+            context_scope=context_scope,
         )
         if result.text:
             return result.text
@@ -602,6 +612,7 @@ class HybridRecallService:
         time_range: Optional[str] = None,
         source: Optional[str] = None,
         reference_time_ms: Optional[int] = None,
+        context_scope: str = "",
     ) -> RecallResult:
         """执行双通路检索（时间表按日期直查 + 多源稀疏/向量混合检索）并返回结构化结果。
 
@@ -658,6 +669,7 @@ class HybridRecallService:
                 echo_branch=echo_branch,
                 high_confidence_only=high_confidence_only,
                 src_filter=src_filter,
+                context_scope=context_scope,
             )
 
         if not effective_query:
@@ -698,8 +710,11 @@ class HybridRecallService:
                 return ep_cache[eid]
 
             rank = 0
+            include_personal_sources = src_filter is None or (
+                not src_filter.schedule_only and not src_filter.sightings_only
+            )
             # 1. L0 原件书库（适当扩大稀疏候选池，确保高信噪比档案/名册不被大量碎日志挤出初筛）
-            if src_filter is None or not src_filter.schedule_only:
+            if include_personal_sources:
                 for rec in self._episodes.search_records(
                     conn,
                     query=effective_query,
@@ -808,7 +823,34 @@ class HybridRecallService:
                     cands[item.key] = item
                     rank += 1
 
-            # 4.5 远期/近期日程规划（当未限定纯历史过去窗口时参与检索）
+            # 4.2 见闻与待聊话题库（外界资讯、群友近况与跨端见闻；严格执行视角/原群隔离与传闻护栏）
+            if src_filter is None or not src_filter.schedule_only:
+                for topic in self._topics.search(
+                    conn,
+                    query=effective_query,
+                    visibilities=vis_allowed,
+                    target_visibility=vis_level,
+                    branch_id=echo_branch,
+                    context_scope=context_scope,
+                    since_ms=since_ms,
+                    until_ms=until_ms,
+                    date_start=chronicle_start_day,
+                    date_end=chronicle_end_day,
+                    limit=cap * 2,
+                ):
+                    if src_filter is not None and not src_filter.matches_topic(topic):
+                        continue
+                    item = self._format_topic(
+                        topic,
+                        current_day=current_day,
+                        all_ext_ids=all_ext_ids,
+                        terms=terms,
+                        sparse_rank=rank,
+                    )
+                    cands[item.key] = item
+                    rank += 1
+
+            # 4.5 远期/近期日程规划（当未限定纯历史过去窗口且未限定只查见闻时参与检索）
             if (src_filter is None or src_filter.schedule_only) and (window is None or window.includes_future):
                 sched_hits = self._schedule.search(conn, query=effective_query, visibilities=vis_allowed, limit=cap)
                 if sched_hits:
@@ -830,7 +872,7 @@ class HybridRecallService:
                         rank += 1
 
             # 5. L1 原始事件（空壳互动、遗忘请求、遗忘名单与同端回声规则统一走共用排除函数）
-            if src_filter is None or not src_filter.schedule_only:
+            if include_personal_sources:
                 for ev in self._events.search(
                     conn,
                     query=effective_query,
@@ -928,6 +970,10 @@ class HybridRecallService:
                         echo_branch=echo_branch,
                         high_confidence_only=high_confidence_only,
                         src_filter=src_filter,
+                        context_scope=context_scope,
+                        current_day=current_day,
+                        date_start=chronicle_start_day,
+                        date_end=chronicle_end_day,
                     )
                     if item is not None:
                         resolved.append((sim, key, item))
@@ -1006,6 +1052,7 @@ class HybridRecallService:
         echo_branch: str,
         high_confidence_only: bool,
         src_filter: Optional[SourceFilter],
+        context_scope: str = "",
     ) -> RecallResult:
         """时间表直查通路（对齐 WebUI 日程表）：按绝对窗口返回规划、直播场次精确起止、分时段纪要与高信号事件。"""
         want_live = (
@@ -1079,6 +1126,49 @@ class HybridRecallService:
                             text=empty_sched,
                             score=0.95,
                             occurred_at_ms=now_ms_val,
+                            strong_hit=True,
+                        )
+                    )
+
+            # 1.5 外界节点与身边人日期事项（独立于个人排期，显式标明仅系听说/刷到、非麦麦本人行程）
+            if (
+                window.day_keys
+                and not window.last_live_only
+                and not (high_confidence_only and want_live)
+                and (src_filter is None or not src_filter.schedule_only)
+            ):
+                dated_sightings = self._topics.list_by_event_date_range(
+                    conn,
+                    start_date=window.day_keys[0],
+                    end_date=window.day_keys[-1],
+                    visibilities=vis_allowed,
+                    target_visibility=vis_level,
+                    branch_id=echo_branch,
+                    context_scope=context_scope,
+                    strict_scope=True,
+                    limit=max(cap, 6),
+                )
+                for topic in dated_sightings:
+                    if src_filter is not None and not src_filter.matches_topic(topic):
+                        continue
+                    badge = format_sighting_badge(topic, current_day=current_day)
+                    hint = format_sighting_perspective_hint(topic)
+                    clean_title = sanitize_for_model(topic.title, all_ext_ids)
+                    clean_sum = sanitize_for_model(topic.summary, all_ext_ids)
+                    body = clean_sum if (not clean_title or clean_title in clean_sum) else f"{clean_title}：{clean_sum}"
+                    node_label = "群友近况节点" if topic.scope_type == "peer" else (
+                        "外界节点" if topic.scope_type == "world" else "见闻节点"
+                    )
+                    hint_part = f"（{hint}）" if hint else ""
+                    line = f"[{node_label} · {badge}] {body}{hint_part}"
+                    lines.append(line)
+                    hits.append(
+                        RecallHit(
+                            item_type="topic",
+                            item_id=topic.id,
+                            text=line,
+                            score=0.92 if topic.epistemic != "rumor" else 0.72,
+                            occurred_at_ms=topic.updated_at_ms,
                             strong_hit=True,
                         )
                     )
@@ -1255,9 +1345,49 @@ class HybridRecallService:
         echo_branch: str,
         high_confidence_only: bool,
         src_filter: Optional[SourceFilter] = None,
+        context_scope: str = "",
+        current_day: str = "",
+        date_start: Optional[str] = None,
+        date_end: Optional[str] = None,
     ) -> Optional[_CandidateItem]:
         del now_ms_val
         if src_filter is not None and src_filter.schedule_only:
+            return None
+        if item_type == "topic":
+            topic = self._topics.get_by_id(conn, item_id)
+            if topic is None:
+                return None
+            if not is_sighting_allowed_for_context(
+                topic,
+                visibilities=vis_allowed,
+                target_visibility=target_visibility,
+                branch_id=echo_branch,
+                context_scope=context_scope,
+                strict_scope=True,
+            ):
+                return None
+            # 只要得知时间或事件日期任一落在目标时间窗内即保留
+            in_created = (since_ms <= 0 or topic.created_at_ms >= since_ms) and (
+                until_ms is None or topic.created_at_ms < until_ms
+            )
+            in_event_date = bool(
+                topic.event_date
+                and date_start
+                and date_end
+                and topic.event_date <= date_end
+                and (topic.event_end_date or topic.event_date) >= date_start
+            )
+            if (since_ms > 0 or until_ms is not None) and not (in_created or in_event_date):
+                return None
+            if src_filter is not None and not src_filter.matches_topic(topic):
+                return None
+            return self._format_topic(
+                topic,
+                current_day=current_day,
+                all_ext_ids=all_ext_ids,
+                terms=terms,
+            )
+        if src_filter is not None and src_filter.sightings_only:
             return None
         if item_type == "record":
             rec = self._episodes.get_record_by_id(conn, item_id)
@@ -1554,6 +1684,38 @@ class HybridRecallService:
             weight=1.32,
             sparse_rank=sparse_rank,
             term_hits=count_term_hits(f"{item.title} {item.notes}", terms),
+        )
+
+    def _format_topic(
+        self,
+        topic: TopicSeedRow,
+        *,
+        current_day: str,
+        all_ext_ids: Sequence[str],
+        terms: List[str],
+        sparse_rank: Optional[int] = None,
+    ) -> _CandidateItem:
+        """将命中的见闻格式化为带视角、信源可信度、事件日期与防串视角边界的召回项。"""
+        dtag = self._date_tag(topic.created_at_ms)
+        badge = format_sighting_badge(topic, current_day=current_day)
+        hint = format_sighting_perspective_hint(topic)
+        clean_title = sanitize_for_model(topic.title, all_ext_ids)
+        clean_sum = sanitize_for_model(topic.summary, all_ext_ids)
+        clean_react = sanitize_for_model(topic.reaction, all_ext_ids)
+        body = clean_sum if (not clean_title or clean_title in clean_sum) else f"{clean_title}：{clean_sum}"
+        react_part = f"（想法：{clean_react}）" if clean_react else ""
+        hint_part = f"【边界：{hint}】" if hint else ""
+        prefix = f"[{dtag} 得知 · {badge}]" if dtag else f"[{badge}]"
+        weight = 1.22 if topic.epistemic == "confirmed" else (1.08 if topic.epistemic == "tentative" else 0.85)
+        raw = f"{topic.title} {topic.summary} {topic.reaction} {' '.join(topic.tags)} {topic.source_author}"
+        return _CandidateItem(
+            key=("topic", topic.id),
+            text=f"{prefix} {body}{react_part}{hint_part}",
+            raw_text=clean_sum or clean_title,
+            occurred_at_ms=topic.updated_at_ms,
+            weight=weight,
+            sparse_rank=sparse_rank,
+            term_hits=count_term_hits(raw, terms),
         )
 
     def _format_event(

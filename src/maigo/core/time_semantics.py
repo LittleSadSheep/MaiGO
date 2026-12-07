@@ -24,6 +24,7 @@ from maigo.core.models import (
     KnowledgeRelationRow,
     LifeArcRow,
     PersonaAnchorRow,
+    TopicSeedRow,
 )
 from maigo.core.time_anchor import (
     SLOT_BASE_LABELS,
@@ -544,11 +545,12 @@ class SourceFilter:
     branches: Tuple[str, ...] = ()
     game_only: bool = False
     schedule_only: bool = False
+    sightings_only: bool = False
     prefer_episodes: bool = False
     platform_hint: str = ""
 
     def matches_event(self, ev: ExperienceEventRow) -> bool:
-        if self.schedule_only:
+        if self.schedule_only or self.sightings_only:
             return False
         b = ev.branch_id.strip().lower()
         if self.game_only:
@@ -556,7 +558,7 @@ class SourceFilter:
         return b in self.branches if self.branches else True
 
     def matches_episode(self, ep: EpisodeRow) -> bool:
-        if self.schedule_only:
+        if self.schedule_only or self.sightings_only:
             return False
         if self.game_only:
             return bool(ep.save_id) or ep.branch_id.strip().lower() in ("amaidesu", "mc_runner")
@@ -565,7 +567,7 @@ class SourceFilter:
         return ep.branch_id.strip().lower() in self.branches if self.branches else True
 
     def matches_record(self, rec: EpisodeRecordRow) -> bool:
-        if self.schedule_only:
+        if self.schedule_only or self.sightings_only:
             return False
         b = rec.branch_id.strip().lower()
         if self.game_only:
@@ -573,36 +575,57 @@ class SourceFilter:
         return b in self.branches if self.branches else True
 
     def matches_anchor(self, anc: PersonaAnchorRow) -> bool:
-        if self.schedule_only:
+        if self.schedule_only or self.sightings_only:
             return False
         if self.game_only:
             return bool(anc.save_id) or anc.branch_id.strip().lower() == "mc_runner"
         return anc.branch_id.strip().lower() in self.branches if self.branches else True
 
     def matches_arc(self, arc: LifeArcRow) -> bool:
-        if self.schedule_only:
+        if self.schedule_only or self.sightings_only:
             return False
         if self.game_only:
             return bool(arc.save_id) or "minecraft" in (arc.title + " " + arc.summary).lower()
         return self.prefer_episodes or not self.branches
 
     def matches_relation(self, rel: KnowledgeRelationRow) -> bool:
-        if self.schedule_only:
+        if self.schedule_only or self.sightings_only:
             return False
         if self.game_only:
             return bool(rel.save_id) or rel.branch_id.strip().lower() in ("amaidesu", "mc_runner")
         return rel.branch_id.strip().lower() in self.branches if self.branches else True
 
+    def matches_topic(self, topic: TopicSeedRow) -> bool:
+        """判断一条见闻或待聊话题是否命中当前来源平台筛选条件。"""
+        if self.schedule_only:
+            return False
+        if self.sightings_only:
+            return topic.scope_type in ("world", "peer")
+        plat = (topic.source_platform or "").strip().lower()
+        b = (topic.source_branch or "").strip().lower()
+        if self.game_only:
+            return plat == "minecraft" or b == "mc_runner" or "minecraft" in f"{topic.title} {topic.summary}".lower()
+        if self.platform_hint and plat == self.platform_hint:
+            return True
+        return b in self.branches if self.branches else True
 
-_SRC_QQ = SourceFilter(canonical="qq", label="QQ群", branches=("maibot",))
-_SRC_LIVE = SourceFilter(canonical="live", label="直播间", branches=("amaidesu",), prefer_episodes=True)
-_SRC_MC = SourceFilter(canonical="minecraft", label="Minecraft", branches=("amaidesu", "mc_runner"), game_only=True)
-_SRC_BILI = SourceFilter(canonical="bilibili", label="B站", branches=("bilibili_ops",), platform_hint="bilibili")
-_SRC_X = SourceFilter(canonical="x", label="X", branches=("x_ops",))
-_SRC_RSS = SourceFilter(canonical="rss", label="订阅浏览", branches=("rss_collector",))
-_SRC_DAILY = SourceFilter(canonical="daily", label="日常浏览", branches=("daily_feeder",))
-_SRC_MANUAL = SourceFilter(canonical="manual", label="手动录入", branches=("manual", "operator"))
+
+_SRC_QQ = SourceFilter(canonical="qq", label="QQ群", branches=("maibot",), platform_hint="qq")
+_SRC_LIVE = SourceFilter(canonical="live", label="直播间", branches=("amaidesu",), prefer_episodes=True, platform_hint="live")
+_SRC_MC = SourceFilter(
+    canonical="minecraft",
+    label="Minecraft",
+    branches=("amaidesu", "mc_runner"),
+    game_only=True,
+    platform_hint="minecraft",
+)
+_SRC_BILI = SourceFilter(canonical="bilibili", label="B站", branches=("bilibili_ops", "bilibili"), platform_hint="bilibili")
+_SRC_X = SourceFilter(canonical="x", label="X", branches=("x_ops", "x", "twitter"), platform_hint="x")
+_SRC_RSS = SourceFilter(canonical="rss", label="订阅浏览", branches=("rss_collector", "rss"), platform_hint="rss")
+_SRC_DAILY = SourceFilter(canonical="daily", label="日常浏览", branches=("daily_feeder", "daily"), platform_hint="daily")
+_SRC_MANUAL = SourceFilter(canonical="manual", label="手动录入", branches=("manual", "operator"), platform_hint="manual")
 _SRC_SCHED = SourceFilter(canonical="schedule", label="日程规划", schedule_only=True)
+_SRC_WORLD = SourceFilter(canonical="world", label="外界见闻", sightings_only=True)
 
 _SOURCE_PRESETS: Dict[str, SourceFilter] = {
     "qq": _SRC_QQ,
@@ -636,6 +659,12 @@ _SOURCE_PRESETS: Dict[str, SourceFilter] = {
     "schedule": _SRC_SCHED,
     "规划": _SRC_SCHED,
     "日程": _SRC_SCHED,
+    "world": _SRC_WORLD,
+    "sighting": _SRC_WORLD,
+    "sightings": _SRC_WORLD,
+    "见闻": _SRC_WORLD,
+    "外界": _SRC_WORLD,
+    "资讯": _SRC_WORLD,
 }
 
 

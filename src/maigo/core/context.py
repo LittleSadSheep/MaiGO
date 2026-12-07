@@ -25,6 +25,10 @@ from maigo.core.digest_rules import (
     strip_leading_time_slot_prefix,
 )
 from maigo.core.identity import ActorCardProjection, IdentityService, PersonDirectoryEntry
+from maigo.core.interests import (
+    InterestEngine,
+    format_sighting_perspective_hint,
+)
 from maigo.core.board import (
     BOARD_UNREAD_LIMIT,
     BoardMessageProjection,
@@ -37,10 +41,12 @@ from maigo.core.models import (
     DailyChronicleRow,
     EpisodeRow,
     ExperienceEventRow,
+    InterestProfileRow,
     LifeArcRow,
     PersonaAnchorRow,
     ScheduleOccurrence,
     SessionSignalRow,
+    TopicSeedRow,
 )
 from maigo.core.privacy import (
     allowed_visibilities,
@@ -70,6 +76,7 @@ from maigo.storage.repos import (
     DailyChronicleRepo,
     EpisodeRepo,
     ExperienceEventRepo,
+    InterestProfileRepo,
     LifeArcRepo,
     PersonaAnchorRepo,
     PersonRepo,
@@ -85,7 +92,7 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class TopicProjection:
-    """投影给接入端的待聊话题条目（含消费轨迹附注）。"""
+    """投影给接入端的见闻与待聊话题条目（含视角、信源可信度、事件日期与消费轨迹附注）。"""
 
     id: int
     title: str
@@ -94,6 +101,18 @@ class TopicProjection:
     source_branch: str
     consumed_branches: List[str]
     transition_hint: str
+    scope_type: str = "world"
+    epistemic: str = "confirmed"
+    event_date: Optional[str] = None
+    event_end_date: Optional[str] = None
+    event_time_label: str = ""
+    origin_scope: str = ""
+    source_platform: str = ""
+    source_url: str = ""
+    source_author: str = ""
+    tags: List[str] = field(default_factory=list)
+    cross_branch_allowed: bool = True
+    perspective_hint: str = ""
 
 
 @dataclass(frozen=True)
@@ -209,6 +228,8 @@ class ViewProjector:
         self._chronicle = DailyChronicleRepo(clock_ms=clock_ms)
         self._anchors = PersonaAnchorRepo(clock_ms=clock_ms)
         self._topics = TopicSeedRepo(clock_ms=clock_ms)
+        self._interests = InterestProfileRepo(clock_ms=clock_ms)
+        self._interest_engine = InterestEngine(interests_repo=self._interests, clock_ms=clock_ms)
         self._events = ExperienceEventRepo(clock_ms=clock_ms)
         self._persons = PersonRepo(clock_ms=clock_ms)
         self._sessions = SessionRepo(clock_ms=clock_ms)
@@ -229,6 +250,7 @@ class ViewProjector:
         include_topics: bool = True,
         include_directory: bool = False,
         topic_limit: int = 6,
+        context_scope: str = "",
     ) -> ContextProjection:
         """为流式分支或场次签出分支渲染稳定背景与实时动态。"""
         vis_level = normalize_visibility(target_visibility, default="public")
@@ -251,6 +273,7 @@ class ViewProjector:
             promises = self._anchors.list_anchors(
                 conn, anchor_type="promise", statuses=["open"], visibilities=vis_allowed, save_id=save_id, limit=12
             )
+            stable_interests = self._interests.list_stable_for_brief(conn, limit=10)
             # 拉取当前场合可见的近期排期与远期预告（按当前作息日展开，同日无增改时稳定背景逐字节一致）
             schedule_items = self._schedule.list_items(
                 conn, statuses=("planned",), visibilities=vis_allowed, limit=200
@@ -285,6 +308,7 @@ class ViewProjector:
                 wake_hint=wake_hint,
                 stances=stances,
                 promises=promises,
+                stable_interests=stable_interests,
                 upcoming_schedule=upcoming_occs,
                 schedule_window_start=sched_start,
                 schedule_window_end=sched_end,
@@ -361,7 +385,7 @@ class ViewProjector:
                 else []
             )
 
-            # 4. 待聊话题与约定列表
+            # 4. 见闻与待聊话题列表（结合新鲜度、事件临近度与兴趣热度排序，严格执行原群与传闻护栏）
             topics_proj: List[TopicProjection] = []
             if include_topics:
                 raw_topics = self._topics.list_available_for_branch(
@@ -369,20 +393,22 @@ class ViewProjector:
                     branch_id=branch_id,
                     visibilities=vis_allowed,
                     now_override_ms=now,
+                    limit=max(topic_limit * 4, 24),
+                    target_visibility=vis_level,
+                    context_scope=context_scope,
+                    strict_scope=bool(context_scope.strip()),
+                    current_day=current_day,
+                )
+                ranked_topics = self._interest_engine.rank_sightings_for_branch(
+                    conn,
+                    raw_topics,
+                    target_branch=branch_id,
+                    current_day=current_day,
+                    now_ms_val=now,
                     limit=topic_limit,
                 )
-                for item in raw_topics:
-                    topics_proj.append(
-                        TopicProjection(
-                            id=item.id,
-                            title=sanitize_for_model(item.title, all_ext_ids),
-                            summary=sanitize_for_model(item.summary, all_ext_ids),
-                            reaction=sanitize_for_model(item.reaction, all_ext_ids),
-                            source_branch=item.source_branch,
-                            consumed_branches=list(item.consumed_branches),
-                            transition_hint=_topic_transition_hint(item.consumed_branches, branch_id),
-                        )
-                    )
+                for item in ranked_topics:
+                    topics_proj.append(self._to_topic_projection(item, branch_id=branch_id, all_ext_ids=all_ext_ids))
 
             promise_projs = [
                 AnchorProjection(
@@ -515,6 +541,7 @@ class ViewProjector:
         wake_hint: str,
         stances: Sequence[PersonaAnchorRow],
         promises: Sequence[PersonaAnchorRow],
+        stable_interests: Sequence[InterestProfileRow] = (),
         upcoming_schedule: Sequence[ScheduleOccurrence],
         schedule_window_start: str,
         schedule_window_end: str,
@@ -598,6 +625,16 @@ class ViewProjector:
                 for item in promises
             ]
             sections.append("【跨端还惦记的约定】\n" + "\n".join(promise_lines))
+
+        # 仅写入运营置顶或高阈值稳定偏好，不含跳动浮点热度，保住稳定背景逐字节一致
+        if stable_interests:
+            names = [sanitize_for_model(item.display_name, known_external_ids) for item in stable_interests]
+            clean_names = [n for n in names if n]
+            if clean_names:
+                sections.append(
+                    "【近期关注与兴趣方向】\n"
+                    f"- 平时比较留意的方向：{'、'.join(clean_names)}（刷到或聊起相关话题时更容易有感而发）"
+                )
 
         # 无论窗口内有无排期都输出显式排期段，明确区分已定档与尚未排定
         if schedule_window_start and schedule_window_end:
@@ -727,6 +764,97 @@ class ViewProjector:
             parts.append("【刚刚的动态】\n" + "\n".join(open_lines))
         return "\n".join(parts)
 
+    def _to_topic_projection(
+        self,
+        item: TopicSeedRow,
+        *,
+        branch_id: str,
+        all_ext_ids: Sequence[str],
+    ) -> TopicProjection:
+        """将存储层见闻行脱敏并投影为携带视角与信源边界的视图对象。"""
+        return TopicProjection(
+            id=item.id,
+            title=sanitize_for_model(item.title, all_ext_ids),
+            summary=sanitize_for_model(item.summary, all_ext_ids),
+            reaction=sanitize_for_model(item.reaction, all_ext_ids),
+            source_branch=item.source_branch,
+            consumed_branches=list(item.consumed_branches),
+            transition_hint=_topic_transition_hint(item.consumed_branches, branch_id),
+            scope_type=item.scope_type,
+            epistemic=item.epistemic,
+            event_date=item.event_date,
+            event_end_date=item.event_end_date,
+            event_time_label=item.event_time_label,
+            origin_scope=item.origin_scope,
+            source_platform=item.source_platform,
+            source_url=item.source_url,
+            source_author=sanitize_for_model(item.source_author, all_ext_ids),
+            tags=[sanitize_for_model(t, all_ext_ids) for t in item.tags if t.strip()],
+            cross_branch_allowed=item.cross_branch_allowed,
+            perspective_hint=format_sighting_perspective_hint(item),
+        )
+
+    async def list_proactive_sightings(
+        self,
+        *,
+        branch_id: str,
+        target_visibility: str = "public",
+        context_scope: str = "",
+        mode: str = "fresh",
+        limit: int = 8,
+    ) -> List[TopicProjection]:
+        """为主动杂谈与跨端起话头供材：按新鲜度、事件临近度与兴趣热度返回脱敏见闻候选。"""
+        vis_level = normalize_visibility(target_visibility, default="public")
+        vis_allowed = allowed_visibilities(vis_level)
+        now = int(self._clock_ms())
+        current_day, _ = compute_day_and_slot(
+            now, day_rollover_hour=self._rollover_hour, timezone_offset_hours=self._tz_offset
+        )
+
+        def _op(conn: sqlite3.Connection) -> List[TopicProjection]:
+            all_ext_ids = [item.external_id for item in self._persons.list_all_identities(conn)]
+            if mode == "upcoming":
+                try:
+                    cur_d = date.fromisoformat(current_day)
+                    end_d = (cur_d + timedelta(days=30)).isoformat()
+                except ValueError:
+                    end_d = current_day
+                pool = self._topics.list_by_event_date_range(
+                    conn,
+                    start_date=current_day,
+                    end_date=end_d,
+                    visibilities=vis_allowed,
+                    target_visibility=vis_level,
+                    branch_id=branch_id,
+                    context_scope=context_scope,
+                    strict_scope=True,
+                    limit=max(limit * 4, 24),
+                )
+            else:
+                pool = self._topics.list_available_for_branch(
+                    conn,
+                    branch_id=branch_id,
+                    visibilities=vis_allowed,
+                    now_override_ms=now,
+                    limit=max(limit * 4, 24),
+                    target_visibility=vis_level,
+                    context_scope=context_scope,
+                    strict_scope=True,
+                    current_day=current_day,
+                    upcoming_window_days=30 if mode == "all" else 14,
+                )
+            ranked = self._interest_engine.rank_sightings_for_branch(
+                conn,
+                pool,
+                target_branch=branch_id,
+                current_day=current_day,
+                now_ms_val=now,
+                limit=limit,
+            )
+            return [self._to_topic_projection(item, branch_id=branch_id, all_ext_ids=all_ext_ids) for item in ranked]
+
+        return await self._db.run(_op)
+
     async def recall_life(
         self,
         *,
@@ -739,6 +867,7 @@ class ViewProjector:
         time_range: Optional[str] = None,
         source: Optional[str] = None,
         reference_time_ms: Optional[int] = None,
+        context_scope: str = "",
     ) -> str:
         """双通路检索：支持按主题（向量+全文+平台筛选）与按日期时间表翻看。"""
         return await self._retrieval.recall(
@@ -751,6 +880,7 @@ class ViewProjector:
             time_range=time_range,
             source=source,
             reference_time_ms=reference_time_ms,
+            context_scope=context_scope,
         )
 
     async def recall_life_structured(
@@ -765,6 +895,7 @@ class ViewProjector:
         time_range: Optional[str] = None,
         source: Optional[str] = None,
         reference_time_ms: Optional[int] = None,
+        context_scope: str = "",
     ) -> RecallResult:
         """返回带强命中判定的结构化召回结果（供高置信度自动预召回与双通路检索使用）。"""
         return await self._retrieval.recall_structured(
@@ -777,6 +908,7 @@ class ViewProjector:
             time_range=time_range,
             source=source,
             reference_time_ms=reference_time_ms,
+            context_scope=context_scope,
         )
 
 

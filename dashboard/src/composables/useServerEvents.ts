@@ -4,6 +4,7 @@
  * Authorization 头，所以用 fetch 读流并自己解析 SSE 帧。
  * 连续多帧会合并成一次回调（约 200ms 窗口），避免页面在事件突发时反复重新取数。
  */
+import { ref } from "vue";
 import { getStoredToken, TOKEN_CHANGED_EVENT } from "../api/client";
 
 /** 后端实际推送的事件类型（核对 src/maigo/core/ingest.py、sessions.py 与各路由的 broker.publish）。 */
@@ -25,6 +26,11 @@ const RECONNECT_DELAY_BASE_MS = 1000;
 const RECONNECT_DELAY_MAX_MS = 15000;
 /** 多帧合并窗口（毫秒）。 */
 const COALESCE_WINDOW_MS = 200;
+
+/** 通知流链路状态：连上并拿到响应体时为 true，断线重连期间为 false。顶栏的链路灯看这个。 */
+const linkUp = ref<boolean>(false);
+/** 每收到一帧服务端事件就加一；顶栏据此让链路灯闪一下，提示“刚有数据进来”。 */
+const eventPulse = ref<number>(0);
 
 interface SubscriptionState {
   handlers: Map<ServerEventType, Set<ServerEventHandler>>;
@@ -107,6 +113,7 @@ async function connectLoop(signal: AbortSignal): Promise<void> {
       const decoder = new TextDecoder();
       let buffer = "";
       state.reconnectDelayMs = RECONNECT_DELAY_BASE_MS;
+      linkUp.value = true;
       for (;;) {
         const { done, value } = await reader.read();
         if (done) break;
@@ -125,13 +132,17 @@ async function connectLoop(signal: AbortSignal): Promise<void> {
               data = dataText;
             }
           }
+          eventPulse.value += 1;
           dispatch(eventType, data);
         }
       }
     } catch (error) {
+      linkUp.value = false;
       if (signal.aborted) return; // 主动取消不算错误，也不再重连。
       console.error("[server-events] 通知流断开，稍后重连", error);
     }
+    // 服务端正常关流也算断线，等重连成功再亮灯。
+    linkUp.value = false;
     if (signal.aborted) return;
     // 断线退避重连后再检查一次令牌：令牌变化会中断旧连接并触发这里。
     await new Promise<void>((resolve) => {
@@ -189,5 +200,5 @@ export function useServerEvents() {
     };
   }
 
-  return { onServerEvent };
+  return { onServerEvent, linkUp, eventPulse };
 }

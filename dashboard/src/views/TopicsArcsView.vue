@@ -3,16 +3,29 @@
     <div class="page-head">
       <div>
         <h1 v-scramble>话题与主线</h1>
-        <p>话题给群聊和直播提供谈资，主线是跨多日一直在忙的事。两样都会进各个端读到的文字。</p>
+        <p>左栏承接外界资讯、群友近况与跨端谈资（带事件日期的会同步显示在日程页「外界节点」），右栏记录跨多日推进的主线；底部可查看和调控麦麦逐渐形成的兴趣偏好。</p>
       </div>
     </div>
 
     <div class="cols">
-      <!-- 左栏：待聊话题 -->
+      <!-- 左栏：见闻与待聊话题 -->
       <section class="panel">
         <div class="sec-head">
-          <h3 class="panel-title">待聊话题 <span class="muted">{{ topicCountText }}</span></h3>
-          <button class="btn" type="button" @click="topicDialogVisible = true">添加话题</button>
+          <h3 class="panel-title">见闻与待聊话题 <span class="muted">{{ topicCountText }}</span></h3>
+          <button class="btn" type="button" @click="topicDialogVisible = true">添加见闻</button>
+        </div>
+
+        <div class="filter-bar">
+          <button
+            v-for="tab in TOPIC_FILTER_TABS"
+            :key="tab.key"
+            type="button"
+            class="filter-pill"
+            :class="{ on: topicFilter === tab.key }"
+            @click="topicFilter = tab.key"
+          >
+            {{ tab.label }}
+          </button>
         </div>
 
         <p v-if="topicsError" class="load-error">
@@ -21,15 +34,29 @@
         </p>
 
         <TransitionGroup name="list" tag="div" class="entries">
-          <div v-for="t in sortedTopics" :key="t.id" class="entry" :class="{ dim: t.status !== 'active' }">
-            <p class="entry-title">{{ t.title }}
+          <div v-for="t in filteredTopics" :key="t.id" class="entry" :class="{ dim: t.status !== 'active' }">
+            <p class="entry-title">
+              {{ t.title }}
+              <span class="tag" :class="{ 'tag-amber': t.scope_type === 'world' }">
+                {{ sightingScopeLabel(t.scope_type) }}
+              </span>
+              <span v-if="t.epistemic !== 'confirmed'" class="tag" :class="{ 'tag-red': t.epistemic === 'rumor', 'tag-amber': t.epistemic === 'tentative' }">
+                {{ sightingEpistemicLabel(t.epistemic) }}
+              </span>
+              <span v-if="t.event_date" class="tag tag-teal">
+                事件日 {{ t.event_date }}{{ t.event_time_label ? ` ${t.event_time_label}` : "" }}
+              </span>
+              <span v-if="!t.cross_branch_allowed" class="tag">不跨端</span>
               <span v-if="expiryHint(t)" class="tag tag-amber">{{ expiryHint(t) }}</span>
             </p>
             <div class="entry-meta">
+              <span v-if="t.summary && t.summary !== t.title" class="muted entry-summary">{{ t.summary }}</span>
               <span class="muted trail-line">
-                来自{{ branchName(t.source_branch) }}
+                来自{{ t.source_platform ? platformLabel(t.source_platform) : branchName(t.source_branch) }}
+                <template v-if="t.source_author"> · {{ t.source_author }}</template>
               </span>
               <span v-if="t.reaction" class="muted">{{ t.reaction }}</span>
+              <span v-if="t.tags && t.tags.length" class="muted">#{{ t.tags.join(" #") }}</span>
               <span class="muted trail-line">聊过的端
                 <span class="trail">
                   <span v-for="b in trailBranches(t)" :key="b" class="trail-name" :class="{ off: !t.consumed_branches.includes(b) }">{{ branchName(b) }}</span>
@@ -46,10 +73,10 @@
             </div>
           </div>
         </TransitionGroup>
-        <p v-if="!sortedTopics.length && !topicsError" class="muted">暂无待聊话题。</p>
+        <p v-if="!filteredTopics.length && !topicsError" class="muted">当前筛选下暂无见闻与话题。</p>
 
         <!-- “聊过的端”的颜色说明，放在左栏底部。 -->
-        <p class="muted legend">“聊过的端”一栏：颜色深的是那个端聊过，浅色是没聊过。</p>
+        <p class="muted legend">“聊过的端”一栏：颜色深的是那个端聊过，浅色是没聊过；标注“不跨端”的群友近况或传闻只限原端/原群。</p>
       </section>
 
       <!-- 右栏：持续主线 -->
@@ -94,6 +121,8 @@
       </section>
     </div>
 
+    <InterestsPanel />
+
     <TopicFormDialog :visible="topicDialogVisible" :branch-options="branchOptions" :busy="running"
       @submit="submitCreateTopic" @close="topicDialogVisible = false" />
 
@@ -122,15 +151,33 @@ import {
   patchTopic,
 } from "../api/endpoints";
 import type { LifeArc, TopicSeed } from "../api/types";
-import { arcStatusLabel, branchName, topicStatusLabel } from "../constants/labels";
+import {
+  arcStatusLabel,
+  branchName,
+  platformLabel,
+  sightingEpistemicLabel,
+  sightingScopeLabel,
+  topicStatusLabel,
+} from "../constants/labels";
 import { useAction } from "../composables/useAction";
 import { useServerEvents } from "../composables/useServerEvents";
 import ConfirmDialog from "../components/ConfirmDialog.vue";
 import MoreActionsMenu from "./anchors/MoreActionsMenu.vue";
 import ArcFormDialog from "./topics/ArcFormDialog.vue";
 import type { ArcFormPayload } from "./topics/ArcFormDialog.vue";
+import InterestsPanel from "./topics/InterestsPanel.vue";
 import TopicFormDialog from "./topics/TopicFormDialog.vue";
 import type { TopicFormPayload } from "./topics/TopicFormDialog.vue";
+
+const TOPIC_FILTER_TABS = [
+  { key: "all", label: "全部" },
+  { key: "world", label: "外界资讯" },
+  { key: "peer", label: "群友近况" },
+  { key: "dated", label: "有事件日" },
+  { key: "rumor", label: "传闻" },
+] as const;
+
+type TopicFilterKey = (typeof TOPIC_FILTER_TABS)[number]["key"];
 
 /** 24 小时过期提醒的窗口。 */
 const EXPIRY_SOON_MS = 24 * 60 * 60 * 1000;
@@ -144,6 +191,7 @@ const branchOptions = ref<Array<{ branchId: string; label: string }>>([]);
 const knownBranchIds = ref<string[]>([]);
 
 const topicDialogVisible = ref(false);
+const topicFilter = ref<TopicFilterKey>("all");
 const arcDialogVisible = ref(false);
 /** 正在就地更新的主线；null 表示添加模式。 */
 const arcEditing = ref<LifeArc | null>(null);
@@ -215,6 +263,15 @@ const sortedTopics = computed(() => {
   });
 });
 
+const filteredTopics = computed(() => {
+  if (topicFilter.value === "all") return sortedTopics.value;
+  if (topicFilter.value === "world") return sortedTopics.value.filter((t) => t.scope_type === "world");
+  if (topicFilter.value === "peer") return sortedTopics.value.filter((t) => t.scope_type === "peer");
+  if (topicFilter.value === "dated") return sortedTopics.value.filter((t) => Boolean(t.event_date));
+  if (topicFilter.value === "rumor") return sortedTopics.value.filter((t) => t.epistemic === "rumor");
+  return sortedTopics.value;
+});
+
 /** 24 小时内过期的进行中话题给出还剩几小时的黄标；不足一小时写“不足 1 小时”。 */
 function expiryHint(t: TopicSeed): string | null {
   if (t.status !== "active") return null;
@@ -250,8 +307,16 @@ function submitCreateTopic(payload: TopicFormPayload): void {
         source_branch: payload.sourceBranch,
         visibility: payload.visibility,
         ttl_ms: null,
+        scope_type: payload.scopeType,
+        epistemic: payload.epistemic,
+        event_date: payload.eventDate,
+        event_time_label: payload.eventTimeLabel,
+        source_platform: payload.sourcePlatform,
+        source_author: payload.sourceAuthor,
+        source_url: payload.sourceUrl,
+        tags: payload.tags,
       }),
-    { actionName: "添加话题", successMessage: "已添加" },
+    { actionName: "添加见闻", successMessage: "已添加" },
   ).then((res) => {
     if (!res) return;
     topicDialogVisible.value = false;
@@ -414,6 +479,45 @@ onUnmounted(offBriefUpdated);
 
 .sec-head .btn {
   margin-left: auto;
+}
+
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.filter-pill {
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--rule);
+  background: var(--paper);
+  color: var(--ink2);
+  font-size: var(--font-size-xs);
+  cursor: pointer;
+}
+
+.filter-pill.on {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--on-ink);
+}
+
+.entry-summary {
+  flex-basis: 100%;
+}
+
+.tag-teal {
+  background: var(--paper);
+  border-color: var(--teal);
+  color: var(--teal);
+}
+
+.tag-red {
+  background: var(--red-soft);
+  border-color: var(--red-rule);
+  color: var(--red);
 }
 
 /* 条目行：标题一行，元信息一行小字，操作钮靠右垂直居中。 */

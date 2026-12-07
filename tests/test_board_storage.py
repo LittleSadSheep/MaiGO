@@ -33,7 +33,7 @@ async def test_upgrade_from_v6_adds_board_tables(tmp_path) -> None:
     reopened = MaiGODatabase(db_path)
     conn2 = reopened.open_sync()
     ver = conn2.execute("SELECT MAX(version) FROM schema_migrations").fetchone()[0]
-    assert ver == SCHEMA_VERSION == 8
+    assert ver == SCHEMA_VERSION == 9
     names = {row[0] for row in conn2.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
     assert {"board_messages", "board_targets", "board_materials"} <= names
     reopened.close_sync()

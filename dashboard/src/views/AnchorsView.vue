@@ -2,7 +2,7 @@
   <div class="page">
     <div class="page-head">
       <div>
-        <h1>言行</h1>
+        <h1 v-scramble>言行</h1>
         <p>只收她本人说过的话。别人的发言不会进到这里。约定在任何一个端兑现，所有端一起销账。</p>
       </div>
       <div class="page-head-right">
@@ -15,7 +15,7 @@
       <button class="btn btn-quiet" type="button" @click="load">重试</button>
     </p>
 
-    <div class="filters">
+    <div class="filters" v-slide-indicator="{ variant: 'pill', selector: '.filter-active', radius: 4 }">
       <button v-for="f in filterDefs" :key="f.key" type="button" class="tag filter-tag"
         :class="{ 'filter-active': activeFilter === f.key, 'filter-new': f.key === 'new' }"
         @click="activeFilter = f.key">{{ f.label }} {{ f.count }}</button>
@@ -289,22 +289,26 @@ onUnmounted(offBriefUpdated);
 </script>
 
 <style scoped>
-/* 筛选标签排成一行，选中的描黑边；“新记下”底色用黄（要你处理）。 */
+/* 筛选标签排成一行，选中胶囊由阻尼弹簧驱动滑动；“新记下”未选中时保持浅黄提示。 */
 .filters {
+  position: relative;
+  isolation: isolate;
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 16px;
+  gap: 8px 12px;
   align-items: center;
-  margin-bottom: 12px;
+  margin-bottom: 14px;
 }
 
 .filter-tag {
+  position: relative;
+  z-index: 1;
   cursor: pointer;
   font-size: var(--font-size-sm);
   transition:
     background-color var(--dur-1) var(--ease-std),
     border-color var(--dur-1) var(--ease-std),
-    color var(--dur-1) var(--ease-std),
+    color 200ms var(--ease-std),
     transform var(--dur-1) var(--ease-std);
 }
 
@@ -318,10 +322,14 @@ onUnmounted(offBriefUpdated);
 }
 
 .filter-tag.filter-active {
-  border-color: var(--ink);
-  color: var(--ink);
+  border-color: transparent;
+  background: var(--ink);
+  color: var(--on-ink);
   font-weight: 600;
-  animation: chip-pop var(--dur-3) var(--ease-out);
+}
+
+.filters.has-ind .filter-tag.filter-active {
+  background: transparent;
 }
 
 .filter-tag.filter-new {
@@ -333,6 +341,12 @@ onUnmounted(offBriefUpdated);
 .filter-tag.filter-new:hover {
   border-color: var(--amber);
   color: var(--amber);
+}
+
+.filter-tag.filter-new.filter-active {
+  border-color: transparent;
+  background: transparent;
+  color: var(--on-ink);
 }
 
 .filter-tag.filter-new.filter-active {

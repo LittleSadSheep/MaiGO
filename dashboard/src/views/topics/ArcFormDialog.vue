@@ -20,11 +20,7 @@
             </label>
             <label class="field">
               <span class="field-label">可见范围</span>
-              <select v-model="form.visibility">
-                <option value="public">公开</option>
-                <option value="group">群聊</option>
-                <option value="private">私聊</option>
-              </select>
+              <UiSelect v-model="form.visibility" :options="VISIBILITY_OPTIONS" aria-label="可见范围" />
             </label>
           </template>
           <label class="field">
@@ -53,6 +49,13 @@ import { computed, reactive, watch } from "vue";
 import type { LifeArc } from "../../api/types";
 import { useEscapeClose } from "../../composables/useEscapeClose";
 import DialogTransition from "../../components/DialogTransition.vue";
+import UiSelect from "../../components/UiSelect.vue";
+
+const VISIBILITY_OPTIONS = [
+  { value: "public", label: "公开" },
+  { value: "group", label: "群聊" },
+  { value: "private", label: "私聊" },
+];
 
 export interface ArcFormPayload {
   title: string;

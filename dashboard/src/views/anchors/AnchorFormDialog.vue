@@ -6,10 +6,7 @@
         <form class="stack" @submit.prevent="submit">
           <label class="field">
             <span class="field-label">类型</span>
-            <select v-model="form.anchorType">
-              <option value="promise">约定</option>
-              <option value="stance">观点</option>
-            </select>
+            <UiSelect v-model="form.anchorType" :options="ANCHOR_TYPE_OPTIONS" aria-label="类型" />
           </label>
           <label class="field">
             <span class="field-label">概括</span>
@@ -22,17 +19,11 @@
           </label>
           <label class="field">
             <span class="field-label">在哪个端说的</span>
-            <select v-model="form.branchId">
-              <option v-for="opt in branchOptions" :key="opt.branchId" :value="opt.branchId">{{ opt.label }}</option>
-            </select>
+            <UiSelect v-model="form.branchId" :options="branchSelectOptions" aria-label="在哪个端说的" />
           </label>
           <label class="field">
             <span class="field-label">可见范围</span>
-            <select v-model="form.visibility">
-              <option value="public">公开</option>
-              <option value="group">群聊</option>
-              <option value="private">私聊</option>
-            </select>
+            <UiSelect v-model="form.visibility" :options="VISIBILITY_OPTIONS" aria-label="可见范围" />
           </label>
           <label class="field">
             <span class="field-label">存档标识（可选）</span>
@@ -51,9 +42,21 @@
 <script setup lang="ts">
 /** 手动添加观点与约定的对话框。字段的内部值与长度限制照后端 AnchorCreateIn；
  * 提交只向上抛载荷，发请求与报错提示由页面统一走 useAction。 */
-import { reactive, watch } from "vue";
+import { computed, reactive, watch } from "vue";
 import { useEscapeClose } from "../../composables/useEscapeClose";
 import DialogTransition from "../../components/DialogTransition.vue";
+import UiSelect from "../../components/UiSelect.vue";
+
+const ANCHOR_TYPE_OPTIONS = [
+  { value: "promise", label: "约定" },
+  { value: "stance", label: "观点" },
+];
+
+const VISIBILITY_OPTIONS = [
+  { value: "public", label: "公开" },
+  { value: "group", label: "群聊" },
+  { value: "private", label: "私聊" },
+];
 
 /** 可见范围的内部取值，与后端 Literal 一致。 */
 export type VisibilityValue = "public" | "group" | "private";
@@ -87,6 +90,8 @@ const emit = defineEmits<{
 }>();
 
 useEscapeClose(() => props.visible, () => emit("close"));
+
+const branchSelectOptions = computed(() => props.branchOptions.map((opt) => ({ value: opt.branchId, label: opt.label })));
 
 const form = reactive({
   anchorType: "promise" as "promise" | "stance",

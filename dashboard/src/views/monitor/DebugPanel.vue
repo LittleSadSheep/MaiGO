@@ -13,28 +13,10 @@
       </div>
       <form class="stack form-grid" @submit.prevent="submitSimulate">
         <div class="row form-row">
-          <select v-model="simBranchId" required>
-            <option value="" disabled>选择来源端</option>
-            <option v-for="entry in knownBranches" :key="entry.branch_id" :value="entry.branch_id">
-              {{ branchName(entry.branch_id) }}
-            </option>
-          </select>
-          <select v-model="simKind">
-            <option value="browsed">浏览见闻</option>
-            <option value="speech">本人发言</option>
-            <option value="interaction">互动</option>
-            <option value="milestone">里程碑</option>
-          </select>
-          <select v-model="simActorRole">
-            <option value="self">本人</option>
-            <option value="peer">别人</option>
-            <option value="system">系统</option>
-          </select>
-          <select v-model="simVisibility">
-            <option value="public">公开</option>
-            <option value="group">群聊</option>
-            <option value="private">私聊</option>
-          </select>
+          <UiSelect v-model="simBranchId" :options="simBranchOptions" placeholder="选择来源端" aria-label="来源端" />
+          <UiSelect v-model="simKind" :options="SIM_KIND_OPTIONS" aria-label="事件种类" />
+          <UiSelect v-model="simActorRole" :options="SIM_ROLE_OPTIONS" aria-label="触发角色" />
+          <UiSelect v-model="simVisibility" :options="SIM_VISIBILITY_OPTIONS" aria-label="可见范围" />
         </div>
         <input v-model="simSummary" placeholder="事件摘要" required />
         <input v-model="simVerbatim" placeholder="原话（发观点或约定时必填）" />
@@ -77,24 +59,47 @@
  * 所有写请求都走 useAction（失败进全局消息区、按钮随运行禁用）；
  * 访问令牌是密钥，只在内存与 localStorage 之间搬运，不进日志与提示文字。
  */
-import { onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { getStoredToken, setStoredToken } from "../../api/client";
 import { listBranches, simulateEvent, triggerBackup, triggerSynthesize } from "../../api/endpoints";
 import type { SimulateEventRequest } from "../../api/types";
 import { branchName } from "../../constants/labels";
 import { useAction } from "../../composables/useAction";
 import { useMessages } from "../../composables/useMessages";
+import UiSelect from "../../components/UiSelect.vue";
+
+const SIM_KIND_OPTIONS = [
+  { value: "browsed", label: "浏览见闻" },
+  { value: "speech", label: "本人发言" },
+  { value: "interaction", label: "互动" },
+  { value: "milestone", label: "里程碑" },
+];
+
+const SIM_ROLE_OPTIONS = [
+  { value: "self", label: "本人" },
+  { value: "peer", label: "别人" },
+  { value: "system", label: "系统" },
+];
+
+const SIM_VISIBILITY_OPTIONS = [
+  { value: "public", label: "公开" },
+  { value: "group", label: "群聊" },
+  { value: "private", label: "私聊" },
+];
 
 const { running: simRunning, run: runSim } = useAction();
 const { running: synthesizeRunning, run: runSyn } = useAction();
 const { running: backupRunning, run: runBak } = useAction();
-const { showSuccess } = useMessages();
+const { showError, showSuccess } = useMessages();
 
 // ---- 测试发送事件 ----
 
 /** 来源端从后端登记的各端里选：界面只显示中文名，提交时才用分支标识。 */
 const knownBranches = ref<Array<{ branch_id: string; label: string }>>([]);
 const simBranchId = ref<string>("");
+const simBranchOptions = computed(() =>
+  knownBranches.value.map((entry) => ({ value: entry.branch_id, label: branchName(entry.branch_id) })),
+);
 
 /** 打开页面时拉一次后端登记的各端做下拉选项，并默认选中第一个端。 */
 onMounted(() => {
@@ -144,6 +149,10 @@ function fillPreset(kind: "bili" | "qq"): void {
 }
 
 async function submitSimulate(): Promise<void> {
+  if (!simBranchId.value) {
+    showError("请先选择来源端");
+    return;
+  }
   // 触发人三个字段要么都填平台和外部 ID 才带上，要么整体省略 actors。
   const actors: SimulateEventRequest["actors"] =
     simActorPlatform.value && simActorExternalId.value

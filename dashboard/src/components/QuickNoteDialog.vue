@@ -6,24 +6,13 @@
         <p class="muted dialog-lede">补记单条日常浏览、笔记、发言或游戏高光。</p>
         <form class="stack" @submit.prevent="submit">
           <div class="row">
-            <select v-model="form.kind" aria-label="录入种类">
-              <option value="browsed">浏览见闻</option>
-              <option value="note">日常笔记</option>
-              <option value="speech">本人发言</option>
-              <option value="game_moment">游戏高光</option>
-            </select>
-            <select v-model="form.visibility" aria-label="可见范围">
-              <option value="public">公开</option>
-              <option value="group">群聊</option>
-              <option value="private">私聊</option>
-            </select>
+            <UiSelect v-model="form.kind" :options="KIND_OPTIONS" aria-label="录入种类" />
+            <UiSelect v-model="form.visibility" :options="VISIBILITY_OPTIONS" aria-label="可见范围" />
           </div>
           <!-- 算在哪个端：缺省是手动录入；选了某个端，这条记录就画在那个端的行上 -->
           <label class="field">
             <span class="field-label">算在哪个端</span>
-            <select v-model="form.branch_id">
-              <option v-for="opt in branchOptions" :key="opt.id" :value="opt.id">{{ opt.label }}</option>
-            </select>
+            <UiSelect v-model="form.branch_id" :options="branchSelectOptions" aria-label="算在哪个端" />
           </label>
           <input v-model="form.save_id" placeholder="存档标识（可选）" aria-label="存档标识" />
           <input v-model="form.content" placeholder="事件内容或浏览摘要" required aria-label="内容" />
@@ -48,12 +37,26 @@
 /** 快捷录入对话框：补记一条没被各端自动记下的日常，提交到 /dashboard/quick-note；由顶栏按钮打开。
  * 端的下拉选项由顶栏传入（登记过的各端加“手动”），不用手敲分支标识。
  * 保存失败时不清空表单也不关闭，保留已填的内容以便重试。 */
-import { reactive } from "vue";
+import { computed, reactive } from "vue";
 import { submitQuickNote } from "../api/endpoints";
 import type { QuickNoteRequest } from "../api/types";
 import { useAction } from "../composables/useAction";
 import { useEscapeClose } from "../composables/useEscapeClose";
 import DialogTransition from "./DialogTransition.vue";
+import UiSelect from "./UiSelect.vue";
+
+const KIND_OPTIONS = [
+  { value: "browsed", label: "浏览见闻" },
+  { value: "note", label: "日常笔记" },
+  { value: "speech", label: "本人发言" },
+  { value: "game_moment", label: "游戏高光" },
+];
+
+const VISIBILITY_OPTIONS = [
+  { value: "public", label: "公开" },
+  { value: "group", label: "群聊" },
+  { value: "private", label: "私聊" },
+];
 
 const props = defineProps<{
   visible: boolean;
@@ -68,6 +71,8 @@ const emit = defineEmits<{
 }>();
 
 useEscapeClose(() => props.visible, close);
+
+const branchSelectOptions = computed(() => props.branchOptions.map((opt) => ({ value: opt.id, label: opt.label })));
 
 const form = reactive({
   kind: "browsed" as QuickNoteRequest["kind"],

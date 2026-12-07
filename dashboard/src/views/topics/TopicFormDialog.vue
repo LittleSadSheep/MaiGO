@@ -18,17 +18,11 @@
           </label>
           <label class="field">
             <span class="field-label">来源端</span>
-            <select v-model="form.sourceBranch">
-              <option v-for="opt in branchOptions" :key="opt.branchId" :value="opt.branchId">{{ opt.label }}</option>
-            </select>
+            <UiSelect v-model="form.sourceBranch" :options="branchSelectOptions" aria-label="来源端" />
           </label>
           <label class="field">
             <span class="field-label">可见范围</span>
-            <select v-model="form.visibility">
-              <option value="public">公开</option>
-              <option value="group">群聊</option>
-              <option value="private">私聊</option>
-            </select>
+            <UiSelect v-model="form.visibility" :options="VISIBILITY_OPTIONS" aria-label="可见范围" />
           </label>
           <div class="row row-end">
             <button class="btn btn-quiet" type="button" @click="emit('close')">取消</button>
@@ -43,9 +37,16 @@
 <script setup lang="ts">
 /** 添加待聊话题的对话框。字段与长度限制照后端 TopicCreateIn；
  * 存活期用后端配置的默认值（缺省 3 天），这里不给存活期输入框。 */
-import { reactive, watch } from "vue";
+import { computed, reactive, watch } from "vue";
 import { useEscapeClose } from "../../composables/useEscapeClose";
 import DialogTransition from "../../components/DialogTransition.vue";
+import UiSelect from "../../components/UiSelect.vue";
+
+const VISIBILITY_OPTIONS = [
+  { value: "public", label: "公开" },
+  { value: "group", label: "群聊" },
+  { value: "private", label: "私聊" },
+];
 
 export interface TopicFormPayload {
   title: string;
@@ -67,6 +68,8 @@ const emit = defineEmits<{
 }>();
 
 useEscapeClose(() => props.visible, () => emit("close"));
+
+const branchSelectOptions = computed(() => props.branchOptions.map((opt) => ({ value: opt.branchId, label: opt.label })));
 
 const form = reactive({
   title: "",

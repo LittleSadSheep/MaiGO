@@ -2,7 +2,7 @@
   <div class="page board-page">
     <div class="page-head">
       <div>
-        <h1>留言板</h1>
+        <h1 v-scramble>留言板</h1>
         <p>各个端留给别的端的通知：谁贴了什么、@了谁、谁读了、谁还没读。留言只是通知，不是命令。</p>
       </div>
     </div>
@@ -11,17 +11,11 @@
     <div class="filter-row">
       <label class="filter">
         <span class="hint">贴留言的端</span>
-        <select v-model="sourceBranch">
-          <option value="">全部</option>
-          <option v-for="branch in branchOptions" :key="branch.id" :value="branch.id">{{ branch.label }}</option>
-        </select>
+        <UiSelect v-model="sourceBranch" :options="branchFilterOptions" aria-label="贴留言的端" />
       </label>
       <label class="filter">
         <span class="hint">被@的端</span>
-        <select v-model="targetBranch">
-          <option value="">全部</option>
-          <option v-for="branch in branchOptions" :key="branch.id" :value="branch.id">{{ branch.label }}</option>
-        </select>
+        <UiSelect v-model="targetBranch" :options="branchFilterOptions" aria-label="被@的端" />
       </label>
       <label class="filter">
         <span class="hint">贴留言时间 从</span>
@@ -96,6 +90,7 @@ import { listBoard, listBranches } from "../api/endpoints";
 import type { BoardMessage, BoardListQuery } from "../api/types";
 import { useServerEvents } from "../composables/useServerEvents";
 import BoardBubble from "./board/BoardBubble.vue";
+import UiSelect from "../components/UiSelect.vue";
 
 /** 每页取多少条留言。 */
 const PAGE_SIZE = 30;
@@ -112,6 +107,10 @@ const untilDay = ref<string>("");
 
 /** 端下拉的选项：来自 /dashboard/branches 的登记端（known_branches 与在线端取并集）。 */
 const branchOptions = ref<Array<{ id: string; label: string }>>([]);
+const branchFilterOptions = computed(() => [
+  { value: "", label: "全部" },
+  ...branchOptions.value.map((branch) => ({ value: branch.id, label: branch.label })),
+]);
 
 // ---- 数据状态 ----
 

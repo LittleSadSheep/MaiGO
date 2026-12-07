@@ -20,11 +20,7 @@
           @pointerup="onScrubEnd"
         />
         <b class="rp-time">{{ formatClock(playheadMs) }}</b>
-        <select v-model.number="speed" class="rp-speed" aria-label="回放速度">
-          <option :value="30">30 倍速</option>
-          <option :value="60">60 倍速</option>
-          <option :value="300">300 倍速</option>
-        </select>
+        <UiSelect v-model="speed" :options="SPEED_OPTIONS" class="rp-speed" compact aria-label="回放速度" />
         <span class="hint">{{ countText }}</span>
       </div>
 
@@ -126,6 +122,13 @@ import {
   sortEntries,
 } from "./replayTimeline";
 import type { ReplayNode } from "./replayTimeline";
+import UiSelect from "../../components/UiSelect.vue";
+
+const SPEED_OPTIONS = [
+  { value: 30, label: "30 倍速" },
+  { value: 60, label: "60 倍速" },
+  { value: 300, label: "300 倍速" },
+];
 
 const props = defineProps<{
   /** 这段时间里的往来，顺序不限，组件里自己按时间排。 */

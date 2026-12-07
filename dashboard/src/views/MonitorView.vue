@@ -2,7 +2,7 @@
   <div class="page">
     <div class="page-head">
       <div>
-        <h1>接入</h1>
+        <h1 v-scramble>接入</h1>
         <p>排障时才来的页面：各端在不在线、库有多大、哪个端正在运行。</p>
       </div>
     </div>

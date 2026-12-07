@@ -45,11 +45,7 @@
     <div class="section">
       <h4>自助绑定口令</h4>
       <div class="row token-row">
-        <select v-model="tokenTtl">
-          <option value="86400000">有效期 1 天</option>
-          <option value="259200000">有效期 3 天</option>
-          <option value="604800000">有效期 7 天</option>
-        </select>
+        <UiSelect v-model="tokenTtl" :options="TOKEN_TTL_OPTIONS" aria-label="口令有效期" />
         <button class="btn" type="button" :disabled="running" @click="submitIssueToken">签发口令</button>
       </div>
       <Transition name="fade">
@@ -72,7 +68,7 @@
     <!-- 脱敏预览：看各场合下模型会拿到的人物摘要 -->
     <div class="section">
       <h4>预览脱敏后的样子</h4>
-      <div class="seg">
+      <div class="seg" v-slide-indicator="{ variant: 'pill' }">
         <button
           v-for="v in PREVIEW_LEVELS"
           :key="v.value"
@@ -149,6 +145,13 @@
  * 全部写操作经 useAction；解绑、删除、遗忘先经确认对话框，遗忘还要输入账号比对。
  */
 import { ref, watch } from "vue";
+import UiSelect from "../../components/UiSelect.vue";
+
+const TOKEN_TTL_OPTIONS = [
+  { value: "86400000", label: "有效期 1 天" },
+  { value: "259200000", label: "有效期 3 天" },
+  { value: "604800000", label: "有效期 7 天" },
+];
 import {
   bindPersonIdentity,
   deletePerson,

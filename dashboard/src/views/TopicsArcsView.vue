@@ -2,7 +2,7 @@
   <div class="page">
     <div class="page-head">
       <div>
-        <h1>话题与主线</h1>
+        <h1 v-scramble>话题与主线</h1>
         <p>话题给群聊和直播提供谈资，主线是跨多日一直在忙的事。两样都会进各个端读到的文字。</p>
       </div>
     </div>

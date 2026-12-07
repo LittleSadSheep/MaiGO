@@ -2,11 +2,11 @@
   <div class="page">
     <div class="page-head">
       <div>
-        <h1>往来</h1>
+        <h1 v-scramble>往来</h1>
         <p>各个端和 MaiGO 之间的每一次往来，连同你在看板上做的操作：谁、几点、做了什么、结果怎样。出了问题，在这里按时间查。</p>
       </div>
       <div class="page-head-right">
-        <div class="seg">
+        <div class="seg" v-slide-indicator="{ variant: 'pill' }">
           <button type="button" :class="{ on: timeRange === 'fifteen' }" @click="timeRange = 'fifteen'">最近 15 分钟</button>
           <button type="button" :class="{ on: timeRange === 'hour' }" @click="timeRange = 'hour'">最近 1 小时</button>
           <button type="button" :class="{ on: timeRange === 'today' }" @click="timeRange = 'today'">今天</button>
@@ -14,7 +14,7 @@
         <button class="btn" type="button" :class="{ 'btn-ink': problemsOnly }" @click="problemsOnly = !problemsOnly">
           只看被拒和失败
         </button>
-        <div class="seg">
+        <div class="seg" v-slide-indicator="{ variant: 'pill' }">
           <button type="button" :class="{ on: viewMode === 'list' }" @click="viewMode = 'list'">列表</button>
           <button type="button" :class="{ on: viewMode === 'replay' }" @click="viewMode = 'replay'">动画</button>
         </div>
@@ -27,8 +27,8 @@
     </div>
 
     <template v-else-if="summary">
-      <!-- 种类筛选：全部加这段时间里出现过的种类，各带次数，多的排前面 -->
-      <div class="kind-row">
+      <!-- 种类筛选：全部加这段时间里出现过的种类，各带次数，选中胶囊由弹簧驱动滑动 -->
+      <div class="kind-row" v-slide-indicator="{ variant: 'pill', selector: '.kchip.on', radius: 4 }">
         <button class="tag kchip" type="button" :class="{ on: kindFilter === '' }" @click="kindFilter = ''">
           全部 {{ summary.total }}
         </button>
@@ -44,47 +44,47 @@
         </button>
       </div>
 
-      <!-- 两个视图都用 v-show 保活（回放的进度不丢），切回来时各播一次入场动画。 -->
-      <div v-show="viewMode === 'list'" class="log-grid enter-fade-up">
-        <InteractionList
-          :entries="entries"
-          :total="listTotal"
-          :has-more="hasMore"
-          :loading-more="loadingMore"
-          :older-error="olderError"
-          :has-new-pending="hasNewPending"
-          :expanded-keys="expandedKeys"
-          @load-more="loadOlder"
-          @refresh="fullReload"
-          @toggle-expand="toggleExpand"
-        />
-        <BranchSummaryPanel
-          :summary="summary"
-          :range-label="rangeLabel"
-          :selected-branch="selectedBranch"
-          :maigo-selected="maigoSelected"
-          @select="toggleBranch"
-        />
-      </div>
+      <!-- 列表与动画视图用无阻塞弹簧横向切换，连续切换随时可打断。 -->
+      <SpringSwap axis="x" :direction="viewMode === 'replay' ? 1 : -1" :distance="32">
+        <div v-if="viewMode === 'list'" key="mode-list" class="log-grid">
+          <InteractionList
+            :entries="entries"
+            :total="listTotal"
+            :has-more="hasMore"
+            :loading-more="loadingMore"
+            :older-error="olderError"
+            :has-new-pending="hasNewPending"
+            :expanded-keys="expandedKeys"
+            @load-more="loadOlder"
+            @refresh="fullReload"
+            @toggle-expand="toggleExpand"
+          />
+          <BranchSummaryPanel
+            :summary="summary"
+            :range-label="rangeLabel"
+            :selected-branch="selectedBranch"
+            :maigo-selected="maigoSelected"
+            @select="toggleBranch"
+          />
+        </div>
 
-      <!-- 动画视图：切过来时按当前时间范围取一次数据，不受种类和结果筛选影响。
-           ReplayPanel 自带面板外观，这里不再套一层面板；取数失败和读取中各占一块 -->
-      <div v-show="viewMode === 'replay'" class="enter-fade-up">
-        <section v-if="replayError" class="panel">
-          <p class="replay-error">没能取到回放的数据：{{ replayError }}</p>
-        </section>
-        <section v-else-if="replayLoading" class="panel">
-          <p class="muted">正在读取回放的数据…</p>
-        </section>
-        <ReplayPanel
-          v-else
-          :entries="replayEntries"
-          :since-ms="replayRange.since_ms"
-          :until-ms="replayRange.until_ms"
-          :total="replayTotal"
-          :active="viewMode === 'replay' && pageActive"
-        />
-      </div>
+        <div v-else key="mode-replay">
+          <section v-if="replayError" class="panel">
+            <p class="replay-error">没能取到回放的数据：{{ replayError }}</p>
+          </section>
+          <section v-else-if="replayLoading" class="panel">
+            <p class="muted">正在读取回放的数据…</p>
+          </section>
+          <ReplayPanel
+            v-else
+            :entries="replayEntries"
+            :since-ms="replayRange.since_ms"
+            :until-ms="replayRange.until_ms"
+            :total="replayTotal"
+            :active="viewMode === 'replay' && pageActive"
+          />
+        </div>
+      </SpringSwap>
     </template>
 
     <!-- 读取中先摆一块和列表同形的灰块，数据回来时整块淡入。 -->
@@ -112,6 +112,7 @@ import { useServerEvents } from "../composables/useServerEvents";
 import InteractionList from "./interactions/InteractionList.vue";
 import BranchSummaryPanel from "./interactions/BranchSummaryPanel.vue";
 import ReplayPanel from "./interactions/ReplayPanel.vue";
+import SpringSwap from "../components/SpringSwap.vue";
 
 /** 每页取多少条往来，与接口默认值一致。 */
 const PAGE_SIZE = 300;
@@ -370,8 +371,10 @@ onUnmounted(() => {
   font-size: var(--font-size-sm);
 }
 
-/* 种类筛选一行：一排可点的标签，选中那个描黑边 */
+/* 种类筛选一行：一排可点的标签，选中胶囊由弹簧驱动滑动 */
 .kind-row {
+  position: relative;
+  isolation: isolate;
   display: flex;
   flex-wrap: wrap;
   gap: 8px 10px;
@@ -379,12 +382,14 @@ onUnmounted(() => {
 }
 
 .kchip {
+  position: relative;
+  z-index: 1;
   cursor: pointer;
   font-variant-numeric: tabular-nums;
   transition:
     background-color var(--dur-1) var(--ease-std),
     border-color var(--dur-1) var(--ease-std),
-    color var(--dur-1) var(--ease-std),
+    color 200ms var(--ease-std),
     transform var(--dur-1) var(--ease-std);
 }
 
@@ -398,10 +403,14 @@ onUnmounted(() => {
 }
 
 .kchip.on {
-  border-color: var(--ink);
-  color: var(--ink);
+  border-color: transparent;
+  background: var(--ink);
+  color: var(--on-ink);
   font-weight: 600;
-  animation: chip-pop var(--dur-3) var(--ease-out);
+}
+
+.kind-row.has-ind .kchip.on {
+  background: transparent;
 }
 
 .sk-list {

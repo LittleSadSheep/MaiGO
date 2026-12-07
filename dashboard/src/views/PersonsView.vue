@@ -2,7 +2,7 @@
   <div class="page">
     <div class="page-head">
       <div>
-        <h1>人物</h1>
+        <h1 v-scramble>人物</h1>
         <p>每位来访者跨平台对应哪些账号。只有你明确确认才会合并，不会因为昵称相同就自动合并。</p>
       </div>
       <div class="page-head-right">
@@ -66,11 +66,11 @@
 
         <!-- 右：选中人物的详情展开 -->
         <div class="panel detail-panel">
-          <!-- 换人时详情整块换一次：旧详情淡掉，新详情从下面浮上来。 -->
-          <Transition name="swap" mode="out-in">
+          <!-- 换人时用无阻塞弹簧切换详情：连续点选多个人物不会排队卡住。 -->
+          <SpringSwap axis="y" :direction="1" :distance="14">
             <PersonDetail v-if="selectedPerson" :key="selectedPerson.id" :person="selectedPerson" @changed="loadAll" />
-            <p v-else class="hint">从左边选一个人物，绑定账号、签发口令、脱敏预览都在这里做。</p>
-          </Transition>
+            <p v-else key="empty" class="hint">从左边选一个人物，绑定账号、签发口令、脱敏预览都在这里做。</p>
+          </SpringSwap>
         </div>
       </div>
     </template>
@@ -83,11 +83,7 @@
           <form class="stack create-form" @submit.prevent="submitCreate">
             <input v-model="createForm.displayName" placeholder="统一公开称呼（必填）" required />
             <input v-model="createForm.notes" placeholder="备注（可空）" />
-            <select v-model="createForm.visibilityTier">
-              <option value="public">可见范围：公开</option>
-              <option value="group">可见范围：群聊</option>
-              <option value="private">可见范围：私聊</option>
-            </select>
+            <UiSelect v-model="createForm.visibilityTier" :options="VISIBILITY_TIER_OPTIONS" aria-label="可见范围" />
             <div class="row row-end">
               <button class="btn btn-quiet" type="button" @click="createOpen = false">取消</button>
               <button class="btn btn-ink" type="submit" :disabled="running">创建</button>
@@ -116,6 +112,14 @@ import { useAction } from "../composables/useAction";
 import { useEscapeClose } from "../composables/useEscapeClose";
 import { useServerEvents } from "../composables/useServerEvents";
 import DialogTransition from "../components/DialogTransition.vue";
+import SpringSwap from "../components/SpringSwap.vue";
+import UiSelect from "../components/UiSelect.vue";
+
+const VISIBILITY_TIER_OPTIONS = [
+  { value: "public", label: "可见范围：公开" },
+  { value: "group", label: "可见范围：群聊" },
+  { value: "private", label: "可见范围：私聊" },
+];
 import PersonDetail from "./persons/PersonDetail.vue";
 
 const { running, run } = useAction();

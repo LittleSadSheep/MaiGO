@@ -14,6 +14,30 @@
         <span class="tag">数据库结构版本 v{{ status?.db?.schema_version ?? "?" }}</span>
       </div>
 
+      <!-- 仪表条：几项最常看的总数，滚动数字；待整理有积压时变橙。 -->
+      <section v-if="counts" class="deck health-deck">
+        <div class="deck-cell">
+          <div class="deck-label"><i class="glow-dot green ping"></i>原始事件</div>
+          <div class="deck-value"><RollingNumber :value="counts.events" /></div>
+        </div>
+        <div class="deck-cell">
+          <div class="deck-label">待整理</div>
+          <div class="deck-value" :class="{ hot: counts.unsynthesized_events > 0 }">
+            <RollingNumber :value="counts.unsynthesized_events" />
+          </div>
+        </div>
+        <div class="deck-cell">
+          <div class="deck-label">场次档案</div>
+          <div class="deck-value"><RollingNumber :value="counts.episodes" /></div>
+        </div>
+        <div class="deck-cell">
+          <div class="deck-label">实体 / 关系</div>
+          <div class="deck-value">
+            <RollingNumber :value="counts.knowledge_entities" /><small>/ {{ counts.knowledge_relations }}</small>
+          </div>
+        </div>
+      </section>
+
       <div v-if="counts" class="stats-grid">
         <div class="stat-box">
           <div class="muted">原始事件与日内整理结果</div>
@@ -69,6 +93,7 @@ import { getSystemStatus } from "../../api/endpoints";
 import type { SystemStatusResponse } from "../../api/types";
 import { branchName, recordTypeLabel } from "../../constants/labels";
 import { useServerEvents } from "../../composables/useServerEvents";
+import RollingNumber from "../../components/RollingNumber.vue";
 
 const { onServerEvent } = useServerEvents();
 
@@ -111,6 +136,15 @@ onUnmounted(offIngested);
 <style scoped>
 .badges {
   margin-top: 4px;
+}
+
+.health-deck {
+  margin: 12px 0;
+  padding: 18px 4px;
+}
+
+.health-deck .deck-value {
+  font-size: 42px;
 }
 
 .stats-grid {

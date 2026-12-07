@@ -2,40 +2,42 @@
   <div class="page">
     <div class="page-head">
       <div>
-        <h1>各端读到的</h1>
+        <h1 v-scramble>各端读到的</h1>
         <p>
           查某个端、在某种场合下实际拿到的文字，比如用来确认私聊的内容没有出现在直播间的公开场合。它是只读的查看工具，不改任何设置。
           “场合”说的是被查看的那个端当时处在什么场合：公开直播是公开场合，群聊是群聊场合，私聊是私聊场合；换个场合，同一个端拿到的不一样，这和这个面板给谁看无关。
         </p>
       </div>
-      <div class="page-head-right pickers">
-        <div class="picker">
-          <span class="picker-label">端</span>
-          <div class="seg">
-            <button
-              v-for="b in branchChoices"
-              :key="b.id"
-              type="button"
-              :class="{ on: b.id === branchId }"
-              @click="handleBranchClick(b.id)"
-            >
-              {{ b.label }}
-            </button>
-          </div>
+    </div>
+
+    <!-- 端与场合放在同一行：左侧选端、右侧选场合，两组分段开关均由阻尼弹簧驱动平滑滑动。 -->
+    <div class="pickers">
+      <div class="picker">
+        <span class="picker-label">端</span>
+        <div class="seg" v-slide-indicator="{ variant: 'pill' }">
+          <button
+            v-for="b in branchChoices"
+            :key="b.id"
+            type="button"
+            :class="{ on: b.id === branchId }"
+            @click="handleBranchClick(b.id)"
+          >
+            {{ b.label }}
+          </button>
         </div>
-        <div class="picker">
-          <span class="picker-label">它当时的场合</span>
-          <div class="seg">
-            <button
-              v-for="v in VISIBILITY_CHOICES"
-              :key="v.value"
-              type="button"
-              :class="{ on: v.value === visibility }"
-              @click="handleVisibilityClick(v.value)"
-            >
-              {{ v.label }}
-            </button>
-          </div>
+      </div>
+      <div class="picker">
+        <span class="picker-label">它当时的场合</span>
+        <div class="seg" v-slide-indicator="{ variant: 'pill' }">
+          <button
+            v-for="v in VISIBILITY_CHOICES"
+            :key="v.value"
+            type="button"
+            :class="{ on: v.value === visibility }"
+            @click="handleVisibilityClick(v.value)"
+          >
+            {{ v.label }}
+          </button>
         </div>
       </div>
     </div>
@@ -53,10 +55,10 @@
           <span class="meta">{{ currentBranchLabel }}，{{ visibilityLabel(visibility) }} · 版本 {{ etagShort }}</span>
           <button class="btn btn-quiet copy-btn" type="button" :disabled="!preview" @click="copyBrief">复制</button>
         </div>
-        <!-- 取回新数据时整段文字换一次：旧内容淡掉，新内容浮上来；取数途中旧文字压淡等着。 -->
-        <Transition name="swap" mode="out-in">
+        <!-- 取回新数据时由无阻塞弹簧切换文字，连续切换端或场合不排队。 -->
+        <SpringSwap axis="y" :direction="1" :distance="10">
           <pre :key="`brief-${previewVersion}`" :class="{ 'is-busy': previewLoading }">{{ preview?.stable_brief || "（空）" }}</pre>
-        </Transition>
+        </SpringSwap>
         <div class="prompt-foot">
           <span class="meta">
             稳定背景在各端读的时候一字不变，为了让模型的前缀缓存一直能用；它只收已经封存的时段，还在进行的时段在实时动态里。
@@ -71,9 +73,9 @@
             <b>实时动态</b>
             <span class="meta">每次请求时现算，跟着当下变</span>
           </div>
-          <Transition name="swap" mode="out-in">
+          <SpringSwap axis="y" :direction="1" :distance="10">
             <pre :key="`live-${previewVersion}`" :class="{ 'is-busy': previewLoading }">{{ preview?.live_context || "（空）" }}</pre>
-          </Transition>
+          </SpringSwap>
           <div class="prompt-foot">
             <span class="meta">
               别的端有场次在运行时，这一段的最前面会写明“你此刻正在××开直播……”并带上那场的实时事项；
@@ -156,6 +158,7 @@ import type { PreviewViewResponse, TopicSeed } from "../api/types";
 import { branchName, visibilityLabel } from "../constants/labels";
 import { useMessages } from "../composables/useMessages";
 import { useServerEvents } from "../composables/useServerEvents";
+import SpringSwap from "../components/SpringSwap.vue";
 
 /** 场合选择器的固定三档，顺序与说明文字一致。 */
 const VISIBILITY_CHOICES = [
@@ -359,12 +362,14 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-/* 选择器：端一排、场合一排 */
+/* 选择器：端与场合排在同一行，左右两端对齐；窄屏才自然换行。 */
 .pickers {
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 24px;
+  margin-bottom: 16px;
 }
 .picker {
   display: flex;
@@ -372,6 +377,7 @@ onUnmounted(() => {
   gap: 10px;
   font-size: 13px;
   color: var(--ink2);
+  white-space: nowrap;
 }
 
 /* 读取失败的一行说明加重试入口 */

@@ -362,7 +362,7 @@ def _assert_hits(result: RecallResult, expected: List[Tuple[str, int, float, int
 _DOC_HEAD_UNIT = "前置红石产线与采矿坐标记录。"
 _DOC_TAIL_UNIT = "后续储备清单与备忘条目。"
 _EXPECTED_DOC_TEXT = (
-    "[2026-11-23 · 直播间 · 存档笔记] 存档工作笔记（测试档）："
+    "[2026-11-23 22:00 · 直播间 · 存档笔记] 存档工作笔记（测试档）："
     "…。"
     + _DOC_HEAD_UNIT * 7
     + "营地东边新建的琥珀温室由女仆协助看护。"
@@ -377,25 +377,25 @@ async def test_snapshot_sparse_hits_texts_and_time_window(tmp_path: Path) -> Non
     svc = env.svc
     ids = env.ids
 
-    # 1. L1 事件稀疏命中：带日期与 B 站来源锚点 + 原话引用
+    # 1. L1 事件稀疏命中：带绝对日期时刻与 B 站来源锚点 + 原话引用
     r_fish = await svc.recall_structured("萨卡班", days=0, limit=5)
-    assert r_fish.text == "[2026-11-24 · B站] 下午刷到用粘土捏萨卡班甲鱼的视频 原话：「呆呆的太像了」"
+    assert r_fish.text == "[2026-11-24 15:00 · B站] 下午刷到用粘土捏萨卡班甲鱼的视频 原话：「呆呆的太像了」"
     _assert_hits(
         r_fish,
         [("event", ids["ev_fish"], 0.037600472276463376, _ms(2026, 11, 24, 15, 0), True)],
     )
     assert r_fish.strong_hit is True
 
-    # 2. L0 场次概览命中：日期取场次开始时刻
+    # 2. L0 场次概览命中：带精确起止时刻与时长
     r_ep = await svc.recall_structured("远古遗迹巡礼", days=0, limit=5)
-    assert r_ep.text == "[2026-11-20 · 场次《远古遗迹巡礼场》] 那晚一起探索了远古遗迹巡礼的洞窟"
+    assert r_ep.text == "[2026-11-20 20:00～23:00（约 3 小时） · 场次《远古遗迹巡礼场》] 那晚一起探索了远古遗迹巡礼的洞窟"
     _assert_hits(r_ep, [("episode", ids["ep1"], 0.02773616402003167, _ms(2026, 11, 20, 23, 0), True)])
 
     # 3. 低价值游戏位置移动日志（minecraft:place_near 噪音类型降权至 0.75）
     r_sign = await svc.recall_structured("指示牌", days=0, limit=5)
     assert (
         r_sign.text
-        == "[2026-11-20 · 直播《远古遗迹巡礼场》 · 游戏记录] minecraft:place_near：在营地门口放置了橡木指示牌"
+        == "[2026-11-20 21:30 · 直播《远古遗迹巡礼场》 · 游戏记录] minecraft:place_near：在营地门口放置了橡木指示牌"
     )
     _assert_hits(r_sign, [("record", ids["rec_noisy"], 0.01154543073543325, _ms(2026, 11, 20, 21, 30), True)])
 
@@ -422,7 +422,7 @@ async def test_snapshot_sparse_hits_texts_and_time_window(tmp_path: Path) -> Non
     assert r_old7.hits == []
     assert r_old7.strong_hit is False
     r_old0 = await svc.recall_structured("玄武岩砖块", days=0, limit=5)
-    assert r_old0.text == "[2026-08-16 · B站] 翻出了玄武岩砖块的建造视频"
+    assert r_old0.text == "[2026-08-16 19:00 · B站] 翻出了玄武岩砖块的建造视频"
     _assert_hits(
         r_old0,
         [("event", ids["ev_old"], 0.010604508196721308, _ms(2026, 11, 24, 19, 0) - 100 * _DAY_MS, True)],
@@ -438,7 +438,7 @@ async def test_snapshot_dense_semantic_hits_and_window(tmp_path: Path) -> None:
 
     # 1. 措辞完全不同（史前小鱼）→ 稀疏 0 命中，仅靠语义向量捞回事件：分数只含稠密秩贡献
     r_fish = await svc.recall_structured("那个史前小鱼是啥", days=0, limit=5)
-    assert r_fish.text == "[2026-11-24 · B站] 下午刷到用粘土捏萨卡班甲鱼的视频 原话：「呆呆的太像了」"
+    assert r_fish.text == "[2026-11-24 15:00 · B站] 下午刷到用粘土捏萨卡班甲鱼的视频 原话：「呆呆的太像了」"
     _assert_hits(
         r_fish,
         [("event", ids["ev_fish"], 0.018800236138231688, _ms(2026, 11, 24, 15, 0), True)],
@@ -449,7 +449,7 @@ async def test_snapshot_dense_semantic_hits_and_window(tmp_path: Path) -> None:
     r_dog = await svc.recall_structured("汪星人是谁呀", days=0, limit=5)
     assert (
         r_dog.text
-        == "[2026-11-20 · 直播《远古遗迹巡礼场》 · 原话] 主播原话：这只蒲公英小狗是直播间观众起的名 原话：「就叫它蒲公英小狗吧」"
+        == "[2026-11-20 21:00 · 直播《远古遗迹巡礼场》 · 原话] 主播原话：这只蒲公英小狗是直播间观众起的名 原话：「就叫它蒲公英小狗吧」"
     )
     _assert_hits(r_dog, [("record", ids["rec_speech"], 0.014619445572488085, _ms(2026, 11, 20, 21, 0), True)])
 
@@ -489,7 +489,7 @@ async def test_snapshot_visibility_isolation(tmp_path: Path) -> None:
     assert await svc.recall("体检秘密如何", days=0, target_visibility="public") == "没有找到与「体检秘密如何」相关的跨端记录。"
 
     r_priv = await svc.recall_structured("体检秘密如何", days=0, limit=5, target_visibility="private")
-    assert r_priv.text == "[2026-11-24 · 私聊] 私聊悄悄说起周末去体检的保密安排"
+    assert r_priv.text == "[2026-11-24 16:00 · 私聊] 私聊悄悄说起周末去体检的保密安排"
     # 冻结一个“非强命中”样本：实词仅擦边命中 1 个且不满足短查询强命中条件
     _assert_hits(
         r_priv,
@@ -507,17 +507,17 @@ async def test_snapshot_hollow_echo_and_forgotten_filters(tmp_path: Path) -> Non
 
     # 1. 空壳 greet 互动被过滤：同查询只留下有实际内容的发言
     r_game = await svc.recall_structured("游戏互动", days=0, limit=5)
-    assert r_game.text == "[2026-11-24 · 直播间] 直播里玩完了画图游戏互动环节"
+    assert r_game.text == "[2026-11-24 17:30 · 直播间] 直播里玩完了画图游戏互动环节"
     _assert_hits(r_game, [("event", ids["ev_game_ref"], 0.028249262209788302, _ms(2026, 11, 24, 17, 30), True)])
     assert "发生游戏互动" not in r_game.text
 
     # 2. 普通召回 + 同端（maibot）回声发言：保留但大幅降权（0.30 系数反映在精确分值上）
     r_echo = await svc.recall_structured("蒲公英", days=0, limit=5, exclude_branch="maibot")
     assert r_echo.text == (
-        "[2026-11-20 · 直播《远古遗迹巡礼场》 · 原话] 主播原话：这只蒲公英小狗是直播间观众起的名 原话：「就叫它蒲公英小狗吧」\n"
+        "[2026-11-20 21:00 · 直播《远古遗迹巡礼场》 · 原话] 主播原话：这只蒲公英小狗是直播间观众起的名 原话：「就叫它蒲公英小狗吧」\n"
         "[关系·2026-11-20 · 《远古遗迹巡礼场》] 小白在营地收养了一只名叫蒲公英的小狗\n"
-        "[2026-11-24 · 直播间] 和搭档丙一起照顾蒲公英小狗\n"
-        "[2026-11-24 · 群聊] 在群里回应蒲公英小狗我好像有点印象 原话：「蒲公英小狗我好像有点印象但记不清了」"
+        "[2026-11-24 14:00 · 直播间] 和搭档丙一起照顾蒲公英小狗\n"
+        "[2026-11-24 18:00 · 群聊] 在群里回应蒲公英小狗我好像有点印象 原话：「蒲公英小狗我好像有点印象但记不清了」"
     )
     _assert_hits(
         r_echo,
@@ -533,9 +533,9 @@ async def test_snapshot_hollow_echo_and_forgotten_filters(tmp_path: Path) -> Non
     # 3. 高置信预召回：同端发言被整条丢弃，其余强命中保留；被丢弃条目不再占用稀疏秩（后续条目分值随之变化）
     r_high = await svc.recall_structured("蒲公英", days=0, limit=5, exclude_branch="maibot", high_confidence_only=True)
     assert r_high.text == (
-        "[2026-11-20 · 直播《远古遗迹巡礼场》 · 原话] 主播原话：这只蒲公英小狗是直播间观众起的名 原话：「就叫它蒲公英小狗吧」\n"
+        "[2026-11-20 21:00 · 直播《远古遗迹巡礼场》 · 原话] 主播原话：这只蒲公英小狗是直播间观众起的名 原话：「就叫它蒲公英小狗吧」\n"
         "[关系·2026-11-20 · 《远古遗迹巡礼场》] 小白在营地收养了一只名叫蒲公英的小狗\n"
-        "[2026-11-24 · 直播间] 和搭档丙一起照顾蒲公英小狗"
+        "[2026-11-24 14:00 · 直播间] 和搭档丙一起照顾蒲公英小狗"
     )
     assert "我好像有点印象" not in r_high.text
     _assert_hits(

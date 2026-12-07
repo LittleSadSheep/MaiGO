@@ -33,17 +33,33 @@ def _tool_definitions() -> List[types.Tool]:
     return [
         types.Tool(
             name="maigo_recall_life",
-            description="检索麦麦在各个分支（QQ群、B站、X、直播、游戏）的经历、原件书库细节、实体关系与立场约定。",
+            description=(
+                "双通路翻查麦麦的跨端记忆与日程时间表："
+                "1) 按主题搜：传 query（实体关键词）并可配 source（来源平台如 live/qq/minecraft/bilibili/schedule）与 time_range/days；"
+                "2) 按日期/时间表翻看：传 time_range（如 昨晚/昨天/前天/今天/明天/下周/2026-12-06/最近一场直播），query 可留空，直接返回该时段的客观日程、精确起止直播场次与分时段纪要。"
+            ),
             inputSchema={
                 "type": "object",
                 "properties": {
-                    "query": {"type": "string", "description": "要回想的关键词或话题"},
+                    "query": {
+                        "type": "string",
+                        "default": "",
+                        "description": "要回想的主题或实体关键词；若已填 time_range 按时间表翻看可留空",
+                    },
+                    "time_range": {
+                        "type": "string",
+                        "description": "可选：相对时间或绝对日期（如 昨晚、昨天、前天、今天、明天、下周、上周、最近一场直播、2026-12-06、2026-12-01..2026-12-06），由服务端统一换算为绝对时间窗查询",
+                    },
+                    "source": {
+                        "type": "string",
+                        "description": "可选：按来源平台筛选（如 live/直播间、qq/QQ群、minecraft/MC、bilibili/B站、schedule/日程规划）",
+                    },
                     "days": {
                         "type": "integer",
                         "default": 30,
                         "minimum": 0,
                         "maximum": 365,
-                        "description": "往前检索几天，默认 30（0 表示不限天数翻查全部历史）",
+                        "description": "未指定 time_range 时往前检索几天，默认 30（0 表示不限天数翻查全部历史）",
                     },
                     "limit": {"type": "integer", "default": 5, "minimum": 1, "maximum": 20},
                     "target_visibility": {
@@ -56,7 +72,6 @@ def _tool_definitions() -> List[types.Tool]:
                         "description": "调用方分支标识，用于降低近期同端群聊回声权重",
                     },
                 },
-                "required": ["query"],
             },
         ),
         types.Tool(
@@ -161,7 +176,11 @@ async def _dispatch_tool(ctx: MaiGOContext, *, name: str, args: Dict[str, Any]) 
     # 要点在分发前先按工具名拼好，执行结束后按结果补状态与原因
     branch_id = str(args.get("branch_id") or "").strip()
     if name == "maigo_recall_life":
-        summary = f"回忆检索 · 近 {_int_arg(args, 'days', 30)} 天"
+        has_time_range = bool(str(args.get("time_range") or "").strip())
+        has_source = bool(str(args.get("source") or "").strip())
+        summary = "回忆检索 · 按时间段" if has_time_range else f"回忆检索 · 近 {_int_arg(args, 'days', 30)} 天"
+        if has_source:
+            summary += " · 按来源筛选"
     elif name == "maigo_lookup_person":
         summary = "查跨端人物档案"
         branch_id = ""
@@ -243,8 +262,10 @@ def _record_mcp_entry(
 async def _dispatch_tool_inner(ctx: MaiGOContext, *, name: str, args: Dict[str, Any]) -> tuple[str, bool]:
     if name == "maigo_recall_life":
         query = str(args.get("query") or "").strip()
-        if not query:
-            return "请提供要检索的 query 关键词。", True
+        time_range = str(args.get("time_range") or "").strip() or None
+        source = str(args.get("source") or "").strip() or None
+        if not query and not time_range:
+            return "请至少提供 query 关键词或 time_range 时间范围。", True
         raw_days = args.get("days")
         days = int(raw_days) if raw_days is not None else 30
         raw_limit = args.get("limit")
@@ -257,6 +278,8 @@ async def _dispatch_tool_inner(ctx: MaiGOContext, *, name: str, args: Dict[str, 
             limit=limit,
             target_visibility=vis,
             exclude_branch=branch_id,
+            time_range=time_range,
+            source=source,
         )
         return text, False
 

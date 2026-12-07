@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+from datetime import date, timedelta
 import hashlib
 import re
 import sqlite3
@@ -16,7 +17,6 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, List, Optional, Sequence, Tuple
 
 from maigo.core.digest_rules import (
-    SLOT_LABELS,
     compute_day_and_slot,
     humanize_arc_title,
     is_hollow_interaction,
@@ -54,6 +54,14 @@ from maigo.core.schedule import (
     format_cn_date,
     format_time_label,
     render_schedule_brief_section,
+)
+from maigo.core.time_anchor import (
+    SLOT_BASE_LABELS,
+    WEEKDAY_CN,
+    format_cn_date_label,
+    format_cn_date_with_rel,
+    format_episode_time_span,
+    format_local_hm,
 )
 from maigo.runtime import ClockMs, now_ms
 from maigo.storage.db import MaiGODatabase
@@ -264,9 +272,16 @@ class ViewProjector:
                 all_today=all_today,
                 target_visibility=vis_level,
             )
+            recent_episodes = self._collect_recent_episodes(
+                conn,
+                current_day=current_day,
+                vis_allowed=vis_allowed,
+            )
             stable_text = self._render_stable_brief(
+                current_day=current_day,
                 arcs=arcs,
                 sealed_rows=sealed_rows,
+                recent_episodes=recent_episodes,
                 wake_hint=wake_hint,
                 stances=stances,
                 promises=promises,
@@ -322,6 +337,7 @@ class ViewProjector:
                 limit=BOARD_UNREAD_LIMIT,
             )
             live_text = self._render_live_context(
+                current_day=current_day,
                 branch_id=branch_id,
                 active_sessions=active_sessions,
                 just_ended=just_ended,
@@ -423,6 +439,38 @@ class ViewProjector:
 
         return await self._db.run(_op)
 
+    def _collect_recent_episodes(
+        self,
+        conn: sqlite3.Connection,
+        *,
+        current_day: str,
+        vis_allowed: Sequence[str],
+    ) -> List[Tuple[str, EpisodeRow]]:
+        """筛选前一日与当日已结束且非空壳的客观场次，为稳定背景提供精确起止时刻与时长。"""
+        try:
+            cur_d = date.fromisoformat(current_day)
+            prev_day = (cur_d - timedelta(days=1)).isoformat()
+        except ValueError:
+            prev_day = ""
+        target_days = {d for d in (prev_day, current_day) if d}
+        rows = self._episodes.list_recent_episodes(conn, visibilities=vis_allowed, limit=8)
+        picked: List[Tuple[str, EpisodeRow]] = []
+        for ep in rows:
+            if ep.ended_at_ms is None:
+                continue
+            # 跳过无概览且不足 2 分钟的测试闪断场次，保留真实有效场次
+            if not ep.overview.strip() and (ep.ended_at_ms - ep.started_at_ms) < 120_000:
+                continue
+            ep_day, _ = compute_day_and_slot(
+                ep.started_at_ms,
+                day_rollover_hour=self._rollover_hour,
+                timezone_offset_hours=self._tz_offset,
+            )
+            if ep_day in target_days:
+                picked.append((ep_day, ep))
+        picked.sort(key=lambda item: item[1].started_at_ms)
+        return picked[-3:]
+
     def _build_morning_wake_hint(
         self,
         conn: sqlite3.Connection,
@@ -432,7 +480,7 @@ class ViewProjector:
         all_today: Sequence[DailyChronicleRow],
         target_visibility: str,
     ) -> str:
-        """若今日已有其它生活记录但上午完全空白且已过中午，结合昨晚收工晚不晚补充固定上午留白。"""
+        """若今日已有其它生活记录但上午完全空白且已过中午，结合前一日深夜是否收工较晚补充绝对日期留白。"""
         if not self._wake_hint_enabled or slot_rank(current_slot) < slot_rank("afternoon"):
             return ""
         has_morning = any(
@@ -443,20 +491,27 @@ class ViewProjector:
         has_any_history = bool(all_today)
         prev_days = [d for d in self._chronicle.list_recent_days(conn, limit_days=3) if d < current_day]
         late_yesterday = False
+        late_day_label = ""
         if prev_days:
             has_any_history = True
             late_row = self._chronicle.get_slot(conn, day_key=prev_days[0], slot_key="late_night")
             if late_row is not None and bool(_chronicle_body_for_visibility(late_row, target_visibility)):
                 late_yesterday = True
+                late_day_label = format_cn_date_label(prev_days[0])
         if not has_any_history:
             return ""
-        return "昨晚忙到深夜收工，今天上午一直在补觉休息" if late_yesterday else "今天上午宅家摸鱼休息，没有在外头冒泡"
+        cur_cn = format_cn_date_label(current_day)
+        if late_yesterday:
+            return f"{late_day_label}深夜收工较晚，{cur_cn}上午一直在补觉休息"
+        return f"{cur_cn}上午宅家摸鱼休息，没有在外头冒泡"
 
     def _render_stable_brief(
         self,
         *,
+        current_day: str,
         arcs: Sequence[LifeArcRow],
         sealed_rows: Sequence[DailyChronicleRow],
+        recent_episodes: Sequence[Tuple[str, EpisodeRow]],
         wake_hint: str,
         stances: Sequence[PersonaAnchorRow],
         promises: Sequence[PersonaAnchorRow],
@@ -466,8 +521,20 @@ class ViewProjector:
         target_visibility: str,
         known_external_ids: Sequence[str],
     ) -> str:
-        """渲染严格不含相对时间词的稳定背景。"""
+        """渲染以绝对日期为骨架的稳定背景（同作息日内逐字节一致，保住接入端前缀缓存）。"""
         sections: List[str] = []
+        try:
+            cur_date = date.fromisoformat(current_day)
+            weekday_cn = WEEKDAY_CN[cur_date.weekday()]
+            prev_day = (cur_date - timedelta(days=1)).isoformat()
+            sections.append(f"【当前日期基准】{current_day}（{weekday_cn}）")
+        except ValueError:
+            prev_day = ""
+            if current_day:
+                sections.append(f"【当前日期基准】{current_day}")
+
+        cur_cn = format_cn_date_label(current_day)
+        prev_cn = format_cn_date_label(prev_day) if prev_day else ""
 
         if arcs:
             arc_lines: List[str] = []
@@ -485,17 +552,28 @@ class ViewProjector:
 
         chronicle_lines: List[str] = []
         if wake_hint:
-            chronicle_lines.append(f"- 今天上午：{wake_hint}")
+            chronicle_lines.append(f"- {cur_cn}（今天）上午：{wake_hint}")
+        for ep_day, ep in recent_episodes:
+            span = format_episode_time_span(
+                ep.started_at_ms,
+                ep.ended_at_ms,
+                timezone_offset_hours=self._tz_offset,
+            )
+            ep_title = sanitize_for_model(ep.title or ep.external_episode_id, known_external_ids)
+            day_tag = format_cn_date_with_rel(ep_day, current_day=current_day)
+            chronicle_lines.append(f"- {day_tag}直播场次《{ep_title}》：{span}")
         for row in sealed_rows:
             body = _chronicle_body_for_visibility(row, target_visibility)
             if not body:
                 continue
-            label = SLOT_LABELS.get(row.slot_key, row.slot_key)
             clean_body = sanitize_for_model(body, known_external_ids)
             if row.slot_key == "yesterday_carry":
                 clean_body = normalize_yesterday_carry_text(clean_body)
+                label = f"{prev_cn}（昨日摘要）" if prev_cn else "昨日摘要"
             else:
                 clean_body = strip_leading_time_slot_prefix(clean_body)
+                slot_base = SLOT_BASE_LABELS.get(row.slot_key, row.slot_key)
+                label = f"{cur_cn}（今天）{slot_base}" if cur_cn else slot_base
             mood_part = f"（状态：{row.mood_tag}）" if row.mood_tag and row.slot_key != "yesterday_carry" else ""
             thread_part = (
                 f"；待续：{sanitize_for_model(row.unfinished_thread, known_external_ids)}"
@@ -537,6 +615,7 @@ class ViewProjector:
     def _render_live_context(
         self,
         *,
+        current_day: str,
         branch_id: str,
         active_sessions: Sequence[CheckoutSessionRow],
         just_ended: Sequence[Tuple[CheckoutSessionRow, Optional[EpisodeRow]]] = (),
@@ -623,21 +702,26 @@ class ViewProjector:
         if board_messages:
             parts.extend(render_live_lines(board_messages, known_external_ids))
 
+        cur_cn = format_cn_date_label(current_day)
         open_lines: List[str] = []
         for row in open_rows:
             body = _chronicle_body_for_visibility(row, target_visibility)
             if not body:
                 continue
-            label = SLOT_LABELS.get(row.slot_key, "刚才")
-            open_lines.append(f"- {label}进行中：{sanitize_for_model(body, known_external_ids)}")
+            slot_base = SLOT_BASE_LABELS.get(row.slot_key, "刚才")
+            label = f"{cur_cn}（今天）{slot_base}" if cur_cn else slot_base
+            clean_open = strip_leading_time_slot_prefix(sanitize_for_model(body, known_external_ids))
+            open_lines.append(f"- {label}进行中：{clean_open}")
 
-        # 优先过滤空壳游戏互动，仅展示真正高信号的近期动态
+        # 优先过滤空壳游戏互动，仅展示真正高信号的近期动态（附精确发生时刻）
         signal_events = [ev for ev in recent_events if not is_hollow_interaction(ev)]
         if not open_lines and signal_events:
             for ev in signal_events[:4]:
                 where = describe_visibility_scope(ev.visibility, branch_id=ev.branch_id)
                 clean = sanitize_for_model(ev.summary, known_external_ids)
-                open_lines.append(f"- 近期在{where}：{clean}")
+                hm = format_local_hm(ev.occurred_at_ms, timezone_offset_hours=self._tz_offset)
+                time_part = f"[{hm}] " if hm else ""
+                open_lines.append(f"- {time_part}近期在{where}：{clean}")
 
         if open_lines:
             parts.append("【刚刚的动态】\n" + "\n".join(open_lines))
@@ -646,14 +730,17 @@ class ViewProjector:
     async def recall_life(
         self,
         *,
-        query: str,
+        query: str = "",
         days: int = 30,
         limit: int = 5,
         target_visibility: str = "public",
         exclude_branch: Optional[str] = None,
         high_confidence_only: bool = False,
+        time_range: Optional[str] = None,
+        source: Optional[str] = None,
+        reference_time_ms: Optional[int] = None,
     ) -> str:
-        """混合检索跨端原件书库、实体关系、持续主线与观点约定。"""
+        """双通路检索：支持按主题（向量+全文+平台筛选）与按日期时间表翻看。"""
         return await self._retrieval.recall(
             query=query,
             days=days,
@@ -661,19 +748,25 @@ class ViewProjector:
             target_visibility=target_visibility,
             exclude_branch=exclude_branch,
             high_confidence_only=high_confidence_only,
+            time_range=time_range,
+            source=source,
+            reference_time_ms=reference_time_ms,
         )
 
     async def recall_life_structured(
         self,
         *,
-        query: str,
+        query: str = "",
         days: int = 30,
         limit: int = 5,
         target_visibility: str = "public",
         exclude_branch: Optional[str] = None,
         high_confidence_only: bool = False,
+        time_range: Optional[str] = None,
+        source: Optional[str] = None,
+        reference_time_ms: Optional[int] = None,
     ) -> RecallResult:
-        """返回带强命中判定的结构化召回结果（供高置信度自动预召回使用）。"""
+        """返回带强命中判定的结构化召回结果（供高置信度自动预召回与双通路检索使用）。"""
         return await self._retrieval.recall_structured(
             query=query,
             days=days,
@@ -681,6 +774,9 @@ class ViewProjector:
             target_visibility=target_visibility,
             exclude_branch=exclude_branch,
             high_confidence_only=high_confidence_only,
+            time_range=time_range,
+            source=source,
+            reference_time_ms=reference_time_ms,
         )
 
 

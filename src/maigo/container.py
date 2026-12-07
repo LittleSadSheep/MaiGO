@@ -186,6 +186,7 @@ def build_context(
         embedding_config=config.embedding,
         embedding_client=embedding_client,
         timezone_offset_hours=config.timezone_offset_hours,
+        day_rollover_hour=config.day_rollover_hour,
         clock_ms=clock_ms,
     )
     maintenance = MaintenanceService(db, config=config, clock_ms=clock_ms)

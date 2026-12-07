@@ -404,32 +404,48 @@ async def ingest_knowledge(payload: KnowledgeIngestIn, ctx: CtxDep) -> Knowledge
 @router.get("/api/v1/views/recall")
 async def recall_life_view(
     ctx: CtxDep,
-    query: str = Query(..., min_length=1, max_length=200),
+    query: str = Query(default="", max_length=200),
     days: int = Query(default=30, ge=0, le=365),
     limit: int = Query(default=5, ge=1, le=20),
     target_visibility: str = Query(default="public"),
     branch_id: Optional[str] = Query(default=None),
     high_confidence_only: bool = Query(default=False),
     include_structured: bool = Query(default=False),
+    time_range: Optional[str] = Query(default=None, max_length=80),
+    source: Optional[str] = Query(default=None, max_length=40),
+    reference_time_ms: Optional[int] = Query(default=None, ge=0),
 ) -> Dict[str, Any]:
-    """按关键词检索跨端原件书库、实体关系与立场约定（与 MCP ``maigo_recall_life`` 同源）。"""
+    """双通路回忆检索：支持按主题（向量+全文+平台筛选）与按相对/绝对日期翻看时间表（与 MCP 同源）。"""
+    clean_query = query.strip()
+    clean_time_range = time_range.strip() if time_range and time_range.strip() else None
+    clean_source = source.strip() if source and source.strip() else None
+    if not clean_query and not clean_time_range:
+        raise HTTPException(status_code=422, detail="query 与 time_range 至少填写一项")
+
     vis = normalize_visibility(target_visibility, default="public")
     clean_branch = branch_id.strip() if branch_id and branch_id.strip() else None
+    # 往来要点只写固定维度词与天数/条数，绝不回写检索词、原始时间表达式或来源原串
+    scope_desc = "按时间段" if clean_time_range else f"近 {days} 天"
+    if clean_source:
+        scope_desc += " · 按来源筛选"
+
     if include_structured:
         res = await ctx.projector.recall_life_structured(
-            query=query.strip(),
+            query=clean_query,
             days=days,
             limit=limit,
             target_visibility=vis,
             exclude_branch=clean_branch,
             high_confidence_only=high_confidence_only,
+            time_range=clean_time_range,
+            source=clean_source,
+            reference_time_ms=reference_time_ms,
         )
-        # 往来要点只写天数与命中条数，绝不写检索词
         note_interaction(
             kind=KIND_RECALL,
             branch_id=clean_branch or "",
             scope=vis,
-            summary=f"近 {days} 天 · 命中 {len(res.hits)} 条",
+            summary=f"{scope_desc} · 命中 {len(res.hits)} 条",
         )
         return {
             "ok": True,
@@ -448,15 +464,17 @@ async def recall_life_view(
             ],
         }
     text = await ctx.projector.recall_life(
-        query=query.strip(),
+        query=clean_query,
         days=days,
         limit=limit,
         target_visibility=vis,
         exclude_branch=clean_branch,
         high_confidence_only=high_confidence_only,
+        time_range=clean_time_range,
+        source=clean_source,
+        reference_time_ms=reference_time_ms,
     )
-    # 往来要点只写天数，绝不写检索词
-    note_interaction(kind=KIND_RECALL, branch_id=clean_branch or "", scope=vis, summary=f"近 {days} 天")
+    note_interaction(kind=KIND_RECALL, branch_id=clean_branch or "", scope=vis, summary=scope_desc)
     return {"ok": True, "text": text}
 
 

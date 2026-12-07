@@ -1,0 +1,562 @@
+/* 各端时间图的样式（BranchChart.vue 用 <style scoped src> 引入）。
+   交互层里的纵向位置常量（AXIS_H / PLAN_Y）依赖这里横轴 40px、规划行 46px + 1px 顶线的高度，改高度要一起改。 */
+
+.chart-wrap {
+  --name-w: 104px;
+}
+
+/* 编辑模式提示条：青色深底，左侧会发光的点，右侧等宽字写快捷键。 */
+.edit-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin-bottom: 8px;
+  padding: 9px 14px;
+  border-radius: var(--radius-lg);
+  background: var(--deck);
+  color: var(--deck-ink);
+  font-size: var(--font-size-sm);
+  box-shadow: inset 0 0 0 1px var(--deck-line), inset 4px 0 0 var(--teal);
+}
+
+.edit-banner .glow-dot {
+  background: #54a8ab;
+  box-shadow: 0 0 10px rgba(84, 168, 171, 0.9);
+}
+
+.edit-banner b {
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.edit-banner span {
+  color: var(--deck-soft);
+}
+
+.edit-keys {
+  margin-left: auto;
+  font-size: 11.5px;
+  letter-spacing: 0.06em;
+}
+
+.chart {
+  position: relative;
+  background: var(--white);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  user-select: none;
+  transition:
+    border-color var(--dur-3) var(--ease-std),
+    box-shadow var(--dur-3) var(--ease-std);
+}
+
+/* 编辑模式：青色描边加外发光，四边一圈“行军蚁”虚线一直在走，提示这张图现在是可以画的。 */
+.chart.editing {
+  border-color: var(--teal);
+  box-shadow:
+    0 0 0 3px var(--teal-soft),
+    0 12px 40px -12px var(--teal-glow);
+}
+
+.chart.editing::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  z-index: 4;
+  background:
+    linear-gradient(90deg, var(--teal) 50%, transparent 0) repeat-x top left / 12px 2px,
+    linear-gradient(90deg, var(--teal) 50%, transparent 0) repeat-x bottom left / 12px 2px,
+    linear-gradient(0deg, var(--teal) 50%, transparent 0) repeat-y top left / 2px 12px,
+    linear-gradient(0deg, var(--teal) 50%, transparent 0) repeat-y top right / 2px 12px;
+  animation: ants 0.8s linear infinite;
+  opacity: 0.7;
+}
+
+@keyframes ants {
+  to {
+    background-position:
+      12px 0,
+      -12px 100%,
+      0 -12px,
+      100% 12px;
+  }
+}
+
+/* 横轴两行高：上半行给“现在 HH:MM”与准星读数，下半行是刻度。 */
+.axis {
+  display: grid;
+  grid-template-columns: var(--name-w) 1fr;
+  height: 40px;
+  border-bottom: 1px solid var(--ink);
+}
+
+.corner {
+  font-size: 11.5px;
+  color: var(--ink2);
+  padding: 4px 12px;
+  line-height: 20px;
+  border-right: 1px solid var(--rule);
+  white-space: nowrap;
+  letter-spacing: 0.02em;
+}
+
+.cells {
+  position: relative;
+}
+
+.cells-svg {
+  display: block;
+  width: 100%;
+  height: 40px;
+  overflow: visible;
+}
+
+.tick {
+  font-size: 11.5px;
+  fill: var(--ink2);
+  font-family: var(--font-mono);
+}
+
+.lane {
+  display: grid;
+  grid-template-columns: var(--name-w) 1fr;
+  border-top: 1px solid var(--rule);
+}
+
+.name {
+  padding: 3px 12px;
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+  border-right: 1px solid var(--rule);
+  background: var(--white);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  line-height: 1.25;
+  white-space: nowrap;
+  transition:
+    background-color var(--dur-1) var(--ease-std),
+    box-shadow var(--dur-2) var(--ease-std);
+}
+
+/* 鼠标落在哪一行，哪一行的端名底色变浅、左边亮一道橙线，方便在一堆行里对位。 */
+.lane:hover .name {
+  background: var(--paper);
+  box-shadow: inset 3px 0 0 var(--red);
+}
+
+.name-line {
+  display: flex;
+  align-items: center;
+}
+
+.name small {
+  font-size: 11px;
+  color: var(--ink2);
+  margin-top: 1px;
+  font-weight: 400;
+}
+
+.light {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--live-green);
+  box-shadow: 0 0 8px rgba(88, 184, 104, 0.8);
+  margin-right: 7px;
+  flex: none;
+}
+
+.light.off {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--ink2);
+  opacity: 0.6;
+}
+
+.track {
+  position: relative;
+  height: 40px;
+}
+
+.track-svg {
+  display: block;
+  width: 100%;
+  height: 40px;
+}
+
+/* ---- 规划行：比各端行高一点，青色的小方标 ---- */
+.plan-track,
+.plan-svg {
+  height: 46px;
+}
+
+.plan-lane .name {
+  color: var(--teal);
+  font-weight: 700;
+}
+
+.plan-mark {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 7px;
+  background: var(--teal);
+  border-radius: 2px;
+  box-shadow: 0 0 8px var(--teal-glow);
+}
+
+.plan-bg {
+  fill: var(--teal-soft);
+  opacity: 0.45;
+}
+
+.chart.editing .plan-bg {
+  opacity: 1;
+}
+
+/* ---- 各端行：换一天时依次从左边滑进来，轨道被一道裁剪框从左往右揭开 ---- */
+.lanes > .lane {
+  animation: lane-in 520ms var(--ease-out) both;
+}
+
+.lanes > .lane:nth-child(2) {
+  animation-delay: 40ms;
+}
+
+.lanes > .lane:nth-child(3) {
+  animation-delay: 80ms;
+}
+
+.lanes > .lane:nth-child(4) {
+  animation-delay: 120ms;
+}
+
+.lanes > .lane:nth-child(5) {
+  animation-delay: 160ms;
+}
+
+.lanes > .lane:nth-child(6) {
+  animation-delay: 200ms;
+}
+
+.lanes > .lane:nth-child(n + 7) {
+  animation-delay: 240ms;
+}
+
+.lanes .track-svg {
+  animation: lane-reveal 900ms var(--ease-out) both;
+}
+
+@keyframes lane-in {
+  from {
+    opacity: 0;
+    transform: translateX(-12px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes lane-reveal {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+.band-morning {
+  fill: var(--band-1);
+}
+
+.band-afternoon {
+  fill: var(--band-2);
+}
+
+.band-evening {
+  fill: var(--band-3);
+}
+
+.band-late_night {
+  fill: var(--band-4);
+}
+
+.hatch-line {
+  stroke: var(--past-hatch);
+  stroke-width: 3;
+}
+
+.gridline {
+  stroke: var(--rule);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+}
+
+.cut {
+  stroke: var(--cut);
+  stroke-width: 1;
+}
+
+.nowline {
+  stroke: var(--red);
+  stroke-width: 2;
+}
+
+/* 数据重取后标记与场次块的填色跟着变（换日、换查看窗口），走中档过渡不闪。 */
+.mark,
+.sess {
+  transition:
+    fill var(--dur-2) var(--ease-std),
+    stroke var(--dur-2) var(--ease-std);
+}
+
+/* 新取到的标记从一个小点弹出来，稍微冲过头再落回；场次块从开场时刻往右伸到结束。
+   缩放以图形自己的包围盒为准，SVG 里没有内联 transform 的元素才这样写。
+   悬停在标记上时放大一圈并发光，提示可以看悬停说明。 */
+.mark {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: mark-pop 520ms var(--ease-out) backwards;
+  animation-delay: 260ms;
+  cursor: help;
+}
+
+.mark:hover {
+  transform: scale(1.6);
+  filter: drop-shadow(0 0 4px var(--red-glow));
+}
+
+.sess {
+  transform-box: fill-box;
+  transform-origin: left center;
+  animation: sess-grow 620ms var(--ease-out) backwards;
+  animation-delay: 200ms;
+}
+
+.mark.self {
+  fill: var(--ink);
+}
+
+.mark.peer {
+  fill: var(--white);
+  stroke: var(--ink);
+  stroke-width: 1.5;
+}
+
+.mark.priv {
+  fill: var(--plum);
+}
+
+.mark.sys {
+  fill: var(--mark-sys);
+}
+
+.mark.bar {
+  fill: var(--brown);
+}
+
+.sess {
+  fill: var(--soft);
+  stroke: var(--sess-stroke);
+  stroke-width: 1;
+}
+
+.sess.run {
+  stroke: var(--red);
+  stroke-width: 1.5;
+  filter: drop-shadow(0 0 5px var(--red-glow));
+}
+
+.run-a {
+  fill: var(--red-soft);
+}
+
+.run-b {
+  fill: var(--red-rule);
+  opacity: 0.55;
+}
+
+.sess-label {
+  font-size: 11.5px;
+  fill: var(--ink2);
+  font-family: var(--font-mono);
+}
+
+.empty {
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: var(--font-size-xs);
+  color: var(--ink2);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* ---- 日内时间线：四个时段块，宽度按时长（上午 8h / 下午 6h / 晚上 5h / 深夜 5h） ---- */
+.slot-lane {
+  border-top: 1px solid var(--ink);
+}
+
+.track.mem {
+  height: 64px;
+  display: flex;
+  background: none;
+}
+
+.slotblock {
+  position: relative;
+  border: 0;
+  border-left: 1px solid var(--rule);
+  background: none;
+  padding: 7px 10px;
+  text-align: left;
+  font-family: inherit;
+  color: var(--ink);
+  cursor: pointer;
+  min-width: 0;
+  overflow: hidden;
+  /* 选中、悬停、状态变化（进行中 → 已封存）都只换颜色，不让块跳一下。 */
+  transition:
+    background-color var(--dur-2) var(--ease-std),
+    color var(--dur-2) var(--ease-std),
+    box-shadow var(--dur-2) var(--ease-std),
+    outline-color var(--dur-1) var(--ease-std),
+    transform var(--dur-1) var(--ease-std);
+}
+
+.slotblock:active {
+  transform: translateY(1px);
+}
+
+.slotblock:hover:not(.sealed):not(.open) {
+  background: var(--soft);
+}
+
+.slotblock.sealed:hover {
+  background: var(--seal-hover);
+}
+
+.slotblock.open:hover {
+  background: var(--red-soft);
+}
+
+.slotblock:first-child {
+  border-left: 0;
+}
+
+.slotblock.morning {
+  flex: 8 1 0;
+}
+
+.slotblock.afternoon {
+  flex: 6 1 0;
+}
+
+.slotblock.evening {
+  flex: 5 1 0;
+}
+
+.slotblock.late_night {
+  flex: 5 1 0;
+}
+
+.slotblock b {
+  display: block;
+  font-size: var(--font-size-sm);
+  line-height: 1.35;
+}
+
+.slotblock small {
+  display: block;
+  font-size: var(--font-size-xs);
+  line-height: 1.4;
+  color: var(--ink2);
+}
+
+.slotblock .n {
+  margin-top: 2px;
+  font-size: 11px;
+  line-height: 16px;
+  display: flex;
+  gap: 2px 6px;
+  flex-wrap: wrap;
+  font-family: var(--font-mono);
+}
+
+.npair {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* 已封存：深色仪表块，字是暖色的。 */
+.slotblock.sealed {
+  background: var(--seal);
+  color: var(--on-seal);
+}
+
+.slotblock.sealed small {
+  color: var(--on-seal-muted);
+}
+
+/* 进行中：顶边一道橙线，底下一层橙色微光从左往右慢慢流过。 */
+.slotblock.open {
+  background: var(--white);
+  box-shadow: inset 0 3px 0 var(--red);
+}
+
+.slotblock.open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, var(--red-soft), transparent);
+  transform: translateX(-100%);
+  animation: open-flow 2.8s var(--ease-std) infinite;
+}
+
+@keyframes open-flow {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+.slotblock.open small {
+  color: var(--red);
+  font-weight: 600;
+}
+
+.slotblock.later {
+  color: var(--ink2);
+  outline: 1px dashed var(--rule-strong);
+  outline-offset: -5px;
+}
+
+.slotblock.picked {
+  outline: 2px solid var(--red);
+  outline-offset: -2px;
+}
+
+/* 选中框由 v-slide-indicator 画：从上一个时段块弹到这一个；量到位置后块自己的描边让给指示器。 */
+.track.mem.has-ind .slotblock.picked {
+  outline: none;
+}
+
+.mem-now {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+

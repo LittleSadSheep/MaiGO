@@ -459,6 +459,44 @@ async def test_raw_content_never_reaches_the_log(tmp_path) -> None:
         await client.get(f"/api/v1/views/context?branch_id={BRANCH_DEMO}", headers=auth)
         await _dispatch_tool(ctx, name="maigo_recall_life", args={"query": marker, "days": 3, "branch_id": BRANCH_DEMO})
         await _dispatch_tool(ctx, name="maigo_lookup_person", args={"platform": "qq", "external_id": marker})
+        await _dispatch_tool(
+            ctx,
+            name="maigo_get_context",
+            args={"branch_id": "bilibili_ops", "active_actors": f"bilibili:{marker}"},
+        )
+        await _dispatch_tool(
+            ctx,
+            name="maigo_report_sighting",
+            args={
+                "branch_id": "bilibili_ops",
+                "idempotency_key": f"sight-{marker}",
+                "title": f"标题 {marker}",
+                "summary": f"见闻正文 {marker}",
+                "source_url": f"https://example.com/{marker}",
+                "source_author": f"作者 {marker}",
+            },
+        )
+        await _dispatch_tool(
+            ctx,
+            name="maigo_report_speech",
+            args={
+                "branch_id": "bilibili_ops",
+                "idempotency_key": f"speech-{marker}",
+                "summary": f"发言概括 {marker}",
+                "verbatim": f"发言原话 {marker}",
+            },
+        )
+        await _dispatch_tool(
+            ctx,
+            name="maigo_post_board",
+            args={
+                "branch_id": "bilibili_ops",
+                "idempotency_key": f"board-{marker}",
+                "to": ["amaidesu"],
+                "summary": f"留言内容 {marker}",
+                "links": [{"url": f"https://example.com/link/{marker}", "title": f"链接 {marker}"}],
+            },
+        )
         await client.post(
             "/api/v1/dashboard/quick-note",
             json={

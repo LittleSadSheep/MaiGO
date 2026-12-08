@@ -362,7 +362,15 @@ async def test_mcp_streamable_http_tools_and_dashboard_routes(tmp_path) -> None:
                     await session.initialize()
                     tools_res = await session.list_tools()
                     names = {t.name for t in tools_res.tools}
-                    assert names == {"maigo_recall_life", "maigo_lookup_person", "maigo_resolve_promise"}
+                    assert names == {
+                        "maigo_recall_life",
+                        "maigo_lookup_person",
+                        "maigo_resolve_promise",
+                        "maigo_get_context",
+                        "maigo_report_sighting",
+                        "maigo_report_speech",
+                        "maigo_post_board",
+                    }
 
                     recall_res = await session.call_tool("maigo_recall_life", {"query": "像素", "days": 7})
                     assert not recall_res.is_error
@@ -565,3 +573,244 @@ async def test_checkin_is_async_and_promise_resolve_endpoint_works(tmp_path) -> 
         p2_row = await ctx.db.run(lambda c: ctx.anchors_repo.get_by_id(c, p2_id))
         assert stance_row is not None and stance_row.status == "active"
         assert p2_row is not None and p2_row.status == "closed" and p2_row.note == "旧备注"
+
+
+async def test_mcp_universal_agent_workflow(tmp_path) -> None:
+    """验证通用 Agent（如 Hermes）经 /mcp 完成“拉上下文与兴趣 -> 报见闻/本人发言 -> 贴留言板”闭环。"""
+    clock = MutableClock(_ms(2026, 12, 8, 16, 0))
+    cfg = MaiGOConfig(
+        db_path=str(tmp_path / "mcp_agent.sqlite3"),
+        auth_token="agent-tok",
+        synthesizer=SynthesizerConfig(auto_background=False),
+    )
+    cfg.media.dir = str(tmp_path / "media")
+    app = create_app(cfg, clock_ms=clock)
+    headers = {"Authorization": "Bearer agent-tok"}
+    tiny_png_b64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=="
+
+    async with app.router.lifespan_context(app):
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+            # 预置运营置顶与屏蔽兴趣、一条私聊隐私事件，以及直播间留给 B 站端的留言
+            await client.post(
+                "/api/v1/dashboard/interests",
+                headers=headers,
+                json={"display_name": "机械动力", "category": "game", "status": "pinned"},
+            )
+            await client.post(
+                "/api/v1/dashboard/interests",
+                headers=headers,
+                json={"display_name": "低质引战", "category": "general", "status": "muted"},
+            )
+            await client.post(
+                "/api/v1/events",
+                headers=headers,
+                json={
+                    "idempotency_key": "priv-guard-1",
+                    "branch_id": "maibot",
+                    "occurred_at_ms": clock(),
+                    "kind": "interaction",
+                    "actor_role": "peer",
+                    "visibility": "private",
+                    "summary": "私聊提到绝密个人体检报告",
+                },
+            )
+            await client.post(
+                "/api/v1/board/messages",
+                headers=headers,
+                json={
+                    "idempotency_key": "live-to-bili-1",
+                    "branch_id": "amaidesu",
+                    "occurred_at_ms": clock(),
+                    "kind": "milestone",
+                    "actor_role": "self",
+                    "visibility": "public",
+                    "summary": "今晚灯塔竣工啦，可以写条动态预告剪辑",
+                    "to": ["bilibili_ops"],
+                    "materials": [
+                        {"kind": "link", "url": "https://example.com/recap/101", "title": "灯塔竣工录播"},
+                    ],
+                },
+            )
+            media_resp = await client.post("/api/v1/media", headers=headers, json={"image_base64": tiny_png_b64})
+            assert media_resp.status_code == 200
+            media_id = media_resp.json()["media_id"]
+
+        async with httpx2.AsyncClient(
+            transport=httpx2.ASGITransport(app=app),
+            base_url="http://testserver",
+            headers=headers,
+        ) as mcp_http:
+            async with streamable_http_client(
+                "http://testserver/mcp",
+                http_client=mcp_http,
+                terminate_on_close=False,
+            ) as (read_stream, write_stream):
+                async with ClientSession(read_stream, write_stream) as session:
+                    await session.initialize()
+
+                    # 1. 拉取上下文：应包含置顶/屏蔽兴趣与未读留言详情，不泄露私聊内容；二次拉取后该留言已读不再重复出现
+                    ctx_res1 = await session.call_tool(
+                        "maigo_get_context",
+                        {"branch_id": "bilibili_ops", "target_visibility": "public"},
+                    )
+                    assert not ctx_res1.is_error
+                    ctx_text1 = ctx_res1.content[0].text
+                    assert "机械动力" in ctx_text1
+                    assert "低质引战" in ctx_text1
+                    assert "灯塔竣工啦" in ctx_text1
+                    assert "https://example.com/recap/101" in ctx_text1
+                    assert "绝密个人体检报告" not in ctx_text1
+
+                    ctx_res2 = await session.call_tool(
+                        "maigo_get_context",
+                        {"branch_id": "bilibili_ops", "target_visibility": "public"},
+                    )
+                    assert not ctx_res2.is_error
+                    assert "提及本端的未读留言详情" not in ctx_res2.content[0].text
+
+                    # 2. 上报结构化见闻（含 B 站与 Telegram 频道）+ 幂等判重 + 非法链接拦截
+                    s_res = await session.call_tool(
+                        "maigo_report_sighting",
+                        {
+                            "branch_id": "bilibili_ops",
+                            "idempotency_key": "bili-watch-BV1demo99",
+                            "title": "浮空飞艇齿轮箱教程",
+                            "summary": "详细演示了低耗能浮空飞艇动力布局",
+                            "reaction": "很适合下次直播拿来试搭",
+                            "scope_type": "world",
+                            "epistemic": "confirmed",
+                            "event_date": "2026-12-20",
+                            "source_platform": "bilibili",
+                            "source_url": "https://example.com/video/BV1demo99",
+                            "source_author": "方块工匠",
+                            "tags": ["机械动力", "飞艇"],
+                        },
+                    )
+                    assert not s_res.is_error
+                    assert "已入库" in s_res.content[0].text
+
+                    s_dup = await session.call_tool(
+                        "maigo_report_sighting",
+                        {
+                            "branch_id": "bilibili_ops",
+                            "idempotency_key": "bili-watch-BV1demo99",
+                            "title": "浮空飞艇齿轮箱教程",
+                            "summary": "详细演示了低耗能浮空飞艇动力布局",
+                        },
+                    )
+                    assert not s_dup.is_error
+                    assert "幂等判重" in s_dup.content[0].text
+
+                    tg_res = await session.call_tool(
+                        "maigo_report_sighting",
+                        {
+                            "branch_id": "tg_channels",
+                            "idempotency_key": "tg-chan-post-42",
+                            "title": "独立游戏春季展定档通知",
+                            "summary": "某独立游戏频道发布春季展直播时间表",
+                            "source_platform": "telegram",
+                            "tags": ["独立游戏"],
+                        },
+                    )
+                    assert not tg_res.is_error
+
+                    s_bad = await session.call_tool(
+                        "maigo_report_sighting",
+                        {
+                            "branch_id": "bilibili_ops",
+                            "idempotency_key": "bili-bad-url",
+                            "title": "非法链接测试",
+                            "summary": "尝试提交危险协议链接",
+                            "source_url": "javascript:alert(1)",
+                        },
+                    )
+                    assert s_bad.is_error
+
+                    # 3. 上报本人发言：缺原话被防投毒拦截，带原话正常入库
+                    sp_bad = await session.call_tool(
+                        "maigo_report_speech",
+                        {
+                            "branch_id": "bilibili_ops",
+                            "idempotency_key": "bili-sp-empty",
+                            "summary": "发了一条动态",
+                            "verbatim": "   ",
+                        },
+                    )
+                    assert sp_bad.is_error
+
+                    sp_ok = await session.call_tool(
+                        "maigo_report_speech",
+                        {
+                            "branch_id": "bilibili_ops",
+                            "idempotency_key": "bili-sp-1",
+                            "summary": "在 B 站动态里答应周末试搭浮空飞艇",
+                            "verbatim": "周末直播我来试试这个浮空飞艇齿轮箱！",
+                            "context_scope": "bilibili:dynamic:555",
+                        },
+                    )
+                    assert not sp_ok.is_error
+                    assert "本人发言已入库" in sp_ok.content[0].text
+
+                    # 4. 贴留言板：提及自己被拦；合法贴出（含链接与临时图片）后直播端签出即可读到
+                    b_self = await session.call_tool(
+                        "maigo_post_board",
+                        {
+                            "branch_id": "bilibili_ops",
+                            "idempotency_key": "board-self-1",
+                            "to": ["bilibili_ops"],
+                            "summary": "不能提及自己",
+                        },
+                    )
+                    assert b_self.is_error
+
+                    b_ok = await session.call_tool(
+                        "maigo_post_board",
+                        {
+                            "branch_id": "bilibili_ops",
+                            "idempotency_key": "board-bili-1",
+                            "to": ["amaidesu", "maibot"],
+                            "summary": "刷到超稳浮空飞艇教程，直播可以试试",
+                            "reaction": "结构很清晰",
+                            "links": [{"url": "https://example.com/video/BV1demo99", "title": "飞艇教程"}],
+                            "media_ids": [media_id],
+                        },
+                    )
+                    assert not b_ok.is_error
+                    assert "直播间、QQ群" in b_ok.content[0].text
+
+                    b_dup = await session.call_tool(
+                        "maigo_post_board",
+                        {
+                            "branch_id": "bilibili_ops",
+                            "idempotency_key": "board-bili-1",
+                            "to": ["amaidesu", "maibot"],
+                            "summary": "刷到超稳浮空飞艇教程，直播可以试试",
+                        },
+                    )
+                    assert not b_dup.is_error
+                    assert "重复提交" in b_dup.content[0].text
+
+        # 核验入库不变量：外界见闻关联原始事件必须为 browsed/system；直播端签出能收到留言与附图编号
+        ctx = app.state.maigo_ctx
+        ev_roles = await ctx.db.run(
+            lambda c: {
+                row["idempotency_key"]: (row["kind"], row["actor_role"])
+                for row in c.execute("SELECT idempotency_key, kind, actor_role FROM experience_events").fetchall()
+            }
+        )
+        assert ev_roles["bili-watch-BV1demo99"] == ("browsed", "system")
+        assert ev_roles["bili-sp-1"] == ("speech", "self")
+
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+            co = await client.post(
+                "/api/v1/sessions/checkout",
+                headers=headers,
+                json={"branch_id": "amaidesu", "external_session_id": "live-board-check", "kind": "live"},
+            )
+            assert co.status_code == 200
+            board_msgs = co.json()["board_messages"]
+            assert len(board_msgs) == 1
+            assert board_msgs[0]["source_branch"] == "bilibili_ops"
+            assert any(m["kind"] == "link" and m["url"] == "https://example.com/video/BV1demo99" for m in board_msgs[0]["materials"])
+            assert any(m["kind"] == "image" and m["material_id"] is not None for m in board_msgs[0]["materials"])

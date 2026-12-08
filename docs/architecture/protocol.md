@@ -110,11 +110,15 @@ sequenceDiagram
 
 ### 3.3 MCP 工具接口（`/mcp`）
 
-通过 Streamable HTTP 暴露三个只读与状态核销工具：
+通过 Streamable HTTP 暴露七个跨端记忆读写与协同工具（供规划器与外部通用 Agent 共用）：
 
-- `maigo_recall_life(query, days=30, limit=5, target_visibility="public", branch_id=None)`：混合检索原件书库、实体关系图谱、原始事件、持续主线与观点约定（`days=0` 表示不限天数）。
+- `maigo_recall_life(query="", time_range=None, source=None, days=30, limit=5, target_visibility="public", branch_id=None, context_scope="")`：双通路混合检索原件书库、实体关系图谱、原始事件、见闻库、日程规划、持续主线与观点约定（`days=0` 表示不限天数）。
 - `maigo_lookup_person(platform, external_id, target_visibility="public")`：查询已绑定人物的脱敏档案与跨端共同经历。
 - `maigo_resolve_promise(anchor_id, status, evidence="")`：将指定约定标记为 `closed` 或 `void`。
+- `maigo_get_context(branch_id, target_visibility="public", include_topics=True, topic_limit=6, active_actors="", context_scope="")`：拉取脱敏的稳定背景、实时动态、兴趣与已屏蔽避坑方向、提及本端的未读留言（读取后自动记为已读）、近期见闻与在场人物摘要。
+- `maigo_report_sighting(branch_id, idempotency_key, title, summary, ...)`：将外部平台（B站/X/Telegram 频道/RSS 等）的结构化见闻幂等写入见闻库，自动建立语义向量索引并温和推进非传闻标签的兴趣热度。
+- `maigo_report_speech(branch_id, idempotency_key, summary, verbatim, visibility="public", context_scope="", reaction="", actors=[])`：仅在本人真实发出动态或评论后上报带完整原话（`verbatim`）的 `self` 发言事件，供整理引擎归档本人观点与约定。
+- `maigo_post_board(branch_id, idempotency_key, to, summary, reaction="", kind="browsed", visibility="public", links=[], media_ids=[])`：在留言板上贴留言提及别的端，支持附带网页链接与已通过 `/api/v1/media` 上传的临时图片编号。
 
 ### 3.4 留言板接口（`server/routes/board.py`）
 

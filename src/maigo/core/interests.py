@@ -53,6 +53,7 @@ INTEREST_STATUS_LABELS: Dict[str, str] = {
 PLATFORM_LABELS: Dict[str, str] = {
     "bilibili": "B站",
     "x": "X",
+    "telegram": "Telegram",
     "rss": "订阅源",
     "qq": "QQ群",
     "live": "直播间",

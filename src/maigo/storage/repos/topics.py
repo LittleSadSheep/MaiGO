@@ -40,6 +40,8 @@ def infer_source_platform(source_branch: str, explicit_platform: str = "") -> st
         return "bilibili"
     if low in ("x", "twitter") or "twitter" in low or low.startswith("x_"):
         return "x"
+    if "telegram" in low or low.startswith("tg_") or low == "tg":
+        return "telegram"
     if "rss" in low:
         return "rss"
     if "minecraft" in low or low == "mc":

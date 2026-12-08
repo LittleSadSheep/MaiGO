@@ -82,6 +82,8 @@ def describe_visibility_scope(visibility: str, *, branch_id: str) -> str:
         return "B站"
     if branch.startswith("x_") or branch == "x":
         return "X"
+    if "telegram" in branch or branch.startswith("tg_") or branch == "tg":
+        return "Telegram"
     if "amaidesu" in branch or "live" in branch:
         return "直播间"
     if branch == "maicraft" or "mc" in branch or "minecraft" in branch:
@@ -94,6 +96,7 @@ _BRANCH_LABELS = {
     "amaidesu": "直播间",
     "bilibili_ops": "B站",
     "x_ops": "X",
+    "tg_channels": "TG频道",
     "mc_runner": "Minecraft",
     "maicraft": "Minecraft",
     "rss_collector": "订阅浏览",

@@ -12,7 +12,7 @@ from fastapi.responses import StreamingResponse
 from maigo.core.context import parse_active_actors
 from maigo.core.ingest import KnowledgeEntityDraft, KnowledgeRelationDraft
 from maigo.core.interactions import KIND_ARCHIVE, KIND_EVENTS, KIND_KNOWLEDGE, KIND_PULL, KIND_RECALL, KIND_TOPIC, note_interaction
-from maigo.core.models import NewEpisodeRecord
+from maigo.core.models import NewEpisodeRecord, SightingDraft
 from maigo.core.privacy import normalize_visibility, sanitize_for_model
 from maigo.runtime import get_logger
 from maigo.server.auth import CtxDep, require_auth
@@ -40,7 +40,6 @@ from maigo.server.schemas import (
     to_schedule_projection_out,
     to_topic_projection_out,
 )
-from maigo.core.models import NewExperienceEvent
 from maigo.storage.schema import SCHEMA_VERSION
 
 logger = get_logger("server.sync")
@@ -397,69 +396,17 @@ async def ingest_knowledge(payload: KnowledgeIngestIn, ctx: CtxDep) -> Knowledge
 
 @router.post("/api/v1/sightings")
 async def ingest_sighting(payload: SightingIngestIn, ctx: CtxDep) -> Dict[str, Any]:
-    """接收外部平台（B站/X/RSS/群聊）的结构化见闻，幂等入库、建立向量索引并温和演化兴趣热度。"""
-    now = int(payload.occurred_at_ms) if payload.occurred_at_ms is not None else int(ctx.clock_ms())
-    ttl = payload.ttl_ms or ctx.config.synthesizer.topic_ttl_ms
-    expires_at = now + ttl
-    eff_vis = normalize_visibility(payload.visibility, default="public")
-    if payload.scope_type == "peer" and eff_vis == "public":
-        eff_vis = "group"
-
-    # 先写入一条幂等原始事件（kind=browsed/interaction）保证事件时间线可追溯，再入见闻库
-    ev_kind = "browsed" if payload.scope_type == "world" else ("interaction" if payload.scope_type == "peer" else "speech")
-    ev_role = "peer" if payload.scope_type == "peer" else "self"
-    ev_meta: Dict[str, Any] = {
-        "sighting_direct": True,
-        "scope_type": payload.scope_type,
-        "epistemic": payload.epistemic,
-        "event_date": payload.event_date,
-        "event_end_date": payload.event_end_date,
-        "event_time_label": payload.event_time_label,
-        "source_platform": payload.source_platform,
-        "source_url": payload.source_url,
-        "source_author": payload.source_author,
-        "tags": list(payload.tags),
-    }
-
-    def _op(conn: sqlite3.Connection) -> Tuple[Any, bool]:
-        ing = ctx.events_repo.ingest_batch(
-            conn,
-            [
-                NewExperienceEvent(
-                    idempotency_key=payload.idempotency_key,
-                    branch_id=payload.branch_id,
-                    occurred_at_ms=now,
-                    kind=ev_kind,
-                    actor_role=ev_role,
-                    visibility=eff_vis,
-                    context_scope=payload.origin_scope,
-                    summary=f"{payload.title}：{payload.summary}" if payload.title not in payload.summary else payload.summary,
-                    reaction=payload.reaction,
-                    metadata=ev_meta,
-                )
-            ],
-        )
-        dedup = ing.deduplicated_count > 0 and not ing.inserted_ids
-        if ing.inserted_ids:
-            src_ev_id = ing.inserted_ids[0]
-        else:
-            existing_ev = conn.execute(
-                "SELECT id FROM experience_events WHERE branch_id = ? AND idempotency_key = ? LIMIT 1",
-                (payload.branch_id, payload.idempotency_key),
-            ).fetchone()
-            src_ev_id = int(existing_ev["id"]) if existing_ev is not None else None
-
-        topic_row = ctx.topics_repo.create(
-            conn,
+    """接收外部平台（B站/X/RSS/Telegram/群聊）的结构化见闻，委托核心用例幂等入库。"""
+    result = await ctx.event_ingest.ingest_sighting(
+        SightingDraft(
+            idempotency_key=payload.idempotency_key,
+            branch_id=payload.branch_id,
             title=payload.title,
             summary=payload.summary,
             reaction=payload.reaction,
-            source_branch=payload.branch_id,
-            source_event_id=src_ev_id,
-            visibility=eff_vis,
-            expires_at_ms=expires_at,
             scope_type=payload.scope_type,
             epistemic=payload.epistemic,
+            visibility=payload.visibility,
             event_date=payload.event_date,
             event_end_date=payload.event_end_date,
             event_time_label=payload.event_time_label,
@@ -467,36 +414,19 @@ async def ingest_sighting(payload: SightingIngestIn, ctx: CtxDep) -> Dict[str, A
             source_platform=payload.source_platform,
             source_url=payload.source_url,
             source_author=payload.source_author,
-            tags=payload.tags,
+            tags=list(payload.tags),
             cross_branch_allowed=payload.cross_branch_allowed,
+            occurred_at_ms=payload.occurred_at_ms,
+            ttl_ms=payload.ttl_ms,
         )
-        if not dedup and topic_row.epistemic != "rumor" and topic_row.tags:
-            ctx.interest_engine.record_exposure(
-                conn,
-                topic_row.tags,
-                event_id=src_ev_id,
-                epistemic=topic_row.epistemic,
-                now_ms_val=now,
-            )
-        ctx.sessions_repo.touch_branch(conn, branch_id=payload.branch_id, mode="streaming", status="online")
-        return topic_row, dedup
-
-    saved_row, deduplicated = await ctx.db.run(_op)
-    if not deduplicated and ctx.config.embedding.auto_index:
-        embed_text = " ".join(p for p in (saved_row.title, saved_row.summary, saved_row.reaction, " ".join(saved_row.tags)) if p)
-        if embed_text:
-            try:
-                await ctx.retrieval.index_items([("topic", saved_row.id, embed_text)])
-            except Exception as exc:
-                logger.warning(f"见闻入库后自动向量化失败（不影响主库落盘）: topic_id={saved_row.id} err={exc}")
+    )
     note_interaction(
         kind=KIND_TOPIC,
         branch_id=payload.branch_id,
-        scope=eff_vis,
-        summary=f"见闻入库 · #{saved_row.id}" + (" · 判重" if deduplicated else ""),
+        scope=result.effective_visibility,
+        summary=f"见闻入库 · #{result.topic.id}" + (" · 判重" if result.deduplicated else ""),
     )
-    ctx.broker.publish("brief_updated", {"reason": "sighting_ingested", "topic_id": saved_row.id, "ts_ms": now})
-    return {"ok": True, "deduplicated": deduplicated, "topic_id": saved_row.id}
+    return {"ok": True, "deduplicated": result.deduplicated, "topic_id": result.topic.id}
 
 
 @router.get("/api/v1/views/sightings", response_model=SightingsViewOut)

@@ -12,6 +12,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from maigo.core.digest import BackgroundSynthesizer
 from maigo.core.identity import IdentityService
+from maigo.core.interests import InterestEngine
 from maigo.core.models import (
     EventIngestResult,
     KnowledgeEntityDraft,
@@ -19,10 +20,13 @@ from maigo.core.models import (
     KnowledgeRelationDraft,
     NewExperienceEvent,
     NewKnowledgeRelation,
+    SightingDraft,
+    SightingIngestResult,
+    TopicSeedRow,
 )
 from maigo.core.privacy import normalize_visibility
 from maigo.core.recall import HybridRecallService
-from maigo.runtime import ClockMs
+from maigo.runtime import ClockMs, get_logger
 from maigo.storage import MaiGODatabase
 from maigo.storage.repos import (
     EpisodeRepo,
@@ -30,10 +34,14 @@ from maigo.storage.repos import (
     KnowledgeGraphRepo,
     PersonRepo,
     SessionRepo,
+    TopicSeedRepo,
 )
+
+logger = get_logger("core.ingest")
 
 # SSE 通知流的事件名常量（与 server/routes/sync.py 的 SSE 帧格式对应）
 EVENT_EVENTS_INGESTED = "events_ingested"
+EVENT_BRIEF_UPDATED = "brief_updated"
 
 # 通知回调：向 SSE 广播中心投递事件名与数据帧（容器装配时注入，非阻塞同步调用）
 Notifier = Callable[[str, Dict[str, Any]], None]
@@ -57,11 +65,14 @@ class EventIngestService:
         persons_repo: PersonRepo,
         episodes_repo: EpisodeRepo,
         knowledge_repo: KnowledgeGraphRepo,
+        topics_repo: TopicSeedRepo,
+        interest_engine: InterestEngine,
         identity: IdentityService,
         retrieval: HybridRecallService,
         bg_synthesizer: BackgroundSynthesizer,
         notifier: Notifier,
         auto_index_embeddings: bool,
+        default_topic_ttl_ms: int = 7 * 24 * 3600 * 1000,
     ) -> None:
         self._db = db
         self._clock_ms = clock_ms
@@ -70,11 +81,14 @@ class EventIngestService:
         self._persons_repo = persons_repo
         self._episodes_repo = episodes_repo
         self._knowledge_repo = knowledge_repo
+        self._topics_repo = topics_repo
+        self._interest_engine = interest_engine
         self._identity = identity
         self._retrieval = retrieval
         self._bg_synthesizer = bg_synthesizer
         self._notifier = notifier
         self._auto_index_embeddings = auto_index_embeddings
+        self._default_topic_ttl_ms = default_topic_ttl_ms
 
     async def ingest_events(
         self,
@@ -275,3 +289,122 @@ class EventIngestService:
         if self._auto_index_embeddings and stats.to_embed:
             await self._retrieval.index_items(stats.to_embed)
         return stats
+
+    async def ingest_sighting(self, draft: SightingDraft) -> SightingIngestResult:
+        """接收外部平台或 MCP 上报的结构化见闻，幂等入库、建立向量索引并温和演化兴趣热度。
+
+        触发条件：HTTP ``POST /api/v1/sightings`` 与 MCP ``maigo_report_sighting`` 共用本用例；
+        执行顺序：规范可见性与视角归属（外界资讯标 ``system`` 防止误入本人观点与约定，
+        群友近况强制移出公开场合）-> 单事务写入关联原始事件与见闻行并记录非传闻接触热度
+        -> 唤醒后台整理与异步补齐见闻语义向量 -> 广播 ``brief_updated``。
+        """
+        now = int(draft.occurred_at_ms) if draft.occurred_at_ms is not None else int(self._clock_ms())
+        ttl = int(draft.ttl_ms) if draft.ttl_ms is not None else int(self._default_topic_ttl_ms)
+        expires_at = now + ttl
+        scope_type = draft.scope_type if draft.scope_type in ("world", "peer", "self") else "world"
+        epistemic = draft.epistemic if draft.epistemic in ("confirmed", "tentative", "rumor") else "confirmed"
+        eff_vis = normalize_visibility(draft.visibility, default="public")
+        if scope_type == "peer" and eff_vis == "public":
+            eff_vis = "group"
+
+        # 外界刷站见闻固定归为 browsed/system，确保他人视频或资讯绝不会在整理阶段误入本人观点与约定
+        if scope_type == "world":
+            ev_kind, ev_role = "browsed", "system"
+        elif scope_type == "peer":
+            ev_kind, ev_role = "interaction", "peer"
+        else:
+            ev_kind, ev_role = "speech", "self"
+
+        ev_meta: Dict[str, Any] = {
+            "sighting_direct": True,
+            "scope_type": scope_type,
+            "epistemic": epistemic,
+            "event_date": draft.event_date,
+            "event_end_date": draft.event_end_date,
+            "event_time_label": draft.event_time_label,
+            "source_platform": draft.source_platform,
+            "source_url": draft.source_url,
+            "source_author": draft.source_author,
+            "tags": list(draft.tags),
+        }
+        ev_summary = f"{draft.title}：{draft.summary}" if draft.title not in draft.summary else draft.summary
+
+        def _op(conn: sqlite3.Connection) -> Tuple[TopicSeedRow, bool, int]:
+            ing = self._events_repo.ingest_batch(
+                conn,
+                [
+                    NewExperienceEvent(
+                        idempotency_key=draft.idempotency_key,
+                        branch_id=draft.branch_id,
+                        occurred_at_ms=now,
+                        kind=ev_kind,
+                        actor_role=ev_role,
+                        visibility=eff_vis,
+                        context_scope=draft.origin_scope,
+                        summary=ev_summary,
+                        reaction=draft.reaction,
+                        metadata=ev_meta,
+                    )
+                ],
+            )
+            dedup = ing.deduplicated_count > 0 and not ing.inserted_ids
+            if ing.inserted_ids:
+                src_ev_id: Optional[int] = ing.inserted_ids[0]
+            else:
+                existing_ev = conn.execute(
+                    "SELECT id FROM experience_events WHERE branch_id = ? AND idempotency_key = ? LIMIT 1",
+                    (draft.branch_id, draft.idempotency_key),
+                ).fetchone()
+                src_ev_id = int(existing_ev["id"]) if existing_ev is not None else None
+
+            topic_row = self._topics_repo.create(
+                conn,
+                title=draft.title,
+                summary=draft.summary,
+                reaction=draft.reaction,
+                source_branch=draft.branch_id,
+                source_event_id=src_ev_id,
+                visibility=eff_vis,
+                expires_at_ms=expires_at,
+                scope_type=scope_type,
+                epistemic=epistemic,
+                event_date=draft.event_date,
+                event_end_date=draft.event_end_date,
+                event_time_label=draft.event_time_label,
+                origin_scope=draft.origin_scope,
+                source_platform=draft.source_platform,
+                source_url=draft.source_url,
+                source_author=draft.source_author,
+                tags=draft.tags,
+                cross_branch_allowed=draft.cross_branch_allowed,
+            )
+            # 非传闻新见闻温和累加标签接触热度，小道消息不参与兴趣反哺
+            if not dedup and topic_row.epistemic != "rumor" and topic_row.tags:
+                self._interest_engine.record_exposure(
+                    conn,
+                    topic_row.tags,
+                    event_id=src_ev_id,
+                    epistemic=topic_row.epistemic,
+                    now_ms_val=now,
+                )
+            self._sessions_repo.touch_branch(conn, branch_id=draft.branch_id, mode="streaming", status="online")
+            pending = self._events_repo.count_unsynthesized(conn)
+            return topic_row, dedup, pending
+
+        saved_row, deduplicated, pending = await self._db.run(_op)
+        if not deduplicated:
+            self._bg_synthesizer.notify_new_events(pending)
+        if not deduplicated and self._auto_index_embeddings:
+            embed_text = " ".join(
+                p for p in (saved_row.title, saved_row.summary, saved_row.reaction, " ".join(saved_row.tags)) if p
+            )
+            if embed_text:
+                try:
+                    await self._retrieval.index_items([("topic", saved_row.id, embed_text)])
+                except Exception as exc:
+                    logger.warning(f"见闻入库后自动向量化失败（不影响主库落盘）: topic_id={saved_row.id} err={exc}")
+        self._notifier(
+            EVENT_BRIEF_UPDATED,
+            {"reason": "sighting_ingested", "topic_id": saved_row.id, "ts_ms": now},
+        )
+        return SightingIngestResult(topic=saved_row, deduplicated=deduplicated, effective_visibility=eff_vis)

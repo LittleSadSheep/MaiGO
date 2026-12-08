@@ -142,11 +142,14 @@ class MaiGOContext:
             persons_repo=self.persons_repo,
             episodes_repo=self.episodes_repo,
             knowledge_repo=self.knowledge_repo,
+            topics_repo=self.topics_repo,
+            interest_engine=self.interest_engine,
             identity=self.identity,
             retrieval=self.retrieval,
             bg_synthesizer=self.bg_synthesizer,
             notifier=self.broker.publish,
             auto_index_embeddings=self.config.embedding.auto_index,
+            default_topic_ttl_ms=self.config.synthesizer.topic_ttl_ms,
         )
         # 会话签出/心跳/信令/签入用例：编排与事务边界收口在 core，路由层只做请求映射
         self.session_use_cases = SessionUseCases(

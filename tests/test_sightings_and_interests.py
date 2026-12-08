@@ -401,9 +401,9 @@ def test_interest_evolution_threshold_pin_mute_and_ranking(tmp_path: Path) -> No
                     now_ms_val=clock() + step * 1000,
                 )
 
-        import asyncio
-
-        asyncio.run(ctx.db.run(_engage_three_times))
+        # 复用 TestClient 所在事件循环调度数据库写入，避免与后台往来记录循环跨 loop 争用同一把锁
+        assert client.portal is not None
+        client.portal.call(ctx.db.run, _engage_three_times)
 
         view_after_promote = client.get(
             "/api/v1/views/context",

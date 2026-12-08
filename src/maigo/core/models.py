@@ -865,3 +865,37 @@ class InterestProfileRow:
     notes: str
     created_at_ms: int
     updated_at_ms: int
+
+
+@dataclass(frozen=True)
+class SightingDraft:
+    """外部采集端或 MCP 工具上报结构化见闻的领域草稿。"""
+
+    idempotency_key: str
+    branch_id: str
+    title: str
+    summary: str
+    reaction: str = ""
+    scope_type: str = "world"
+    epistemic: str = "confirmed"
+    visibility: str = "public"
+    event_date: Optional[str] = None
+    event_end_date: Optional[str] = None
+    event_time_label: str = ""
+    origin_scope: str = ""
+    source_platform: str = ""
+    source_url: str = ""
+    source_author: str = ""
+    tags: List[str] = field(default_factory=list)
+    cross_branch_allowed: Optional[bool] = None
+    occurred_at_ms: Optional[int] = None
+    ttl_ms: Optional[int] = None
+
+
+@dataclass(frozen=True)
+class SightingIngestResult:
+    """结构化见闻入库用例的执行结果（供 HTTP 路由与 MCP 工具复用）。"""
+
+    topic: TopicSeedRow
+    deduplicated: bool = False
+    effective_visibility: str = "public"

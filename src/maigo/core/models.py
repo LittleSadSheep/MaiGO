@@ -900,6 +900,7 @@ class SightingDraft:
     cross_branch_allowed: Optional[bool] = None
     occurred_at_ms: Optional[int] = None
     ttl_ms: Optional[int] = None
+    supersedes_ids: List[int] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -909,3 +910,4 @@ class SightingIngestResult:
     topic: TopicSeedRow
     deduplicated: bool = False
     effective_visibility: str = "public"
+    superseded_ids: List[int] = field(default_factory=list)

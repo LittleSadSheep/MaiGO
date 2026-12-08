@@ -418,6 +418,7 @@ async def ingest_sighting(payload: SightingIngestIn, ctx: CtxDep) -> Dict[str, A
             cross_branch_allowed=payload.cross_branch_allowed,
             occurred_at_ms=payload.occurred_at_ms,
             ttl_ms=payload.ttl_ms,
+            supersedes_ids=list(payload.supersedes_ids),
         )
     )
     note_interaction(
@@ -426,7 +427,12 @@ async def ingest_sighting(payload: SightingIngestIn, ctx: CtxDep) -> Dict[str, A
         scope=result.effective_visibility,
         summary=f"见闻入库 · #{result.topic.id}" + (" · 判重" if result.deduplicated else ""),
     )
-    return {"ok": True, "deduplicated": result.deduplicated, "topic_id": result.topic.id}
+    return {
+        "ok": True,
+        "deduplicated": result.deduplicated,
+        "topic_id": result.topic.id,
+        "superseded_ids": result.superseded_ids,
+    }
 
 
 @router.get("/api/v1/views/sightings", response_model=SightingsViewOut)

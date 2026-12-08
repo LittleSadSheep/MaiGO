@@ -376,6 +376,21 @@ async def _handle_report_sighting(ctx: MaiGOContext, args: Dict[str, Any]) -> Tu
     raw_cross = args.get("cross_branch_allowed")
     cross_allowed = bool(raw_cross) if raw_cross is not None else None
 
+    raw_supersedes = args.get("supersedes_ids")
+    supersedes_ids: List[int] = []
+    if raw_supersedes is not None:
+        if not isinstance(raw_supersedes, list):
+            return "supersedes_ids 必须是整数数组。", True, "", ""
+        for item in raw_supersedes[:10]:
+            if isinstance(item, bool):
+                return "supersedes_ids 每项必须是正整数编号。", True, "", ""
+            try:
+                val = int(item)
+            except (TypeError, ValueError):
+                return "supersedes_ids 每项必须是正整数编号。", True, "", ""
+            if val > 0:
+                supersedes_ids.append(val)
+
     result = await ctx.event_ingest.ingest_sighting(
         SightingDraft(
             idempotency_key=idem,
@@ -395,11 +410,23 @@ async def _handle_report_sighting(ctx: MaiGOContext, args: Dict[str, Any]) -> Tu
             source_author=str(args.get("source_author") or "").strip()[:120],
             tags=tags,
             cross_branch_allowed=cross_allowed,
+            supersedes_ids=supersedes_ids,
         )
     )
     status_note = "已存在（幂等判重）" if result.deduplicated else "已入库"
-    log_summary = f"上报见闻 · #{result.topic.id}" + (" · 判重" if result.deduplicated else "")
-    return f"见闻 #{result.topic.id} {status_note}（可见范围：{result.effective_visibility}）。", False, log_summary, result.effective_visibility
+    sup_note = ""
+    if result.superseded_ids:
+        sup_refs = "、".join(f"#{sid}" for sid in result.superseded_ids)
+        sup_note = f"，并已自动归档旧见闻 {sup_refs}"
+    log_summary = f"上报见闻 · #{result.topic.id}" + (" · 判重" if result.deduplicated else "") + (
+        f" · 取代 {len(result.superseded_ids)} 条" if result.superseded_ids else ""
+    )
+    return (
+        f"见闻 #{result.topic.id} {status_note}（可见范围：{result.effective_visibility}{sup_note}）。",
+        False,
+        log_summary,
+        result.effective_visibility,
+    )
 
 
 async def _handle_report_speech(ctx: MaiGOContext, args: Dict[str, Any]) -> Tuple[str, bool, str, str]:

@@ -329,7 +329,7 @@ class EventIngestService:
         }
         ev_summary = f"{draft.title}：{draft.summary}" if draft.title not in draft.summary else draft.summary
 
-        def _op(conn: sqlite3.Connection) -> Tuple[TopicSeedRow, bool, int]:
+        def _op(conn: sqlite3.Connection) -> Tuple[TopicSeedRow, bool, int, List[int]]:
             ing = self._events_repo.ingest_batch(
                 conn,
                 [
@@ -378,6 +378,20 @@ class EventIngestService:
                 tags=draft.tags,
                 cross_branch_allowed=draft.cross_branch_allowed,
             )
+            # 若新核实见闻明确声明取代旧误读条目，在同一事务内自动将旧错条归档退场
+            archived_ids: List[int] = []
+            seen_sup: set[int] = set()
+            for raw_sid in draft.supersedes_ids:
+                sid = int(raw_sid)
+                if sid <= 0 or sid == topic_row.id or sid in seen_sup:
+                    continue
+                seen_sup.add(sid)
+                old_row = self._topics_repo.get_by_id(conn, sid)
+                if old_row is not None and old_row.status != "archived":
+                    self._topics_repo.update(conn, sid, status="archived")
+                    archived_ids.append(sid)
+                if len(archived_ids) >= 10:
+                    break
             # 非传闻新见闻温和累加标签接触热度，小道消息不参与兴趣反哺
             if not dedup and topic_row.epistemic != "rumor" and topic_row.tags:
                 self._interest_engine.record_exposure(
@@ -389,9 +403,9 @@ class EventIngestService:
                 )
             self._sessions_repo.touch_branch(conn, branch_id=draft.branch_id, mode="streaming", status="online")
             pending = self._events_repo.count_unsynthesized(conn)
-            return topic_row, dedup, pending
+            return topic_row, dedup, pending, archived_ids
 
-        saved_row, deduplicated, pending = await self._db.run(_op)
+        saved_row, deduplicated, pending, superseded_ids = await self._db.run(_op)
         if not deduplicated:
             self._bg_synthesizer.notify_new_events(pending)
         if not deduplicated and self._auto_index_embeddings:
@@ -407,4 +421,9 @@ class EventIngestService:
             EVENT_BRIEF_UPDATED,
             {"reason": "sighting_ingested", "topic_id": saved_row.id, "ts_ms": now},
         )
-        return SightingIngestResult(topic=saved_row, deduplicated=deduplicated, effective_visibility=eff_vis)
+        return SightingIngestResult(
+            topic=saved_row,
+            deduplicated=deduplicated,
+            effective_visibility=eff_vis,
+            superseded_ids=superseded_ids,
+        )

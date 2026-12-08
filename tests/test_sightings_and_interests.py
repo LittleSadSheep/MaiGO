@@ -830,3 +830,78 @@ def test_heartbeat_embodied_load_and_incremental_public_topics(tmp_path: Path) -
         )
         assert hb3.status_code == 200
         assert hb3.json()["fresh_topics"] == []
+
+
+def test_sighting_supersedes_archives_old_topic_and_blocks_event_ghost_recall(tmp_path: Path) -> None:
+    """验证新见闻声明 supersedes_ids 时自动归档旧误读条，且召回同时排除旧见闻及其直写浏览事件。"""
+    clock = _Clock(_ts_ms(2026, 12, 8, 12, 0))
+    cfg = MaiGOConfig(
+        db_path=str(tmp_path / "supersede.sqlite3"),
+        synthesizer=SynthesizerConfig(auto_background=False),
+        embedding=EmbeddingConfig(auto_index=True),
+    )
+    app = create_app(cfg, clock_ms=clock, embedding_client=_HashEmbeddingClient())
+
+    with TestClient(app) as client:
+        # 1. 先写入一条把机械飞艇事故猜成谐音段子的误读见闻
+        old_res = client.post(
+            "/api/v1/sightings",
+            json={
+                "idempotency_key": "sup-old-wrong-1",
+                "branch_id": "tg_channels",
+                "title": "机械飞艇谐音梗猜测",
+                "summary": "频道里的机械飞艇四号秘密只是一个谐音梗冷笑话。",
+                "scope_type": "world",
+                "epistemic": "tentative",
+                "visibility": "public",
+                "source_platform": "telegram",
+                "tags": ["机械", "飞艇"],
+            },
+        )
+        assert old_res.status_code == 200
+        old_id = int(old_res.json()["topic_id"])
+        clock.advance_ms(60_000)
+
+        # 2. 查清后上报新见闻并声明 supersedes_ids=[old_id]
+        new_res = client.post(
+            "/api/v1/sightings",
+            json={
+                "idempotency_key": "sup-new-verified-1",
+                "branch_id": "hermes_research",
+                "title": "机械飞艇四号实为测试事故",
+                "summary": "经查证，机械飞艇四号是虚构试飞场的真实结构故障事件，并非纯谐音段子。",
+                "scope_type": "world",
+                "epistemic": "confirmed",
+                "visibility": "public",
+                "source_platform": "hermes_research",
+                "source_url": "https://example.com/airship-report",
+                "tags": ["机械", "飞艇"],
+                "supersedes_ids": [old_id],
+            },
+        )
+        assert new_res.status_code == 200
+        new_body = new_res.json()
+        new_id = int(new_body["topic_id"])
+        assert new_body["superseded_ids"] == [old_id]
+
+        # 3. 验证看板中旧条已归档
+        archived_items = client.get("/api/v1/dashboard/topics", params={"status": "archived"}).json()["items"]
+        assert [it["id"] for it in archived_items] == [old_id]
+
+        # 4. 验证 recall_life（含稀疏 FTS/Trigram 与稠密向量两路）只返带 #new_id 的新见闻，
+        #    旧误读文字和底层 sighting_direct 事件均不再出现
+        recall_res = client.get(
+            "/api/v1/views/recall",
+            params={
+                "query": "机械飞艇谐音梗",
+                "branch_id": "maibot",
+                "target_visibility": "group",
+                "limit": 8,
+            },
+        )
+        assert recall_res.status_code == 200
+        recalled_text = recall_res.json()["text"]
+        assert f"[#{new_id} ·" in recalled_text
+        assert "虚构试飞场的真实结构故障事件" in recalled_text
+        assert "只是一个谐音梗冷笑话" not in recalled_text
+        assert f"[#{old_id} ·" not in recalled_text

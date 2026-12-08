@@ -199,6 +199,12 @@ def tool_definitions() -> List[types.Tool]:
                         "type": "boolean",
                         "description": "可选：是否允许其他端在聊天/直播中主动聊起（私密频道可设为 false）",
                     },
+                    "supersedes_ids": {
+                        "type": "array",
+                        "items": {"type": "integer"},
+                        "default": [],
+                        "description": "可选：本条核实结论要取代/纠偏的旧误读见闻编号列表（如 [132]），同事务自动归档旧错条使其退出召回",
+                    },
                 },
                 "required": ["branch_id", "idempotency_key", "title", "summary"],
             },

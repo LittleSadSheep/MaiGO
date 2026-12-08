@@ -319,6 +319,14 @@ def should_exclude_recall_item(
     if item_type == "event":
         if row.kind == "forget_request" or is_hollow_interaction(row) or identity.has_forgotten_actor_sync(conn, row.actors):
             return True, False
+        # 见闻库对应错条已被归档/取代时，联动排除其底层直写浏览事件，避免已纠偏旧闻通过事件路幽灵复现
+        if isinstance(row.metadata, dict) and row.metadata.get("sighting_direct"):
+            archived_hit = conn.execute(
+                "SELECT 1 FROM topic_seeds WHERE source_event_id = ? AND status = 'archived' LIMIT 1",
+                (int(row.id),),
+            ).fetchone()
+            if archived_hit is not None:
+                return True, False
         speech_kind = row.kind
     elif item_type == "record":
         speech_kind = row.record_type
@@ -1371,7 +1379,7 @@ class HybridRecallService:
             return None
         if item_type == "topic":
             topic = self._topics.get_by_id(conn, item_id)
-            if topic is None:
+            if topic is None or topic.status == "archived":
                 return None
             if not is_sighting_allowed_for_context(
                 topic,
@@ -1722,7 +1730,7 @@ class HybridRecallService:
         react_part = f"（想法：{clean_react}）" if clean_react else ""
         hint_part = f"【边界：{hint}】" if hint else ""
         url_part = _format_public_source_url(topic)
-        prefix = f"[{dtag} 得知 · {badge}]" if dtag else f"[{badge}]"
+        prefix = f"[#{topic.id} · {dtag} 得知 · {badge}]" if dtag else f"[#{topic.id} · {badge}]"
         weight = 1.22 if topic.epistemic == "confirmed" else (1.08 if topic.epistemic == "tentative" else 0.85)
         raw = f"{topic.title} {topic.summary} {topic.reaction} {' '.join(topic.tags)} {topic.source_author}"
         return _CandidateItem(

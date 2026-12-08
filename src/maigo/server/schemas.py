@@ -907,6 +907,7 @@ class SightingIngestIn(BaseModel):
     cross_branch_allowed: Optional[bool] = None
     occurred_at_ms: Optional[int] = Field(default=None, ge=0)
     ttl_ms: Optional[int] = Field(default=None, ge=60_000)
+    supersedes_ids: List[int] = Field(default_factory=list, max_length=10)
 
     @field_validator("event_date")
     @classmethod

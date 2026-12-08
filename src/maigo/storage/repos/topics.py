@@ -499,6 +499,7 @@ class TopicSeedRepo:
                 SELECT t.* FROM topic_seeds_trigram f
                 JOIN topic_seeds t ON t.id = f.rowid
                 WHERE topic_seeds_trigram MATCH ?
+                  AND t.status != 'archived'
                   AND t.visibility IN ({placeholders})
                   {extra_where}
                 ORDER BY bm25(topic_seeds_trigram) ASC, t.updated_at_ms DESC
@@ -514,6 +515,7 @@ class TopicSeedRepo:
                 SELECT t.* FROM topic_seeds_fts f
                 JOIN topic_seeds t ON t.id = f.rowid
                 WHERE topic_seeds_fts MATCH ?
+                  AND t.status != 'archived'
                   AND t.visibility IN ({placeholders})
                   {extra_where}
                 ORDER BY bm25(topic_seeds_fts) ASC, t.updated_at_ms DESC
@@ -537,6 +539,7 @@ class TopicSeedRepo:
                     f"""
                     SELECT t.* FROM topic_seeds t
                     WHERE ({like_clauses})
+                      AND t.status != 'archived'
                       AND t.visibility IN ({placeholders})
                       {extra_where}
                     ORDER BY t.updated_at_ms DESC, t.id DESC

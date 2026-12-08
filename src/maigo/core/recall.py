@@ -98,6 +98,21 @@ _RRF_K = 60.0
 _MIN_COSINE_SCORE = 0.48
 # 自动预召回的强语义命中门槛：有实词重合需 >=0.56，纯跨词语义命中需 >=0.68，宁缺毋滥
 _HIGH_CONF_COSINE_SCORE = 0.56
+
+
+def _format_public_source_url(topic: TopicSeedRow) -> str:
+    """为非私密见闻拼装可原样转发的公开链接片段，供群聊或直播联想时顺手贴出。
+
+    触发条件：见闻命中召回或事件日期直查时调用；
+    设计原因：链接本身是有意保存的公开定位地址，若经过通用长数字脱敏会破坏网址里的
+    视频/帖子编号，因此仅校验 http(s) 协议头与非私密可见性后原样保留单行链接。
+    """
+    if topic.visibility == "private":
+        return ""
+    raw = " ".join((topic.source_url or "").split()).strip()
+    if not raw or not (raw.startswith("http://") or raw.startswith("https://")):
+        return ""
+    return f" 链接：{raw}"
 _PURE_SEMANTIC_HIGH_CONF = 0.68
 _DECAY_HALF_LIFE_DAYS = 60.0
 _DAY_MS = 24 * 3600 * 1000
@@ -1160,7 +1175,8 @@ class HybridRecallService:
                         "外界节点" if topic.scope_type == "world" else "见闻节点"
                     )
                     hint_part = f"（{hint}）" if hint else ""
-                    line = f"[{node_label} · {badge}] {body}{hint_part}"
+                    url_part = _format_public_source_url(topic)
+                    line = f"[{node_label} · {badge}] {body}{hint_part}{url_part}"
                     lines.append(line)
                     hits.append(
                         RecallHit(
@@ -1705,12 +1721,13 @@ class HybridRecallService:
         body = clean_sum if (not clean_title or clean_title in clean_sum) else f"{clean_title}：{clean_sum}"
         react_part = f"（想法：{clean_react}）" if clean_react else ""
         hint_part = f"【边界：{hint}】" if hint else ""
+        url_part = _format_public_source_url(topic)
         prefix = f"[{dtag} 得知 · {badge}]" if dtag else f"[{badge}]"
         weight = 1.22 if topic.epistemic == "confirmed" else (1.08 if topic.epistemic == "tentative" else 0.85)
         raw = f"{topic.title} {topic.summary} {topic.reaction} {' '.join(topic.tags)} {topic.source_author}"
         return _CandidateItem(
             key=("topic", topic.id),
-            text=f"{prefix} {body}{react_part}{hint_part}",
+            text=f"{prefix} {body}{react_part}{hint_part}{url_part}",
             raw_text=clean_sum or clean_title,
             occurred_at_ms=topic.updated_at_ms,
             weight=weight,

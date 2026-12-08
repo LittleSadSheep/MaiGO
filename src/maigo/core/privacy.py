@@ -97,6 +97,7 @@ _BRANCH_LABELS = {
     "bilibili_ops": "B站",
     "x_ops": "X",
     "tg_channels": "TG频道",
+    "hermes_research": "后台查证",
     "mc_runner": "Minecraft",
     "maicraft": "Minecraft",
     "rss_collector": "订阅浏览",

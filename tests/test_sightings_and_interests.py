@@ -10,6 +10,7 @@ from typing import List
 from fastapi.testclient import TestClient
 
 from maigo.config import EmbeddingConfig, MaiGOConfig, SynthesizerConfig
+from maigo.core.privacy import branch_label
 from maigo.server.app import create_app
 from maigo.storage import SCHEMA_VERSION, MaiGODatabase
 
@@ -558,3 +559,96 @@ def test_digest_rule_sighting_extraction_and_self_chat_feedback_loop(tmp_path: P
         vinyl = next((i for i in interests if i["tag"] == "黑胶唱片"), None)
         assert vinyl is not None
         assert vinyl["positive_chat_count"] >= 2  # 首次带反应 + 群聊再次正向提及
+
+
+def test_recall_includes_public_source_url_and_hides_private_url(tmp_path: Path) -> None:
+    """公开见闻在关键词召回与日期召回时原样保留公开链接，私密见闻绝不透传链接。"""
+    assert branch_label("hermes_research") == "后台查证"
+
+    clock = _Clock(_ts_ms(2026, 12, 3, 16, 0))
+    cfg = MaiGOConfig(
+        db_path=str(tmp_path / "url_recall.sqlite3"),
+        synthesizer=SynthesizerConfig(auto_background=False),
+    )
+    app = create_app(cfg, clock_ms=clock)
+    public_url = "https://www.bilibili.com/video/BV1demo987654321"
+    private_url = "https://example.com/private-note-12345678"
+
+    with TestClient(app) as client:
+        r1 = client.post(
+            "/api/v1/sightings",
+            json={
+                "branch_id": "bilibili_ops",
+                "idempotency_key": "url-recall-public-1",
+                "title": "星穹模组魔性鬼畜合集",
+                "summary": "B站刷到星穹模组魔性鬼畜合集，评论区都在刷同款洗脑旋律。",
+                "reaction": "笑到停不下来",
+                "scope_type": "world",
+                "epistemic": "confirmed",
+                "visibility": "public",
+                "event_date": "2026-12-05",
+                "source_platform": "bilibili",
+                "source_url": public_url,
+                "tags": ["鬼畜", "星穹模组"],
+            },
+        )
+        assert r1.status_code == 200
+
+        r2 = client.post(
+            "/api/v1/sightings",
+            json={
+                "branch_id": "tg_channels",
+                "idempotency_key": "url-recall-private-1",
+                "title": "私密暗号测试笔记",
+                "summary": "仅限私聊备忘的暗号测试笔记。",
+                "scope_type": "world",
+                "epistemic": "confirmed",
+                "visibility": "private",
+                "source_platform": "telegram",
+                "source_url": private_url,
+            },
+        )
+        assert r2.status_code == 200
+
+        # 关键词召回：保留公开视频完整 URL（不被数字脱敏破坏）
+        rec_kw = client.get(
+            "/api/v1/views/recall",
+            params={
+                "query": "星穹模组魔性鬼畜",
+                "branch_id": "maibot",
+                "target_visibility": "group",
+                "limit": 5,
+            },
+        )
+        assert rec_kw.status_code == 200
+        kw_text = rec_kw.json()["text"]
+        assert f"链接：{public_url}" in kw_text
+        assert private_url not in kw_text
+
+        # 日期直查召回：同样透传公开链接
+        rec_date = client.get(
+            "/api/v1/views/recall",
+            params={
+                "query": "12月5号星穹模组",
+                "branch_id": "maibot",
+                "target_visibility": "public",
+                "time_range": "2026-12-05",
+                "limit": 5,
+            },
+        )
+        assert rec_date.status_code == 200
+        assert f"链接：{public_url}" in rec_date.json()["text"]
+
+        # 私密召回：虽能查到私密记录，但也不外泄私密链接
+        rec_priv = client.get(
+            "/api/v1/views/recall",
+            params={
+                "query": "私密暗号测试笔记",
+                "branch_id": "maibot",
+                "target_visibility": "private",
+                "limit": 5,
+            },
+        )
+        assert rec_priv.status_code == 200
+        assert "私密暗号测试笔记" in rec_priv.json()["text"]
+        assert private_url not in rec_priv.json()["text"]

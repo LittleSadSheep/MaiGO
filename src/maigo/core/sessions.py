@@ -13,7 +13,7 @@ import uuid
 from dataclasses import dataclass, replace
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-from maigo.core.context import ContextProjection, ViewProjector
+from maigo.core.context import ContextProjection, TopicProjection, ViewProjector
 from maigo.core.ingest import EventIngestService
 from maigo.core.identity import IdentityService
 from maigo.core.models import (
@@ -179,21 +179,28 @@ class SessionUseCases:
             lambda conn: [item.external_id for item in self._persons_repo.list_all_identities(conn)]
         )
 
-        def _op(conn: sqlite3.Connection) -> Tuple[Optional[str], str, int, List[SessionSignalRow]]:
+        def _op(conn: sqlite3.Connection) -> Tuple[Optional[str], str, int, List[SessionSignalRow], List[TopicProjection]]:
             live_status_dict: Optional[Dict[str, Any]] = None
             if payload.live_activity is not None:
-                # 实时近况先脱敏再覆盖写入，不触碰日内时间线也不破坏稳定背景前缀缓存
+                # 实时近况与身体负荷先脱敏再覆盖写入，不触碰日内时间线也不破坏稳定背景前缀缓存
                 clean_act = sanitize_for_model(payload.live_activity.current_activity.strip(), known_ext_ids)
                 clean_hl = [
                     sanitize_for_model(str(item).strip(), known_ext_ids)[:200]
                     for item in payload.live_activity.recent_highlights[-8:]
                     if str(item).strip()
                 ]
+                raw_load = str(payload.live_activity.attention_load or "medium").strip().lower()
+                eff_load = raw_load if raw_load in ("low", "medium", "high") else "medium"
+                raw_end_ms = payload.live_activity.last_speech_end_ms
                 live_status_dict = {
                     "current_activity": clean_act[:240],
                     "recent_highlights": clean_hl,
                     "game": payload.live_activity.game.strip()[:64],
                     "updated_at_ms": int(payload.live_activity.updated_at_ms or self._clock_ms()),
+                    "speaking": bool(payload.live_activity.speaking),
+                    "hands_busy": bool(payload.live_activity.hands_busy),
+                    "attention_load": eff_load,
+                    "last_speech_end_ms": int(raw_end_ms) if raw_end_ms is not None else None,
                 }
 
             sess = self._sessions_repo.update_heartbeat(
@@ -205,7 +212,7 @@ class SessionUseCases:
                 live_status=live_status_dict,
             )
             if sess is None:
-                return None, "", 0, []
+                return None, "", 0, [], []
             consumed = 0
             for seed_id in payload.consumed_seed_ids:
                 if self._topics_repo.mark_consumed(conn, topic_id=seed_id, branch_id=sess.branch_id) is not None:
@@ -227,11 +234,41 @@ class SessionUseCases:
                 limit=20,
             )
             out_signals = [self._sanitized_signal_row(s, known_ext_ids) for s in raw_signals]
+
+            # 若直播端请求增量公共待聊话题：仅返回 id 大于游标的非本端公开话题，严格经 public 口径过滤隐私与传闻
+            fresh_topics: List[TopicProjection] = []
+            if payload.include_fresh_topics and sess.active:
+                sess_branch = sess.branch_id.strip().lower()
+                now_val = int(self._clock_ms())
+                pool = self._topics_repo.list_available_for_branch(
+                    conn,
+                    branch_id=sess.branch_id,
+                    visibilities=("public",),
+                    now_override_ms=now_val,
+                    target_visibility="public",
+                    limit=12,
+                )
+                candidates = [
+                    topic
+                    for topic in pool
+                    if topic.id > int(payload.last_topic_id)
+                    and topic.source_branch.strip().lower() != sess_branch
+                ]
+                candidates.sort(key=lambda t: t.id)
+                fresh_topics = [
+                    self._projector.to_topic_projection(
+                        topic,
+                        branch_id=sess.branch_id,
+                        all_ext_ids=known_ext_ids,
+                    )
+                    for topic in candidates[:3]
+                ]
+
             # 场次标题取心跳覆盖后的标题，缺省回退分段标题，供往来要点与响应使用
             session_title = sess.title or sess.segment_title
-            return sess.branch_id, session_title, consumed, out_signals
+            return sess.branch_id, session_title, consumed, out_signals, fresh_topics
 
-        branch_id, session_title, consumed_count, pending_signals = await self._db.run(_op)
+        branch_id, session_title, consumed_count, pending_signals, fresh_topics = await self._db.run(_op)
         if branch_id is None:
             raise SessionNotFoundError(checkout_id)
         return HeartbeatResult(
@@ -240,6 +277,7 @@ class SessionUseCases:
             pending_signals=pending_signals,
             branch_id=branch_id,
             session_title=session_title,
+            fresh_topics=fresh_topics,
         )
 
     # ---- 实时信令 ----

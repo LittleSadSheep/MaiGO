@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Tuple
+
+if TYPE_CHECKING:
+    from maigo.core.context import TopicProjection
 
 
 @dataclass(frozen=True)
@@ -544,6 +547,10 @@ class LiveActivityInput:
     recent_highlights: List[str] = field(default_factory=list)
     game: str = ""
     updated_at_ms: Optional[int] = None
+    speaking: bool = False
+    hands_busy: bool = False
+    attention_load: str = "medium"
+    last_speech_end_ms: Optional[int] = None
 
 
 @dataclass(frozen=True)
@@ -556,6 +563,8 @@ class HeartbeatInput:
     consumed_seed_ids: List[int] = field(default_factory=list)
     last_signal_id: int = 0
     live_activity: Optional[LiveActivityInput] = None
+    include_fresh_topics: bool = False
+    last_topic_id: int = 0
 
 
 @dataclass(frozen=True)
@@ -662,13 +671,14 @@ class CheckinInput:
 
 @dataclass(frozen=True)
 class HeartbeatResult:
-    """会话心跳结果：消费待聊话题数与自游标以来的未送达信令（已脱敏）。"""
+    """会话心跳结果：消费待聊话题数、未送达信令与可选增量跨端话题（均已脱敏）。"""
 
     checkout_id: str
     consumed_count: int
     pending_signals: List[SessionSignalRow]
     branch_id: str = ""
     session_title: str = ""
+    fresh_topics: List["TopicProjection"] = field(default_factory=list)
 
 
 @dataclass(frozen=True)

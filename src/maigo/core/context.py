@@ -687,6 +687,18 @@ class ViewProjector:
                 cur_act = sanitize_for_model(str(live_st.get("current_activity") or "").strip(), known_external_ids)
                 if cur_act:
                     parts.append(f"手头正在做的事：{cur_act}")
+                speaking_now = bool(live_st.get("speaking"))
+                hands_busy_now = bool(live_st.get("hands_busy"))
+                att_load = str(live_st.get("attention_load") or "").strip().lower()
+                load_notes: List[str] = []
+                if hands_busy_now:
+                    load_notes.append("双手正在游戏操作中")
+                if speaking_now:
+                    load_notes.append("正在对着直播间开口说话")
+                if load_notes or att_load == "high":
+                    # 将单核具身负荷直接透传给常驻端模型，使回复节奏和长度贴合真人分神极限
+                    detail_txt = "、".join(load_notes) if load_notes else "手脑占用较高"
+                    parts.append(f"当前身体负荷：{detail_txt}，只能趁间隙瞄一眼副屏回消息。")
                 raw_hl = live_st.get("recent_highlights")
                 if isinstance(raw_hl, list):
                     clean_hl = [
@@ -764,7 +776,7 @@ class ViewProjector:
             parts.append("【刚刚的动态】\n" + "\n".join(open_lines))
         return "\n".join(parts)
 
-    def _to_topic_projection(
+    def to_topic_projection(
         self,
         item: TopicSeedRow,
         *,
@@ -793,6 +805,16 @@ class ViewProjector:
             cross_branch_allowed=item.cross_branch_allowed,
             perspective_hint=format_sighting_perspective_hint(item),
         )
+
+    def _to_topic_projection(
+        self,
+        item: TopicSeedRow,
+        *,
+        branch_id: str,
+        all_ext_ids: Sequence[str],
+    ) -> TopicProjection:
+        """兼容内部调用的脱敏见闻投影别名。"""
+        return self.to_topic_projection(item, branch_id=branch_id, all_ext_ids=all_ext_ids)
 
     async def list_proactive_sightings(
         self,

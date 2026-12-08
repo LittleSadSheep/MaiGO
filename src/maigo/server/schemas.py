@@ -167,6 +167,10 @@ class LiveActivityIn(BaseModel):
     recent_highlights: List[str] = Field(default_factory=list, max_length=10)
     game: str = Field(default="", max_length=64)
     updated_at_ms: Optional[int] = Field(default=None, ge=0)
+    speaking: bool = False
+    hands_busy: bool = False
+    attention_load: Literal["low", "medium", "high"] = "medium"
+    last_speech_end_ms: Optional[int] = Field(default=None, ge=0)
 
 
 class MediaUploadIn(BaseModel):
@@ -505,15 +509,18 @@ class HeartbeatRequest(BaseModel):
     consumed_seed_ids: List[int] = Field(default_factory=list)
     last_signal_id: int = Field(default=0, ge=0)
     live_activity: Optional[LiveActivityIn] = None
+    include_fresh_topics: bool = False
+    last_topic_id: int = Field(default=0, ge=0)
 
 
 class HeartbeatResponse(BaseModel):
-    """心跳响应（含自上次游标以来的未送达跨端实时信令）。"""
+    """心跳响应（含自上次游标以来的未送达跨端实时信令与增量公共话题）。"""
 
     ok: bool = True
     checkout_id: str
     consumed_count: int = 0
     pending_signals: List[SessionSignalOut] = Field(default_factory=list)
+    fresh_topics: List[TopicProjectionOut] = Field(default_factory=list)
 
 
 class CheckinArchiveLineIn(BaseModel):

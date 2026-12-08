@@ -652,3 +652,181 @@ def test_recall_includes_public_source_url_and_hides_private_url(tmp_path: Path)
         assert rec_priv.status_code == 200
         assert "私密暗号测试笔记" in rec_priv.json()["text"]
         assert private_url not in rec_priv.json()["text"]
+
+
+def test_heartbeat_embodied_load_and_incremental_public_topics(tmp_path: Path) -> None:
+    """验证心跳上报身体负荷会透传进常驻端视图，且按游标只向直播端增量下发非本端公开话题。"""
+    clock = _Clock(_ts_ms(2026, 12, 8, 21, 0))
+    cfg = MaiGOConfig(
+        db_path=str(tmp_path / "embodied_hb.sqlite3"),
+        synthesizer=SynthesizerConfig(auto_background=False),
+    )
+    app = create_app(cfg, clock_ms=clock)
+
+    with TestClient(app) as client:
+        # 1. 开播前先入库一条基准话题，确定签出游标
+        base_resp = client.post(
+            "/api/v1/sightings",
+            json={
+                "branch_id": "bilibili_ops",
+                "idempotency_key": "base-topic-1",
+                "title": "开播前看的新番资讯",
+                "summary": "开播前刷到的新番情报。",
+                "scope_type": "world",
+                "epistemic": "confirmed",
+                "visibility": "public",
+            },
+        )
+        assert base_resp.status_code == 200
+        base_topic_id = int(base_resp.json()["topic_id"])
+
+        # 2. 直播端开播签出
+        co = client.post(
+            "/api/v1/sessions/checkout",
+            json={
+                "branch_id": "amaidesu",
+                "external_session_id": "live-embodied-1",
+                "kind": "live",
+                "visibility": "public",
+                "title": "晚间杂谈联动",
+                "platform": "bilibili",
+                "room_id": "1001",
+            },
+        )
+        assert co.status_code == 200
+        checkout_id = co.json()["checkout_id"]
+
+        # 3. 播中上报高占用身体负荷，并在另一个常驻端写入 1 条公开公共话题与 3 条应严格过滤的隐私/传闻/本端话题
+        hb1 = client.post(
+            f"/api/v1/sessions/{checkout_id}/heartbeat",
+            json={
+                "segment_title": "造机械工厂",
+                "live_activity": {
+                    "game": "Minecraft",
+                    "current_activity": "正在连接风车齿轮箱",
+                    "speaking": True,
+                    "hands_busy": True,
+                    "attention_load": "high",
+                    "last_speech_end_ms": clock(),
+                },
+            },
+        )
+        assert hb1.status_code == 200
+
+        ctx_resp = client.get(
+            "/api/v1/views/context",
+            params={"branch_id": "maibot", "target_visibility": "group"},
+        )
+        assert ctx_resp.status_code == 200
+        ctx_data = ctx_resp.json()
+        assert len(ctx_data["active_sessions"]) == 1
+        live_st = ctx_data["active_sessions"][0]["live_status"]
+        assert live_st["speaking"] is True
+        assert live_st["hands_busy"] is True
+        assert live_st["attention_load"] == "high"
+        assert "双手正在游戏操作中" in ctx_data["live_context"]
+        assert "正在对着直播间开口说话" in ctx_data["live_context"]
+
+        # 播中各分支写入候选题：只有 public + world + 非本端 的这一条允许上推给直播间
+        assert (
+            client.post(
+                "/api/v1/sightings",
+                json={
+                    "branch_id": "maibot",
+                    "idempotency_key": "hb-pub-world",
+                    "title": "群里刚聊到的开源向量引擎",
+                    "summary": "群里好几位都在讨论新的端侧向量检索基准测试。",
+                    "scope_type": "world",
+                    "epistemic": "confirmed",
+                    "visibility": "public",
+                    "source_platform": "qq",
+                },
+            ).status_code
+            == 200
+        )
+        assert (
+            client.post(
+                "/api/v1/sightings",
+                json={
+                    "branch_id": "maibot",
+                    "idempotency_key": "hb-grp-only",
+                    "title": "群内专属梗图",
+                    "summary": "仅限白名单群内流转的闲聊。",
+                    "scope_type": "world",
+                    "epistemic": "confirmed",
+                    "visibility": "group",
+                },
+            ).status_code
+            == 200
+        )
+        assert (
+            client.post(
+                "/api/v1/sightings",
+                json={
+                    "branch_id": "maibot",
+                    "idempotency_key": "hb-peer-priv",
+                    "title": "群友私人日程",
+                    "summary": "群友甲明天要去体检。",
+                    "scope_type": "peer",
+                    "epistemic": "confirmed",
+                    "visibility": "group",
+                    "origin_scope": "qq:group:10001",
+                },
+            ).status_code
+            == 200
+        )
+        assert (
+            client.post(
+                "/api/v1/sightings",
+                json={
+                    "branch_id": "bilibili_ops",
+                    "idempotency_key": "hb-rumor-1",
+                    "title": "小道未证实传闻",
+                    "summary": "传闻某活动下个月改期。",
+                    "scope_type": "world",
+                    "epistemic": "rumor",
+                    "visibility": "public",
+                },
+            ).status_code
+            == 200
+        )
+        assert (
+            client.post(
+                "/api/v1/sightings",
+                json={
+                    "branch_id": "amaidesu",
+                    "idempotency_key": "hb-self-branch",
+                    "title": "直播端自己的见闻",
+                    "summary": "本端自己的记录不重复回推。",
+                    "scope_type": "world",
+                    "epistemic": "confirmed",
+                    "visibility": "public",
+                },
+            ).status_code
+            == 200
+        )
+
+        # 4. 直播端带增量游标发心跳：仅拿到唯一安全公开话题
+        hb2 = client.post(
+            f"/api/v1/sessions/{checkout_id}/heartbeat",
+            json={
+                "include_fresh_topics": True,
+                "last_topic_id": base_topic_id,
+            },
+        )
+        assert hb2.status_code == 200
+        topics = hb2.json()["fresh_topics"]
+        assert [t["title"] for t in topics] == ["群里刚聊到的开源向量引擎"]
+        assert topics[0]["source_branch"] == "maibot"
+
+        # 5. 推进游标后再次心跳不再重复下发同一条
+        new_cursor = topics[-1]["id"]
+        hb3 = client.post(
+            f"/api/v1/sessions/{checkout_id}/heartbeat",
+            json={
+                "include_fresh_topics": True,
+                "last_topic_id": new_cursor,
+            },
+        )
+        assert hb3.status_code == 200
+        assert hb3.json()["fresh_topics"] == []

@@ -237,20 +237,28 @@ async def heartbeat_session(
                         recent_highlights=list(payload.live_activity.recent_highlights),
                         game=payload.live_activity.game,
                         updated_at_ms=payload.live_activity.updated_at_ms,
+                        speaking=payload.live_activity.speaking,
+                        hands_busy=payload.live_activity.hands_busy,
+                        attention_load=payload.live_activity.attention_load,
+                        last_speech_end_ms=payload.live_activity.last_speech_end_ms,
                     )
                     if payload.live_activity is not None
                     else None
                 ),
+                include_fresh_topics=payload.include_fresh_topics,
+                last_topic_id=payload.last_topic_id,
             ),
         )
     except SessionNotFoundError:
         raise HTTPException(status_code=404, detail=f"签出场次不存在: {checkout_id}") from None
-    # 往来要点：场次标题，带了信令或消费了话题再接上数量
+    # 往来要点：场次标题，带了信令、消费或下发了话题再接上数量
     parts = [_clip_session_title(result.session_title)] if result.session_title else []
     if result.pending_signals:
         parts.append(f"带回信令 {len(result.pending_signals)} 条")
     if result.consumed_count:
         parts.append(f"消费话题 {result.consumed_count} 条")
+    if result.fresh_topics:
+        parts.append(f"下发话题 {len(result.fresh_topics)} 条")
     note_interaction(
         kind=KIND_HEARTBEAT,
         branch_id=result.branch_id,
@@ -261,6 +269,7 @@ async def heartbeat_session(
         checkout_id=checkout_id,
         consumed_count=result.consumed_count,
         pending_signals=[_signal_row_to_out(s) for s in result.pending_signals],
+        fresh_topics=[to_topic_projection_out(t) for t in result.fresh_topics],
     )
 
 

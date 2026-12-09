@@ -10,6 +10,7 @@ from __future__ import annotations
 import sqlite3
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
+from maigo.core.content_guard import check_sighting_content
 from maigo.core.digest import BackgroundSynthesizer
 from maigo.core.identity import IdentityService
 from maigo.core.interests import InterestEngine
@@ -45,6 +46,15 @@ EVENT_BRIEF_UPDATED = "brief_updated"
 
 # 通知回调：向 SSE 广播中心投递事件名与数据帧（容器装配时注入，非阻塞同步调用）
 Notifier = Callable[[str, Dict[str, Any]], None]
+
+
+class SightingRejected(Exception):
+    """见闻入库被内容安全规则拒绝，由 HTTP/MCP 接口层转换为参数错误提示。"""
+
+    def __init__(self, field: str, reason: str) -> None:
+        super().__init__(f"{field}：{reason}")
+        self.field = field
+        self.reason = reason
 
 
 class EventIngestService:
@@ -298,6 +308,21 @@ class EventIngestService:
         群友近况强制移出公开场合）-> 单事务写入关联原始事件与见闻行并记录非传闻接触热度
         -> 唤醒后台整理与异步补齐见闻语义向量 -> 广播 ``brief_updated``。
         """
+        # 内容安全守门：政治敏感、引战对立、色暴灰产直接拒绝入库；悲痛悼念仅留作后台认知不主动浮起话题
+        safety = check_sighting_content(
+            title=draft.title,
+            summary=draft.summary,
+            reaction=draft.reaction,
+            tags=draft.tags,
+            source_url=draft.source_url,
+        )
+        if not safety.allowed:
+            logger.warning(f"见闻入库命中安全红线已拦截: branch={draft.branch_id} category={safety.category}")
+            raise SightingRejected(field="content", reason=safety.reason)
+        effective_cross_allowed = draft.cross_branch_allowed
+        if safety.category == "tragedy_obituary":
+            effective_cross_allowed = False
+
         now = int(draft.occurred_at_ms) if draft.occurred_at_ms is not None else int(self._clock_ms())
         ttl = int(draft.ttl_ms) if draft.ttl_ms is not None else int(self._default_topic_ttl_ms)
         expires_at = now + ttl
@@ -376,7 +401,7 @@ class EventIngestService:
                 source_url=draft.source_url,
                 source_author=draft.source_author,
                 tags=draft.tags,
-                cross_branch_allowed=draft.cross_branch_allowed,
+                cross_branch_allowed=effective_cross_allowed,
             )
             # 若新核实见闻明确声明取代旧误读条目，在同一事务内自动将旧错条归档退场
             archived_ids: List[int] = []

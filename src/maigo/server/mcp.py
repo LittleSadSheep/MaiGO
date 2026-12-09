@@ -26,6 +26,7 @@ from starlette.types import Receive, Scope, Send
 from maigo.container import MaiGOContext
 from maigo.core.board import BoardPostRejected
 from maigo.core.context import parse_active_actors
+from maigo.core.ingest import SightingRejected
 from maigo.core.interactions import KIND_MCP, STATUS_FAILED, STATUS_OK, STATUS_REJECTED, InteractionEntry, note_interaction
 from maigo.core.models import InterestProfileRow, NewExperienceEvent, SightingDraft
 from maigo.core.privacy import branch_label, normalize_visibility
@@ -391,28 +392,31 @@ async def _handle_report_sighting(ctx: MaiGOContext, args: Dict[str, Any]) -> Tu
             if val > 0:
                 supersedes_ids.append(val)
 
-    result = await ctx.event_ingest.ingest_sighting(
-        SightingDraft(
-            idempotency_key=idem,
-            branch_id=branch_id,
-            title=title,
-            summary=summary,
-            reaction=str(args.get("reaction") or "").strip()[:1000],
-            scope_type=scope_type,
-            epistemic=epistemic,
-            visibility=normalize_visibility(str(args.get("visibility") or "public"), default="public"),
-            event_date=event_date,
-            event_end_date=event_end_date,
-            event_time_label=str(args.get("event_time_label") or "").strip()[:64],
-            origin_scope=str(args.get("origin_scope") or "").strip()[:256],
-            source_platform=str(args.get("source_platform") or "").strip()[:32],
-            source_url=source_url,
-            source_author=str(args.get("source_author") or "").strip()[:120],
-            tags=tags,
-            cross_branch_allowed=cross_allowed,
-            supersedes_ids=supersedes_ids,
+    try:
+        result = await ctx.event_ingest.ingest_sighting(
+            SightingDraft(
+                idempotency_key=idem,
+                branch_id=branch_id,
+                title=title,
+                summary=summary,
+                reaction=str(args.get("reaction") or "").strip()[:1000],
+                scope_type=scope_type,
+                epistemic=epistemic,
+                visibility=normalize_visibility(str(args.get("visibility") or "public"), default="public"),
+                event_date=event_date,
+                event_end_date=event_end_date,
+                event_time_label=str(args.get("event_time_label") or "").strip()[:64],
+                origin_scope=str(args.get("origin_scope") or "").strip()[:256],
+                source_platform=str(args.get("source_platform") or "").strip()[:32],
+                source_url=source_url,
+                source_author=str(args.get("source_author") or "").strip()[:120],
+                tags=tags,
+                cross_branch_allowed=cross_allowed,
+                supersedes_ids=supersedes_ids,
+            )
         )
-    )
+    except SightingRejected as exc:
+        return f"见闻未入库（{exc.field}：{exc.reason}）。", True, f"见闻内容被拦截：{exc.reason}", ""
     status_note = "已存在（幂等判重）" if result.deduplicated else "已入库"
     sup_note = ""
     if result.superseded_ids:

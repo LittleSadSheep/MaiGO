@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
 from maigo.core.context import parse_active_actors
-from maigo.core.ingest import KnowledgeEntityDraft, KnowledgeRelationDraft
+from maigo.core.ingest import KnowledgeEntityDraft, KnowledgeRelationDraft, SightingRejected
 from maigo.core.interactions import KIND_ARCHIVE, KIND_EVENTS, KIND_KNOWLEDGE, KIND_PULL, KIND_RECALL, KIND_TOPIC, note_interaction
 from maigo.core.models import NewEpisodeRecord, SightingDraft
 from maigo.core.privacy import normalize_visibility, sanitize_for_model
@@ -399,30 +399,33 @@ async def ingest_knowledge(payload: KnowledgeIngestIn, ctx: CtxDep) -> Knowledge
 @router.post("/api/v1/sightings")
 async def ingest_sighting(payload: SightingIngestIn, ctx: CtxDep) -> Dict[str, Any]:
     """接收外部平台（B站/X/RSS/Telegram/群聊）的结构化见闻，委托核心用例幂等入库。"""
-    result = await ctx.event_ingest.ingest_sighting(
-        SightingDraft(
-            idempotency_key=payload.idempotency_key,
-            branch_id=payload.branch_id,
-            title=payload.title,
-            summary=payload.summary,
-            reaction=payload.reaction,
-            scope_type=payload.scope_type,
-            epistemic=payload.epistemic,
-            visibility=payload.visibility,
-            event_date=payload.event_date,
-            event_end_date=payload.event_end_date,
-            event_time_label=payload.event_time_label,
-            origin_scope=payload.origin_scope,
-            source_platform=payload.source_platform,
-            source_url=payload.source_url,
-            source_author=payload.source_author,
-            tags=list(payload.tags),
-            cross_branch_allowed=payload.cross_branch_allowed,
-            occurred_at_ms=payload.occurred_at_ms,
-            ttl_ms=payload.ttl_ms,
-            supersedes_ids=list(payload.supersedes_ids),
+    try:
+        result = await ctx.event_ingest.ingest_sighting(
+            SightingDraft(
+                idempotency_key=payload.idempotency_key,
+                branch_id=payload.branch_id,
+                title=payload.title,
+                summary=payload.summary,
+                reaction=payload.reaction,
+                scope_type=payload.scope_type,
+                epistemic=payload.epistemic,
+                visibility=payload.visibility,
+                event_date=payload.event_date,
+                event_end_date=payload.event_end_date,
+                event_time_label=payload.event_time_label,
+                origin_scope=payload.origin_scope,
+                source_platform=payload.source_platform,
+                source_url=payload.source_url,
+                source_author=payload.source_author,
+                tags=list(payload.tags),
+                cross_branch_allowed=payload.cross_branch_allowed,
+                occurred_at_ms=payload.occurred_at_ms,
+                ttl_ms=payload.ttl_ms,
+                supersedes_ids=list(payload.supersedes_ids),
+            )
         )
-    )
+    except SightingRejected as exc:
+        raise HTTPException(status_code=400, detail=f"{exc.field}：{exc.reason}") from exc
     note_interaction(
         kind=KIND_TOPIC,
         branch_id=payload.branch_id,

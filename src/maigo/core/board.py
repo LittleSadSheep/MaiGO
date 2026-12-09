@@ -7,6 +7,7 @@ import sqlite3
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Callable, Dict, List, Optional, Sequence, Tuple
 
+from maigo.core.content_guard import check_qq_board_share, check_sighting_content
 from maigo.core.models import (
     BoardMaterialDraft,
     BoardMaterialRow,
@@ -238,6 +239,30 @@ class BoardService:
         targets = [item.strip().lower() for item in targets if item.strip()]
         if not targets:
             raise BoardPostRejected(field="to", reason="至少要提及一个端")
+
+        # 内容安全硬防线与 QQ 端准入守门（仅记拦截分类，避免敏感原文落入日志）
+        link_pairs = [(item.url, item.title) for item in materials if item.kind == "link"]
+        link_urls = " ".join(url for url, _title in link_pairs if url)
+        base_verdict = check_sighting_content(
+            title="",
+            summary=event.summary,
+            reaction=event.reaction,
+            source_url=link_urls,
+        )
+        if not base_verdict.allowed:
+            logger.warning(f"留言内容命中安全红线已拦截: category={base_verdict.category}")
+            raise BoardPostRejected(field="content", reason=base_verdict.reason)
+        if "maibot" in targets:
+            qq_verdict = check_qq_board_share(
+                source_branch=event.branch_id,
+                summary=event.summary,
+                reaction=event.reaction,
+                links=link_pairs,
+            )
+            if not qq_verdict.allowed:
+                logger.warning(f"留言投递 QQ 端被守门拦截: category={qq_verdict.category}")
+                raise BoardPostRejected(field="content", reason=qq_verdict.reason)
+
         async with self._post_lock:
             return await self._post(event, targets, materials)
 

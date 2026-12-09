@@ -35,6 +35,7 @@ from maigo.core.board import (
     render_live_lines,
     to_projection,
 )
+from maigo.core.content_guard import check_qq_board_share, is_safe_for_qq_projection
 from maigo.core.models import (
     BoardMessageRow,
     CheckoutSessionRow,
@@ -370,6 +371,19 @@ class ViewProjector:
                 visibilities=vis_allowed,
                 limit=BOARD_UNREAD_LIMIT,
             )
+            is_qq_branch = branch_id.strip().lower() == "maibot"
+            if is_qq_branch and board_rows:
+                # 出口二次兜底：拦截历史残留或外部直接写库的高风险外网源与搞笑水视频留言，绝不送往 QQ 端
+                board_rows = [
+                    row
+                    for row in board_rows
+                    if check_qq_board_share(
+                        source_branch=row.source_branch,
+                        summary=row.summary,
+                        reaction=row.reaction,
+                        links=[(m.url, m.title) for m in row.materials if m.kind == "link"],
+                    ).allowed
+                ]
             live_text = self._render_live_context(
                 current_day=current_day,
                 branch_id=branch_id,
@@ -417,6 +431,17 @@ class ViewProjector:
                     now_ms_val=now,
                     limit=topic_limit,
                 )
+                if is_qq_branch:
+                    ranked_topics = [
+                        item
+                        for item in ranked_topics
+                        if is_safe_for_qq_projection(
+                            title=item.title,
+                            summary=item.summary,
+                            reaction=item.reaction,
+                            source_url=item.source_url,
+                        )
+                    ]
                 for item in ranked_topics:
                     topics_proj.append(self._to_topic_projection(item, branch_id=branch_id, all_ext_ids=all_ext_ids))
 

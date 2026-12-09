@@ -615,3 +615,95 @@ def test_rehearsal_checkin_ingests_unless_discarded(tmp_path: Path) -> None:
         finally:
             conn.close()
         assert discarded_events == 0
+
+
+def test_maicraft_rehearsal_checkin_renders_as_game_not_live(tmp_path: Path) -> None:
+    """Maicraft 服务端离线游玩场次签入落为 game，既不伪装成直播场次也不抢占“最近一场直播”召回。"""
+    clock = _Clock(_ms(2026, 12, 8, 20, 0))
+    with _build_test_client(tmp_path, clock) as client:
+        # 先写入一场真实直播，再发生一场更晚的 Maicraft 服务端游玩（模拟无标题 UUID 场次）
+        live_co = client.post(
+            "/api/v1/sessions/checkout",
+            json={
+                "branch_id": "amaidesu",
+                "external_session_id": "live-real-1",
+                "kind": "live",
+                "visibility": "public",
+                "title": "晚间杂谈直播",
+                "platform": "bilibili",
+            },
+        )
+        assert live_co.status_code == 200
+        clock.now_ms = _ms(2026, 12, 8, 21, 30)
+        assert (
+            client.post(
+                f"/api/v1/sessions/{live_co.json()['checkout_id']}/checkin",
+                json={"ended_at_ms": clock.now_ms, "overview": "和大家聊了新番"},
+            ).status_code
+            == 200
+        )
+
+        clock.now_ms = _ms(2026, 12, 8, 22, 0)
+        mc_co = client.post(
+            "/api/v1/sessions/checkout",
+            json={
+                "branch_id": "maicraft",
+                "external_session_id": "11111111-2222-3333-4444-555555555555",
+                "kind": "rehearsal",
+                "visibility": "group",
+                "platform": "minecraft",
+                "save_id": "world-mc-1",
+            },
+        )
+        assert mc_co.status_code == 200
+        clock.now_ms = _ms(2026, 12, 8, 23, 0)
+        mc_ci = client.post(
+            f"/api/v1/sessions/{mc_co.json()['checkout_id']}/checkin",
+            json={
+                "ended_at_ms": clock.now_ms,
+                "save_id": "world-mc-1",
+                "overview": "本次上线收到公屏聊天 4 条、发言 3 条，完成目标 1 个",
+                "discarded": False,
+            },
+        )
+        assert mc_ci.status_code == 200
+
+        conn = sqlite3.connect(tmp_path / "realtime.sqlite3")
+        try:
+            kind_val = conn.execute(
+                "SELECT kind FROM episodes WHERE branch_id='maicraft' AND external_episode_id='11111111-2222-3333-4444-555555555555'"
+            ).fetchone()[0]
+        finally:
+            conn.close()
+        assert kind_val == "game"
+
+        # QQ 端拉取上下文：游戏场次渲染为“游戏游玩（Minecraft）”，不出现直播误报和脱敏 UUID
+        ctx_resp = client.get(
+            "/api/v1/views/context",
+            params={"branch_id": "maibot", "target_visibility": "group"},
+        )
+        assert ctx_resp.status_code == 200
+        brief = ctx_resp.json()["stable_brief"] or ""
+        assert "游戏游玩（Minecraft）" in brief
+        assert "晚间杂谈直播" in brief
+        assert "直播场次《[玩家标识已脱敏]》" not in brief
+
+        # 问“最近一场直播”时只命中真正的直播场次，不被更晚的 MC 服务端游玩抢占
+        rec_live = client.get(
+            "/api/v1/views/recall",
+            params={"query": "最近一场直播是什么时候", "branch_id": "maibot", "target_visibility": "group"},
+        )
+        assert rec_live.status_code == 200
+        rec_live_text = rec_live.json()["text"]
+        assert "晚间杂谈直播" in rec_live_text
+        assert "游戏游玩" not in rec_live_text
+
+        # 按日期查当天安排时，游戏游玩场次以真实游戏口径呈现
+        rec_day = client.get(
+            "/api/v1/views/recall",
+            params={"query": "", "time_range": "2026-12-08", "branch_id": "maibot", "target_visibility": "group"},
+        )
+        assert rec_day.status_code == 200
+        rec_day_text = rec_day.json()["text"]
+        assert "游戏游玩（Minecraft）" in rec_day_text
+        assert "直播《[玩家标识已脱敏]》" not in rec_day_text

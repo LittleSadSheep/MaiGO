@@ -644,9 +644,25 @@ class ViewProjector:
                 ep.ended_at_ms,
                 timezone_offset_hours=self._tz_offset,
             )
-            ep_title = sanitize_for_model(ep.title or ep.external_episode_id, known_external_ids)
             day_tag = format_cn_date_with_rel(ep_day, current_day=current_day)
-            chronicle_lines.append(f"- {day_tag}直播场次《{ep_title}》：{span}")
+            if ep.kind == "live":
+                ep_title = sanitize_for_model(ep.title or ep.external_episode_id, known_external_ids)
+                chronicle_lines.append(f"- {day_tag}直播场次《{ep_title}》：{span}")
+            elif ep.kind == "game":
+                # 服务端离线游玩场次按游戏口径渲染，缺标题时回落到来源端名而非原始 UUID
+                ep_label = (
+                    sanitize_for_model(ep.title, known_external_ids)
+                    if ep.title.strip()
+                    else branch_label(ep.branch_id)
+                )
+                chronicle_lines.append(f"- {day_tag}游戏游玩（{ep_label}）：{span}")
+            else:
+                ep_label = (
+                    sanitize_for_model(ep.title, known_external_ids)
+                    if ep.title.strip()
+                    else branch_label(ep.branch_id)
+                )
+                chronicle_lines.append(f"- {day_tag}活动场次（{ep_label}）：{span}")
         for row in sealed_rows:
             body = _chronicle_body_for_visibility(row, target_visibility)
             if not body:

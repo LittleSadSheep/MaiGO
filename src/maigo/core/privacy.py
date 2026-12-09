@@ -75,9 +75,12 @@ def describe_visibility_scope(visibility: str, *, branch_id: str) -> str:
     """将来源分支与可见性渲染成不含原始群号的自然中文出处。"""
     if visibility == "private":
         return "私聊"
+    branch = branch_id.strip().lower()
+    # Minecraft 端常以 group 可见性上报以供群聊共享，但事件发生地点仍是游戏内而非 QQ 群聊
+    if branch == "maicraft" or "mc" in branch or "minecraft" in branch:
+        return "Minecraft"
     if visibility == "group":
         return "群聊"
-    branch = branch_id.strip().lower()
     if "bili" in branch:
         return "B站"
     if branch.startswith("x_") or branch == "x":
@@ -86,8 +89,6 @@ def describe_visibility_scope(visibility: str, *, branch_id: str) -> str:
         return "Telegram"
     if "amaidesu" in branch or "live" in branch:
         return "直播间"
-    if branch == "maicraft" or "mc" in branch or "minecraft" in branch:
-        return "Minecraft"
     return "公开场合"
 
 

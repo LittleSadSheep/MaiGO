@@ -681,12 +681,18 @@ class SessionUseCases:
             )
 
         def _apply(conn: sqlite3.Connection) -> Tuple[int, int, int, int, List[Tuple[str, int, str]]]:
-            # 1. 登记或更新 L0 场次目录，支撑 4 小时内刚下播余温态与按场次召回锚点
+            # 1. 登记或更新 L0 场次目录；服务端游玩与彩排场次落为 game，避免在简报与直播检索里被错当成正式直播
+            is_game_session = (
+                session.kind == "rehearsal"
+                or session.platform.strip().lower() == "minecraft"
+                or session.branch_id.strip().lower() in ("maicraft", "mc_runner")
+            )
+            ep_kind = "game" if is_game_session else "live"
             ep_row = self._episodes_repo.upsert_episode(
                 conn,
                 branch_id=session.branch_id,
                 external_episode_id=session.external_session_id,
-                kind="live",
+                kind=ep_kind,
                 title=session.title,
                 platform=session.platform,
                 save_id=target_save,

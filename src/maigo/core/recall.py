@@ -1213,12 +1213,17 @@ class HybridRecallService:
                         )
                     )
 
-            # 2. 客观直播场次（附精确起止时刻、时长与概览，彻底杜绝“播了多久”口胡）
+            # 2. 客观场次记录（直播与非直播游戏游玩分开定性，附精确起止时刻与时长，彻底杜绝“播了多久”口胡）
             matched_episodes: List[EpisodeRow] = []
+            live_only_intent = window.last_live_only or (is_live_session_intent(raw_query) and src_filter is None)
             if window.includes_past and (src_filter is None or not src_filter.schedule_only):
                 if window.last_live_only:
                     recent_eps = self._episodes.list_recent_episodes(conn, visibilities=vis_allowed, limit=10)
-                    filtered = [ep for ep in recent_eps if src_filter is None or src_filter.matches_episode(ep)]
+                    filtered = [
+                        ep
+                        for ep in recent_eps
+                        if ep.kind == "live" and (src_filter is None or src_filter.matches_episode(ep))
+                    ]
                     substantive = [
                         ep
                         for ep in filtered
@@ -1234,7 +1239,12 @@ class HybridRecallService:
                         visibilities=vis_allowed,
                         limit=max(cap, 6),
                     )
-                    filtered = [ep for ep in raw_eps if src_filter is None or src_filter.matches_episode(ep)]
+                    filtered = [
+                        ep
+                        for ep in raw_eps
+                        if (not live_only_intent or ep.kind == "live")
+                        and (src_filter is None or src_filter.matches_episode(ep))
+                    ]
                     substantive = [
                         ep
                         for ep in filtered
@@ -1247,10 +1257,22 @@ class HybridRecallService:
                     span = format_episode_time_span(
                         ep.started_at_ms, ep.ended_at_ms, timezone_offset_hours=self._tz_offset
                     )
-                    clean_title = sanitize_for_model(ep.title or ep.external_episode_id, all_ext_ids)
                     clean_ov = sanitize_for_model(ep.overview, all_ext_ids)
                     ov_part = f" {clean_ov[:320]}" if clean_ov else ""
-                    line = f"[{span} · 直播《{clean_title}》]{ov_part}"
+                    if ep.kind == "live":
+                        clean_title = sanitize_for_model(ep.title or ep.external_episode_id, all_ext_ids)
+                        tag = f"直播《{clean_title}》"
+                    elif ep.kind == "game":
+                        clean_title = (
+                            sanitize_for_model(ep.title, all_ext_ids) if ep.title.strip() else branch_label(ep.branch_id)
+                        )
+                        tag = f"游戏游玩（{clean_title}）"
+                    else:
+                        clean_title = (
+                            sanitize_for_model(ep.title, all_ext_ids) if ep.title.strip() else branch_label(ep.branch_id)
+                        )
+                        tag = f"场次（{clean_title}）"
+                    line = f"[{span} · {tag}]{ov_part}"
                     lines.append(line)
                     hits.append(
                         RecallHit(
@@ -1574,7 +1596,11 @@ class HybridRecallService:
         sparse_rank: Optional[int] = None,
     ) -> _CandidateItem:
         dtag = self._datetime_tag(rec.occurred_at_ms) or self._date_tag(rec.occurred_at_ms)
-        ep_label = f"直播《{sanitize_for_model(ep.title, all_ext_ids)}》" if (ep and ep.title) else branch_label(rec.branch_id)
+        if ep and ep.title:
+            clean_ep_title = sanitize_for_model(ep.title, all_ext_ids)
+            ep_label = f"直播《{clean_ep_title}》" if ep.kind == "live" else f"游戏《{clean_ep_title}》" if ep.kind == "game" else f"场次《{clean_ep_title}》"
+        else:
+            ep_label = branch_label(rec.branch_id)
         kind_word = _RECORD_TYPE_LABELS.get(rec.record_type, rec.record_type)
         prefix = f"[{dtag} · {ep_label} · {kind_word}]" if dtag else f"[{ep_label} · {kind_word}]"
         clean_title = sanitize_for_model(rec.title, all_ext_ids)
@@ -1609,9 +1635,17 @@ class HybridRecallService:
         sparse_rank: Optional[int] = None,
     ) -> _CandidateItem:
         span = format_episode_time_span(ep.started_at_ms, ep.ended_at_ms, timezone_offset_hours=self._tz_offset)
-        clean_title = sanitize_for_model(ep.title or ep.external_episode_id, all_ext_ids)
+        if ep.kind == "live":
+            clean_title = sanitize_for_model(ep.title or ep.external_episode_id, all_ext_ids)
+            tag = f"场次《{clean_title}》"
+        elif ep.kind == "game":
+            clean_title = sanitize_for_model(ep.title, all_ext_ids) if ep.title.strip() else branch_label(ep.branch_id)
+            tag = f"游戏游玩（{clean_title}）"
+        else:
+            clean_title = sanitize_for_model(ep.title, all_ext_ids) if ep.title.strip() else branch_label(ep.branch_id)
+            tag = f"场次（{clean_title}）"
         clean_ov = sanitize_for_model(ep.overview, all_ext_ids)
-        prefix = f"[{span} · 场次《{clean_title}》]" if span else f"[场次《{clean_title}》]"
+        prefix = f"[{span} · {tag}]" if span else f"[{tag}]"
         return _CandidateItem(
             key=("episode", ep.id),
             text=f"{prefix} {clean_ov}".strip(),

@@ -6,6 +6,8 @@ import sqlite3
 from datetime import datetime, timedelta, timezone
 from typing import Sequence
 
+import httpx
+
 from maigo.config import SynthesizerConfig
 from maigo.core import (
     AnchorCandidate,
@@ -13,12 +15,15 @@ from maigo.core import (
     HybridRecallService,
     IdentityService,
     SlotSynthesisDraft,
+    TopicCandidate,
     ViewProjector,
 )
 from maigo.core.digest_rules import (
     ArcCandidate,
+    OpenAISynthesisClient,
     build_rule_draft,
     compress_yesterday,
+    is_live_or_game_host_event,
     normalize_yesterday_carry_text,
 )
 from maigo.core.models import DailyChronicleRow
@@ -1019,4 +1024,177 @@ async def test_arc_dedup_freshness_bare_prefix_and_chat_dump_guard(tmp_path) -> 
     assert len(promises) == 1
     completed_arcs = await db.run(lambda c: arcs_repo.list_arcs(c, statuses=["completed"]))
     assert any(a.title == "海边工坊建设" for a in completed_arcs)
+    await db.close()
+
+
+async def test_maibot_chat_retrospective_does_not_advance_game_arc_or_echo_world_topic(
+    tmp_path, monkeypatch
+) -> None:
+    """验证仅含群聊回顾事件时注入无实机硬规则，且拦截推进游戏主线与生成无链接二手 world 见闻。"""
+    clock = MutableClock(_ms(2026, 12, 9, 10, 0))
+    db = MaiGODatabase(tmp_path / "anti_echo.sqlite3", clock_ms=clock)
+    await db.initialize()
+    arcs_repo = LifeArcRepo(clock_ms=clock)
+    topics_repo = TopicSeedRepo(clock_ms=clock)
+    event_repo = ExperienceEventRepo(clock_ms=clock)
+    identity = IdentityService(db, clock_ms=clock)
+
+    orig_title = "Minecraft模组调试"
+    orig_summary = "12月7日晚在Minecraft调试格雷科技模组，完成了灌注站供电。"
+    orig_occurred_ms = _ms(2026, 12, 7, 22, 0)
+
+    def _seed_prior(conn: sqlite3.Connection) -> tuple[int, int, int]:
+        prior_arc = arcs_repo.upsert_or_create(
+            conn,
+            title=orig_title,
+            summary=orig_summary,
+            public_summary=orig_summary,
+            status="active",
+            visibility="public",
+            source_event_ids=[1],
+            last_event_at_ms=orig_occurred_ms,
+        )
+        ing_seed = event_repo.ingest_batch(
+            conn,
+            [
+                NewExperienceEvent(
+                    idempotency_key="prior-world-ev-1",
+                    branch_id="hermes_research",
+                    occurred_at_ms=_ms(2026, 12, 8, 23, 0),
+                    kind="browsed",
+                    actor_role="system",
+                    visibility="public",
+                    summary="查到某证书弱私钥安全事故",
+                    metadata={"source_url": "https://example.invalid/incident/1"},
+                )
+            ],
+        )
+        prior_ev_id = ing_seed.inserted_ids[0]
+        event_repo.mark_synthesized(conn, [prior_ev_id], synthesized_at_ms=_ms(2026, 12, 8, 23, 5))
+        prior_topic = topics_repo.create(
+            conn,
+            title="某证书弱私钥安全事故",
+            summary="脚本只截取私钥首字节导致只剩256种可能",
+            reaction="256种可能直接爆破下得了",
+            source_branch="hermes_research",
+            source_event_id=prior_ev_id,
+            visibility="public",
+            expires_at_ms=clock() + 86_400_000,
+            scope_type="world",
+            epistemic="confirmed",
+            source_url="https://example.invalid/incident/1",
+        )
+        ing = event_repo.ingest_batch(
+            conn,
+            [
+                NewExperienceEvent(
+                    idempotency_key="chat-retro-1",
+                    branch_id="maibot",
+                    occurred_at_ms=_ms(2026, 12, 9, 9, 45),
+                    kind="speech",
+                    actor_role="self",
+                    visibility="group",
+                    summary="在群里聊起之前熔炉烧粗铁出羽毛的奇葩bug，还提了一嘴某证书弱私钥只剩256种可能",
+                    verbatim="之前格雷科技那个熔炉烧粗铁出羽毛太抽象了，对了某证书弱私钥只剩256种可能",
+                )
+            ],
+        )
+        return prior_arc.id, prior_topic.id, ing.inserted_ids[0]
+
+    arc_id, world_topic_id, chat_eid = await db.run(_seed_prior)
+
+    # 1. 验证真实 OpenAISynthesisClient 在无实机/直播事件时会写入【本时段无直播/游戏实机事件】约束
+    captured_prompts: list[str] = []
+
+    class _FakeResp:
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict[str, object]:
+            return {
+                "choices": [
+                    {
+                        "message": {
+                            "content": '{"body": "12月9日上午在群里聊起了旧模组bug。", "public_body": "12月9日上午在群里聊起了旧模组bug。", "group_body": "12月9日上午在群里聊起了旧模组bug。", "anchors": [], "topics": [], "arcs": []}'
+                        }
+                    }
+                ]
+            }
+
+    async def _fake_post(self, url, *, headers=None, json=None):
+        del self, url, headers
+        if isinstance(json, dict):
+            msgs = json.get("messages") or []
+            if msgs and isinstance(msgs[0], dict):
+                captured_prompts.append(str(msgs[0].get("content") or ""))
+        return _FakeResp()
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", _fake_post)
+    chat_ev = await db.run(lambda c: event_repo.get_by_id(c, chat_eid))
+    assert chat_ev is not None
+    assert is_live_or_game_host_event(chat_ev) is False
+    real_llm = OpenAISynthesisClient(base_url="http://127.0.0.1:9999", api_key="k", model="m")
+    await real_llm.summarize_slot_with_context(day_key="2026-12-09", slot_key="morning", events=[chat_ev])
+    assert captured_prompts and "【本时段无直播/游戏实机事件】" in captured_prompts[0]
+    assert "严禁再次提取无链接的二手 world 见闻" in captured_prompts[0]
+
+    # 2. 即使 LLM 仍违规输出游戏主线推进与二手 world 见闻，ChronicleSynthesizer 代码层也应拦截并顺手标记原话题已消费
+    class EchoProneLLMClient:
+        async def summarize_slot_with_context(
+            self,
+            *,
+            day_key,
+            slot_key,
+            events,
+            existing_stances=(),
+            existing_arcs=(),
+            persona_name="麦麦",
+        ):
+            del day_key, slot_key, events, existing_stances, existing_arcs, persona_name
+            return SlotSynthesisDraft(
+                body="12月9日上午在群里聊起了之前模组里的bug和某安全事故。",
+                public_body="12月9日上午在群里聊起了之前模组里的bug和某安全事故。",
+                group_body="12月9日上午在群里聊起了之前模组里的bug和某安全事故。",
+                topics=[
+                    TopicCandidate(
+                        title="某证书弱私钥安全事故后续",
+                        summary="在群里聊起某证书弱私钥只剩256种可能",
+                        reaction="太草台了",
+                        source_event_id=chat_eid,
+                        scope_type="world",
+                        source_url="",
+                    )
+                ],
+                arcs=[
+                    ArcCandidate(
+                        title=orig_title,
+                        summary="12月9日上午继续在Minecraft里调试格雷科技模组，找箱式加工站",
+                        public_summary="12月9日上午继续调试格雷科技模组",
+                        status="active",
+                        source_event_id=chat_eid,
+                    )
+                ],
+            )
+
+    synth = ChronicleSynthesizer(
+        db,
+        identity=identity,
+        config=SynthesizerConfig(auto_background=False),
+        clock_ms=clock,
+        llm_client=EchoProneLLMClient(),
+    )
+    report = await synth.synthesize_pending()
+    assert report.created_topics == 0
+    assert report.upserted_arcs == 0
+
+    def _verify(conn: sqlite3.Connection) -> None:
+        arc_row = [a for a in arcs_repo.list_arcs(conn, statuses=["active"]) if a.id == arc_id][0]
+        assert arc_row.summary == orig_summary
+        assert arc_row.last_event_at_ms == orig_occurred_ms
+        all_topics = topics_repo.list_all(conn, status="active", limit=50)
+        assert len(all_topics) == 1
+        assert all_topics[0].id == world_topic_id
+        assert "maibot" in all_topics[0].consumed_branches
+
+    await db.run(_verify)
     await db.close()

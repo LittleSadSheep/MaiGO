@@ -19,6 +19,8 @@ from maigo.core.digest_rules import (
     compress_yesterday,
     compute_day_and_slot,
     is_chat_window_dump,
+    is_gameplay_arc_text,
+    is_live_or_game_host_event,
     is_meta_dev_discussion,
     prioritize_slot_events,
     slot_rank,
@@ -490,18 +492,19 @@ class ChronicleSynthesizer:
         index_items.extend(anchor_idx)
 
         created_topics = 0
+        extra_consumptions = 0
         now_val = int(self._clock_ms())
         fallback_day = self._day_key_of_ms(now_val)
         expires_at = now_val + self._config.topic_ttl_ms
+        # 预取活跃的公开见闻，用于在拦截群聊二手复述时顺手给原见闻登记已聊分支
+        active_world_topics = [
+            t for t in self._topics.list_all(conn, status="active", limit=120) if t.scope_type == "world"
+        ]
         for tcand in draft.topics:
             src = ev_map.get(tcand.source_event_id) or self._events.get_by_id(conn, tcand.source_event_id)
             if src is None or src.visibility == "private" or not tcand.title.strip():
                 continue
             src_day = self._day_key_of_ms(src.occurred_at_ms)
-            before_exists = conn.execute(
-                "SELECT id FROM topic_seeds WHERE source_event_id = ? LIMIT 1",
-                (src.id,),
-            ).fetchone()
             meta = src.metadata
             # 元数据字段优先于模型缺省值，保证采集器显式给出的 URL/来源/事件日不丢失
             eff_event_date = tcand.event_date or (str(meta.get("event_date") or "").strip() or None)
@@ -509,6 +512,29 @@ class ChronicleSynthesizer:
             eff_time_label = tcand.event_time_label or str(meta.get("event_time_label") or "").strip()
             eff_platform = tcand.source_platform or str(meta.get("source_platform") or "").strip()
             eff_url = tcand.source_url or str(meta.get("source_url") or meta.get("url") or "").strip()
+            # 拦下纯聊天分支从自己群聊复述中二次抽出的无链接二手 world 见闻，同时为已有原见闻标已聊
+            if (
+                src.branch_id == "maibot"
+                and src.kind == "speech"
+                and src.actor_role == "self"
+                and tcand.scope_type == "world"
+                and not eff_url
+                and not meta.get("scope_type")
+            ):
+                lower_cand = f"{tcand.title} {tcand.summary} {src.verbatim}".lower()
+                for wt in active_world_topics:
+                    if src.branch_id not in wt.consumed_branches and self._topic_mentioned(wt, lower_cand):
+                        consumed_row = self._topics.mark_consumed(conn, topic_id=wt.id, branch_id=src.branch_id)
+                        if consumed_row is not None:
+                            extra_consumptions += 1
+                logger.info(
+                    f"拦截群聊复述产生的无链接二手 world 见闻: event_id={src.id} title={tcand.title!r}"
+                )
+                continue
+            before_exists = conn.execute(
+                "SELECT id FROM topic_seeds WHERE source_event_id = ? LIMIT 1",
+                (src.id,),
+            ).fetchone()
             eff_author = sanitize_for_model(
                 tcand.source_author or str(meta.get("source_author") or meta.get("author") or "").strip(),
                 known_external_ids,
@@ -595,6 +621,9 @@ class ChronicleSynthesizer:
                         )
 
         upserted_arcs = 0
+        slot_has_game_event = any(is_live_or_game_host_event(ev) for ev in batch) or any(
+            is_live_or_game_host_event(ev) for ev in ev_map.values()
+        )
         for acand in draft.arcs:
             if not acand.title.strip() or acand.visibility == "private":
                 continue
@@ -604,6 +633,18 @@ class ChronicleSynthesizer:
                 else None
             )
             if src_arc is not None and src_arc.visibility == "private":
+                continue
+            # 本批没有任何直播或游戏客户端事件时，禁止群聊口头回顾反过来推进活跃游戏实机主线
+            if (
+                not slot_has_game_event
+                and not acand.save_id
+                and (src_arc is None or not is_live_or_game_host_event(src_arc))
+                and acand.status == "active"
+                and is_gameplay_arc_text(f"{acand.title} {acand.summary}")
+            ):
+                logger.info(
+                    f"拦截无实机事件群聊推进游戏主线: title={acand.title!r} src_event={acand.source_event_id}"
+                )
                 continue
             arc_day = self._day_key_of_ms(src_arc.occurred_at_ms) if src_arc is not None else fallback_day
             clean_title = anchor_relative_time(sanitize_for_model(acand.title, known_external_ids), anchor_day=arc_day)[
@@ -630,7 +671,7 @@ class ChronicleSynthesizer:
             upserted_arcs += 1
             index_items.append(("arc", saved_arc.id, f"{saved_arc.title}：{saved_arc.summary}"))
 
-        marked_consumptions = self._detect_topic_consumptions_sync(conn, batch=batch)
+        marked_consumptions = extra_consumptions + self._detect_topic_consumptions_sync(conn, batch=batch)
         return (
             created_anchors,
             updated_anchors,

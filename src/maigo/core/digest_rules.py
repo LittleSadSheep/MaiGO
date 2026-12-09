@@ -53,6 +53,8 @@ _MOOD_RULES: Tuple[Tuple[Tuple[str, ...], str], ...] = (
     (("热闹", "讨论", "聊到", "约定", "直播"), "兴致不错"),
 )
 _HOLLOW_INTERACTION_RE = re.compile(r"发生游戏互动（(?:greet|gift|spar|helped|together|interaction)）")
+_LIVE_GAME_BRANCHES = frozenset({"amaidesu", "minecraft", "live"})
+_GAMEPLAY_ARC_KEYWORDS = ("minecraft", "mc", "模组", "格雷", "机械动力", "存档", "熔炉", "箱式加工站")
 _HASH_SAVE_TITLE_RE = re.compile(r"^(?:存档\s*)?[0-9a-fA-F]{12,}(?:\s*近况)?$")
 _HEX_HASH_RE = re.compile(r"[0-9a-fA-F]{16,}")
 _LEADING_TIME_SLOT_RE = re.compile(
@@ -106,6 +108,29 @@ def is_chat_window_dump(text: str) -> bool:
     if not cleaned:
         return False
     return bool(_CHAT_WINDOW_DUMP_RE.search(cleaned))
+
+
+def is_live_or_game_host_event(ev: ExperienceEventRow) -> bool:
+    """判断事件是否源自真实直播或游戏客户端宿主（用于区分实机游玩与群聊口头回顾）。
+
+    触发条件：日内整理构建上下文硬规则或落库持续主线校验时调用；
+    判断顺序：优先检查实机分支标识（amaidesu / minecraft / live）、非空 save_id 以及里程碑类型，
+    避免纯聊天分支的口头回顾反过来推进“正在玩游戏”的假主线。
+    """
+    branch = str(ev.branch_id or "").strip().lower()
+    if branch in _LIVE_GAME_BRANCHES:
+        return True
+    if bool(str(ev.save_id or "").strip()):
+        return True
+    return ev.kind == "milestone"
+
+
+def is_gameplay_arc_text(text: str) -> bool:
+    """判断主线标题或摘要是否属于实机游玩/模组调试类进程。"""
+    low = str(text or "").lower()
+    if not low.strip():
+        return False
+    return any(kw in low for kw in _GAMEPLAY_ARC_KEYWORDS)
 
 
 def humanize_arc_title(
@@ -321,6 +346,20 @@ class OpenAISynthesisClient:
 
         stance_hint = "\n".join(f"- #{s.id}: {s.content}" for s in existing_stances[:10]) or "（暂无）"
         arc_hint = "\n".join(f"- [{a.status}] {a.title}: {a.summary}" for a in existing_arcs[:6]) or "（暂无）"
+        has_game_event = any(is_live_or_game_host_event(ev) for ev in events)
+        # 无实机/直播事件时注入强防幻觉约束，防止把群聊口头回顾旧 bug 写成“正在继续调模组”
+        game_host_rule = (
+            "端归属与实机在场硬规则：branch=maibot 的 speech 事件仅代表在聊天软件里打字闲聊或口头回顾往事，"
+            "绝不代表本时段正在运行游戏客户端或开直播；同时若事件只是麦麦本人在群聊（branch=maibot, role=self）中"
+            "复述或讨论已知的外界新闻/视频，严禁再次提取无链接的二手 world 见闻。\n"
+        )
+        if not has_game_event:
+            game_host_rule += (
+                "【本时段无直播/游戏实机事件】事件列表中没有任何直播或游戏客户端事件！"
+                "严禁在 body/public_body/group_body/unfinished_thread 中写成“继续在 Minecraft(MC) 里调试/游玩/截图…”，"
+                "若群里提到往期游戏 bug 必须如实写为“在群里和大家聊起之前游戏里遇到的…”；"
+                "同时严禁在 arcs 中推进或改写任何游戏/模组主线！\n"
+            )
         prompt = (
             f"你是虚拟主播「{persona_name}」的 24 小时跨端日内时间线整理器。\n"
             f"请只根据下面「事件列表」中本时段新发生的多端碎片，梳理成连贯、有因果和口语生活感的 JSON：\n"
@@ -334,6 +373,7 @@ class OpenAISynthesisClient:
             "- epistemic: 'confirmed'（官方公告或明确事实）、'tentative'（群友口述/尚未确定/可能发生）、'rumor'（小道消息/吃瓜传闻/未证实）；\n"
             "- event_date / event_end_date: 若见闻提到具体发生日期（过去或未来，如演唱会日期、群友去医院日期），必须换算为绝对 YYYY-MM-DD，否则 null；\n"
             "- tags: 提取 1~4 个简短主题词（如乐队名、游戏名、模组名），用于兴趣热度积累（小道传闻可留空）。\n"
+            f"{game_host_rule}"
             f"当前已有立场（仅作去重与演化对照，如有明确改变可填 supersedes_id，严禁当成本时段新事件写进日记）：\n{stance_hint}\n"
             f"近期进行中主线（仅作标题延续与完结对照，严禁把未出现在事件列表里的旧主线改写成本时段经历）：\n{arc_hint}\n"
             "输出字段：\n"

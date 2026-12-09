@@ -157,6 +157,8 @@ class ContextProjection:
     fresh_topics: List[TopicProjection]
     open_promises: List[AnchorProjection]
     active_sessions: List[CheckoutSessionRow]
+    # 进行中的非直播游戏游玩场次（如 Maicraft 服务端角色在线），与正式直播 active_sessions 严格分流
+    active_game_sessions: List[CheckoutSessionRow] = field(default_factory=list)
     save_brief: str = ""
     person_directory: List[PersonDirectoryEntry] = field(default_factory=list)
     pending_outbound_signals: List[SessionSignalRow] = field(default_factory=list)
@@ -329,8 +331,12 @@ class ViewProjector:
             etag = hashlib.sha256(stable_text.encode("utf-8")).hexdigest()[:16]
             unchanged = bool(if_brief_etag and if_brief_etag.strip() == etag)
 
-            # 2. 实时动态组装：在线正式直播状态、4 小时内刚下播余温与当前未封存窗口近期动态
+            # 2. 实时动态组装：在线正式直播状态、在线非直播游戏状态、4 小时内刚下播余温与当前未封存窗口近期动态
             active_sessions = self._sessions.list_active_checkouts(conn)
+            active_game_sessions = self._sessions.list_active_game_sessions(
+                conn,
+                stale_before_ms=now - 5 * 60 * 1000,
+            )
             just_ended: List[Tuple[CheckoutSessionRow, Optional[EpisodeRow]]] = []
             if not any(s.branch_id != branch_id for s in active_sessions):
                 recent_cutoff = now - 4 * 3600 * 1000
@@ -388,6 +394,7 @@ class ViewProjector:
                 current_day=current_day,
                 branch_id=branch_id,
                 active_sessions=active_sessions,
+                active_game_sessions=active_game_sessions,
                 just_ended=just_ended,
                 open_rows=open_rows,
                 recent_events=recent_events,
@@ -511,6 +518,7 @@ class ViewProjector:
                 fresh_topics=topics_proj,
                 open_promises=promise_projs,
                 active_sessions=active_sessions,
+                active_game_sessions=active_game_sessions,
                 save_brief=save_brief,
                 person_directory=directory,
                 pending_outbound_signals=pending_outbound,
@@ -729,6 +737,7 @@ class ViewProjector:
         current_day: str,
         branch_id: str,
         active_sessions: Sequence[CheckoutSessionRow],
+        active_game_sessions: Sequence[CheckoutSessionRow] = (),
         just_ended: Sequence[Tuple[CheckoutSessionRow, Optional[EpisodeRow]]] = (),
         open_rows: Sequence[DailyChronicleRow],
         recent_events: Sequence[ExperienceEventRow],
@@ -803,6 +812,16 @@ class ViewProjector:
                 ov_text = _to_first_person_recap(raw_ov)[:240]
                 ov_part = f"刚才直播回顾：{ov_text}" if ov_text else ""
                 parts.append(f"你刚刚结束了{plat}直播{title_part}（你是这场直播的主播）。{ov_part}".strip())
+
+        # 非直播游戏游玩态单独告知其他端：让 QQ 麦麦知道自己此刻已在 MC 服务器里，但不与直播混淆
+        other_game_active = [
+            s for s in active_game_sessions if s.branch_id.strip().lower() != branch_id.strip().lower()
+        ]
+        if other_game_active:
+            parts.append(
+                "你此刻正在 Minecraft 服务器里游玩（非直播，玩累了随时可以在游戏里自己下线；"
+                "若群里有人喊你上号，你已经在服里了，直接叫对方进服一起玩即可）。"
+            )
 
         if own_active:
             for sess in own_active:

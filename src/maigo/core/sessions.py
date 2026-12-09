@@ -217,11 +217,13 @@ class SessionUseCases:
             for seed_id in payload.consumed_seed_ids:
                 if self._topics_repo.mark_consumed(conn, topic_id=seed_id, branch_id=sess.branch_id) is not None:
                     consumed += 1
+            # 彩排/游戏场次活跃期间保持 rehearsal 状态，不覆写成 idle，方便其他端区分“正在玩游戏”与离线
+            branch_status = "live" if (sess.active and sess.kind == "live") else ("rehearsal" if sess.active else "idle")
             self._sessions_repo.touch_branch(
                 conn,
                 branch_id=sess.branch_id,
                 mode="session",
-                status="live" if (sess.active and sess.kind == "live") else "idle",
+                status=branch_status,
                 detail={"checkout_id": checkout_id, "segment_title": sess.segment_title},
             )
             # 按游标拉取自 last_signal_id 以来的待处理/已投递 to_live 实时信令，作为 SSE 断连兜底

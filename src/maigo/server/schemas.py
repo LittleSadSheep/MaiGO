@@ -268,6 +268,56 @@ class SessionSignalsListOut(BaseModel):
     signals: List[SessionSignalOut] = Field(default_factory=list)
 
 
+class BranchCommandIn(BaseModel):
+    """跨端瞬时控制指令请求（如 QQ 端决定上号后唤醒常驻游戏端）。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    source_branch: str = Field(..., min_length=1, max_length=64)
+    action: Literal["wake", "sleep", "status"] = "wake"
+    reason: str = Field(default="", max_length=400)
+    requester: str = Field(default="", max_length=128)
+    source_scope: str = Field(default="", max_length=256)
+    visibility: Literal["public", "group", "private"] = "group"
+    wait_ms: int = Field(default=6_000, ge=0, le=15_000)
+    ttl_ms: int = Field(default=30_000, ge=1_000, le=120_000)
+
+
+class BranchCommandAckIn(BaseModel):
+    """目标端回执跨端控制指令的执行结果。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    status: Literal["completed", "rejected"] = "completed"
+    outcome: str = Field(default="", max_length=64)
+    message: str = Field(default="", max_length=400)
+
+
+class BranchCommandOut(BaseModel):
+    """跨端控制指令响应对象。"""
+
+    ok: bool = True
+    command_id: str
+    target_branch: str
+    source_branch: str
+    action: str
+    reason: str = ""
+    requester: str = ""
+    status: str
+    outcome: str = ""
+    message: str = ""
+    created_at_ms: int
+    resolved_at_ms: Optional[int] = None
+
+
+class BranchCommandsPendingOut(BaseModel):
+    """目标端拉取待处理跨端控制指令列表响应。"""
+
+    ok: bool = True
+    target_branch: str
+    commands: List[BranchCommandOut] = Field(default_factory=list)
+
+
 class BoardMaterialIn(BaseModel):
     """留言附带的一条材料：链接，或先用临时图片接口上传得到的图片。"""
 
@@ -441,6 +491,7 @@ class ContextViewOut(BaseModel):
     fresh_topics: List[TopicProjectionOut] = Field(default_factory=list)
     open_promises: List[AnchorProjectionOut] = Field(default_factory=list)
     active_sessions: List[ActiveSessionOut] = Field(default_factory=list)
+    active_game_sessions: List[ActiveSessionOut] = Field(default_factory=list)
     save_brief: str = ""
     pending_outbound_signals: List[SessionSignalOut] = Field(default_factory=list)
     board_messages: List[BoardMessageOut] = Field(default_factory=list)

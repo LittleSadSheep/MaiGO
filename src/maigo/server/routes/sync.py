@@ -9,9 +9,10 @@ from typing import Any, AsyncIterator, Dict, List, Optional, Tuple
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
+from maigo.core.commands import BranchCommand
 from maigo.core.context import parse_active_actors
 from maigo.core.ingest import KnowledgeEntityDraft, KnowledgeRelationDraft, SightingRejected
-from maigo.core.interactions import KIND_ARCHIVE, KIND_EVENTS, KIND_KNOWLEDGE, KIND_PULL, KIND_RECALL, KIND_TOPIC, note_interaction
+from maigo.core.interactions import KIND_ARCHIVE, KIND_EVENTS, KIND_KNOWLEDGE, KIND_PULL, KIND_RECALL, KIND_SIGNAL, KIND_TOPIC, note_interaction
 from maigo.core.models import NewEpisodeRecord, SightingDraft
 from maigo.core.privacy import normalize_visibility, sanitize_for_model
 from maigo.runtime import get_logger
@@ -22,6 +23,10 @@ from maigo.server.schemas import (
     AnchorProjectionOut,
     ArchiveIngestIn,
     ArchiveIngestOut,
+    BranchCommandAckIn,
+    BranchCommandIn,
+    BranchCommandOut,
+    BranchCommandsPendingOut,
     ContextViewOut,
     EventIn,
     EventsBatchIn,
@@ -228,6 +233,22 @@ async def get_context_view(
                 live_status=s.live_status,
             )
             for s in proj.active_sessions
+        ],
+        active_game_sessions=[
+            ActiveSessionOut(
+                checkout_id=s.checkout_id,
+                branch_id=s.branch_id,
+                external_session_id=s.external_session_id,
+                title=s.title,
+                platform=s.platform,
+                room_id=s.room_id,
+                segment_title=s.segment_title,
+                save_id=s.save_id,
+                started_at_ms=s.started_at_ms,
+                last_heartbeat_ms=s.last_heartbeat_ms,
+                live_status=s.live_status,
+            )
+            for s in proj.active_game_sessions
         ],
         save_brief=proj.save_brief,
         pending_outbound_signals=[
@@ -572,3 +593,98 @@ async def stream_notifications(ctx: CtxDep) -> StreamingResponse:
             ctx.broker.unsubscribe(queue)
 
     return StreamingResponse(_gen(), media_type="text/event-stream")
+
+
+def _command_to_out(cmd: BranchCommand) -> BranchCommandOut:
+    """把内存态跨端控制指令快照映射为 HTTP 响应模型。"""
+    return BranchCommandOut(
+        ok=True,
+        command_id=cmd.command_id,
+        target_branch=cmd.target_branch,
+        source_branch=cmd.source_branch,
+        action=cmd.action,
+        reason=cmd.reason,
+        requester=cmd.requester,
+        status=cmd.status,
+        outcome=cmd.outcome,
+        message=cmd.message,
+        created_at_ms=cmd.created_at_ms,
+        resolved_at_ms=cmd.resolved_at_ms,
+    )
+
+
+@router.post("/api/v1/branches/{target_branch}/commands", response_model=BranchCommandOut)
+async def dispatch_branch_command(
+    target_branch: str,
+    payload: BranchCommandIn,
+    ctx: CtxDep,
+) -> BranchCommandOut:
+    """向指定常驻端派发跨端控制指令（经 SSE 秒推，支持同步等待回执且超时作废）。"""
+    clean_target = target_branch.strip().lower()
+    if not clean_target:
+        raise HTTPException(status_code=400, detail="目标分支标识不能为空")
+    known_ext_ids = await ctx.db.run(
+        lambda c: [item.external_id for item in ctx.persons_repo.list_all_identities(c)]
+    )
+    clean_reason = sanitize_for_model(payload.reason, known_ext_ids)
+    clean_requester = sanitize_for_model(payload.requester, known_ext_ids)
+    cmd = await ctx.branch_commands.dispatch(
+        target_branch=clean_target,
+        source_branch=payload.source_branch,
+        action=payload.action,
+        reason=clean_reason,
+        requester=clean_requester,
+        source_scope=payload.source_scope,
+        visibility=normalize_visibility(payload.visibility, default="group"),
+        wait_ms=payload.wait_ms,
+        ttl_ms=payload.ttl_ms,
+    )
+    # 往来要点只记目标端、动作与结果码，绝不落具体聊天内容或称呼
+    note_interaction(
+        kind=KIND_SIGNAL,
+        branch_id=payload.source_branch.strip(),
+        scope=payload.visibility,
+        summary=f"跨端指令 {clean_target} · {cmd.action} -> {cmd.outcome or cmd.status}",
+    )
+    return _command_to_out(cmd)
+
+
+@router.get("/api/v1/branches/{target_branch}/commands/pending", response_model=BranchCommandsPendingOut)
+async def list_pending_branch_commands(
+    target_branch: str,
+    ctx: CtxDep,
+) -> BranchCommandsPendingOut:
+    """目标端拉取待处理的跨端控制指令（供 SSE 断线兜底轮询）。"""
+    clean_target = target_branch.strip().lower()
+    pending = ctx.branch_commands.list_pending(clean_target)
+    return BranchCommandsPendingOut(
+        ok=True,
+        target_branch=clean_target,
+        commands=[_command_to_out(item) for item in pending],
+    )
+
+
+@router.post("/api/v1/branches/{target_branch}/commands/{command_id}/ack", response_model=BranchCommandOut)
+async def ack_branch_command(
+    target_branch: str,
+    command_id: str,
+    payload: BranchCommandAckIn,
+    ctx: CtxDep,
+) -> BranchCommandOut:
+    """目标端回执跨端控制指令结果，立即唤醒正在等待的发起端。"""
+    clean_target = target_branch.strip().lower()
+    updated = ctx.branch_commands.ack(
+        target_branch=clean_target,
+        command_id=command_id,
+        status=payload.status,
+        outcome=payload.outcome,
+        message=payload.message,
+    )
+    if updated is None:
+        raise HTTPException(status_code=404, detail=f"跨端指令不存在: {command_id}")
+    note_interaction(
+        kind=KIND_SIGNAL,
+        branch_id=clean_target,
+        summary=f"指令回执 {updated.action} -> {updated.outcome or updated.status}",
+    )
+    return _command_to_out(updated)

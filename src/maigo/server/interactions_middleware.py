@@ -63,6 +63,8 @@ _API_ROUTES: List[Tuple[str, Tuple[str, ...], str]] = [
     ("GET", ("api", "v1", "media", "{*}"), "media"),
     ("POST", ("api", "v1", "board", "messages"), "board"),
     ("GET", ("api", "v1", "board", "materials", "{*}"), "media"),
+    ("POST", ("api", "v1", "branches", "{*}", "commands"), "signal"),
+    ("POST", ("api", "v1", "branches", "{*}", "commands", "{*}", "ack"), "signal"),
 ]
 
 
@@ -178,6 +180,9 @@ def decide_recording(method: str, path: str) -> Optional[_Decision]:
     """
     clean_path = path.rstrip("/") or path
     if clean_path.startswith("/api/v1/stream/") or clean_path == "/health":
+        return None
+    # 目标端轮询待处理指令属于高频心跳兜底，不记进往来记录避免刷屏
+    if method.upper() == "GET" and clean_path.startswith("/api/v1/branches/") and clean_path.endswith("/commands/pending"):
         return None
     if clean_path == "/mcp" or clean_path.startswith("/mcp/"):
         # MCP 请求只有没进工具分发、状态码不小于 400 时才在入口记一条；工具调用自己记

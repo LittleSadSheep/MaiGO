@@ -19,6 +19,7 @@ from maigo.core import (
     ViewProjector,
 )
 from maigo.core.board import BoardService
+from maigo.core.commands import BranchCommandHub
 from maigo.core.ingest import EventIngestService
 from maigo.core.interactions import InteractionLog
 from maigo.core.interests import InterestEngine
@@ -111,6 +112,7 @@ class MaiGOContext:
     event_ingest: EventIngestService = field(init=False)
     session_use_cases: SessionUseCases = field(init=False)
     board: BoardService = field(init=False)
+    branch_commands: BranchCommandHub = field(init=False)
 
     def __post_init__(self) -> None:
         # 往来记录器：注入广播回调后由后台协程节流推送 interaction_logged 给看板；
@@ -175,6 +177,11 @@ class MaiGOContext:
             ingest=self.event_ingest,
             temp_store=self.media_store,
             durable_store=self.durable_media_store,
+            notifier=self.broker.publish,
+        )
+        # 跨端瞬时控制指令中枢：供 QQ 端唤醒游戏端等实时协同，经 SSE 推送并支持同步回执
+        self.branch_commands = BranchCommandHub(
+            clock_ms=self.clock_ms,
             notifier=self.broker.publish,
         )
 

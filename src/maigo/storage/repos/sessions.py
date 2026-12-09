@@ -206,6 +206,26 @@ class SessionRepo:
         ).fetchall()
         return [_row_to_checkout(row) for row in rows]
 
+    def list_active_game_sessions(
+        self,
+        conn: sqlite3.Connection,
+        *,
+        stale_before_ms: int,
+    ) -> List[CheckoutSessionRow]:
+        """列出进行中且心跳新鲜的非直播游戏游玩场次（与正式直播场次隔离，不触发开播喊人）。"""
+        rows = conn.execute(
+            """
+            SELECT * FROM checkout_sessions
+            WHERE active = 1
+              AND kind = 'rehearsal'
+              AND (lower(platform) = 'minecraft' OR lower(branch_id) IN ('maicraft', 'mc_runner'))
+              AND last_heartbeat_ms >= ?
+            ORDER BY started_at_ms DESC
+            """,
+            (int(stale_before_ms),),
+        ).fetchall()
+        return [_row_to_checkout(row) for row in rows]
+
     def list_recent_checkouts(
         self,
         conn: sqlite3.Connection,

@@ -334,11 +334,18 @@ class SessionUseCases:
                             )
                         ],
                     )
+                    # 若已绑定跨端人物（或点名了某人），绑定到对应对象，确保仅向该对象或本人提醒
+                    resolved_pid = self._identity.resolve_target_person_id_sync(
+                        conn,
+                        text=f"{clean_content}\n{clean_requester}",
+                    )
                     existing_prom = self._anchors_repo.find_by_content(
                         conn, anchor_type="promise", content=clean_content[:400]
                     )
                     if existing_prom is not None:
                         prom_id = existing_prom.id
+                        if existing_prom.target_person_id is None and resolved_pid is not None:
+                            self._anchors_repo.update(conn, existing_prom.id, target_person_id=resolved_pid)
                     else:
                         src_eid = ev_res.inserted_ids[0] if ev_res.inserted_ids else None
                         created_prom = self._anchors_repo.create(
@@ -349,6 +356,7 @@ class SessionUseCases:
                             source_event_id=src_eid,
                             branch_id=source_branch,
                             visibility=vis,
+                            target_person_id=resolved_pid,
                             status="open",
                             note=f"离线托付自{clean_requester}" if clean_requester and vis != "private" else "",
                         )
@@ -770,6 +778,12 @@ class SessionUseCases:
                         ],
                     )
                     if ev_res.inserted_ids:
+                        resolved_pid = getattr(prom, "target_person_id", None)
+                        if resolved_pid is None:
+                            resolved_pid = self._identity.resolve_target_person_id_sync(
+                                conn,
+                                text=f"{prom.content}\n{prom.note}",
+                            )
                         self._anchors_repo.create(
                             conn,
                             anchor_type="promise",
@@ -779,6 +793,7 @@ class SessionUseCases:
                             branch_id=session.branch_id,
                             visibility=session.visibility,
                             save_id=prom.save_id or target_save,
+                            target_person_id=resolved_pid,
                             status=prom.status,
                             note=prom.note,
                         )
@@ -822,6 +837,10 @@ class SessionUseCases:
                     )
                     src_eid = ev_sig.inserted_ids[0] if ev_sig.inserted_ids else None
                     note_text = sig.reply_note or "上场直播结束前未及办完，留待下场继续"
+                    resolved_pid = self._identity.resolve_target_person_id_sync(
+                        conn,
+                        text=f"{sig.content}\n{sig.requester}\n{note_text}",
+                    )
                     self._anchors_repo.create(
                         conn,
                         anchor_type="promise",
@@ -831,6 +850,7 @@ class SessionUseCases:
                         branch_id=sig.source_branch,
                         visibility=sig.visibility,
                         save_id=target_save,
+                        target_person_id=resolved_pid,
                         status="open",
                         note=note_text[:400],
                     )

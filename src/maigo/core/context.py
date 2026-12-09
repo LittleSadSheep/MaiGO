@@ -125,6 +125,8 @@ class AnchorProjection:
     status: str
     source_branch: str
     save_id: Optional[str]
+    target_person_id: Optional[int] = None
+    target_person_name: str = ""
 
 
 @dataclass(frozen=True)
@@ -270,8 +272,14 @@ class ViewProjector:
             stances = self._anchors.list_anchors(
                 conn, anchor_type="stance", statuses=["active"], visibilities=vis_allowed, save_id=save_id, limit=12
             )
+            is_chat_only_branch = branch_id.strip().lower() == "maibot" and not (save_id or "").strip()
             promises = self._anchors.list_anchors(
-                conn, anchor_type="promise", statuses=["open"], visibilities=vis_allowed, save_id=save_id, limit=12
+                conn,
+                anchor_type="promise",
+                statuses=["open"],
+                visibilities=vis_allowed,
+                save_id=save_id,
+                limit=32 if is_chat_only_branch else 12,
             )
             stable_interests = self._interests.list_stable_for_brief(conn, limit=10)
             # 拉取当前场合可见的近期排期与远期预告（按当前作息日展开，同日无增改时稳定背景逐字节一致）
@@ -300,6 +308,7 @@ class ViewProjector:
                 current_day=current_day,
                 vis_allowed=vis_allowed,
             )
+            # 纯群聊分支不把个人约定全局摊进系统提示词，避免对着全群循环惦记某一个人的事
             stable_text = self._render_stable_brief(
                 current_day=current_day,
                 arcs=arcs,
@@ -308,6 +317,7 @@ class ViewProjector:
                 wake_hint=wake_hint,
                 stances=stances,
                 promises=promises,
+                include_promises=not is_chat_only_branch,
                 stable_interests=stable_interests,
                 upcoming_schedule=upcoming_occs,
                 schedule_window_start=sched_start,
@@ -410,6 +420,22 @@ class ViewProjector:
                 for item in ranked_topics:
                     topics_proj.append(self._to_topic_projection(item, branch_id=branch_id, all_ext_ids=all_ext_ids))
 
+            active_person_ids = (
+                self._identity.resolve_active_person_ids_sync(conn, active_actors)
+                if active_actors
+                else set()
+            )
+            person_names = self._identity.person_name_map_sync(conn)
+            # 纯群聊分支仅向当前在场当事人投放绑定于其本人名下的约定，其余人不在场时自动保持沉默
+            visible_promises = (
+                [
+                    p
+                    for p in promises
+                    if p.target_person_id is not None and p.target_person_id in active_person_ids
+                ][:12]
+                if is_chat_only_branch
+                else promises
+            )
             promise_projs = [
                 AnchorProjection(
                     id=p.id,
@@ -418,8 +444,14 @@ class ViewProjector:
                     status=p.status,
                     source_branch=p.branch_id,
                     save_id=p.save_id,
+                    target_person_id=p.target_person_id,
+                    target_person_name=(
+                        sanitize_for_model(person_names.get(p.target_person_id, ""), all_ext_ids)
+                        if p.target_person_id is not None
+                        else ""
+                    ),
                 )
-                for p in promises
+                for p in visible_promises
             ]
 
             save_brief = ""
@@ -541,6 +573,7 @@ class ViewProjector:
         wake_hint: str,
         stances: Sequence[PersonaAnchorRow],
         promises: Sequence[PersonaAnchorRow],
+        include_promises: bool = True,
         stable_interests: Sequence[InterestProfileRow] = (),
         upcoming_schedule: Sequence[ScheduleOccurrence],
         schedule_window_start: str,
@@ -618,7 +651,7 @@ class ViewProjector:
             ]
             sections.append("【近期观点与偏好】\n" + "\n".join(stance_lines))
 
-        if promises:
+        if include_promises and promises:
             promise_lines = [
                 f"- [约#{item.id}] {sanitize_for_model(item.content, known_external_ids)}"
                 f"（在{branch_label(item.branch_id)}答应）"

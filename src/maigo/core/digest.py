@@ -768,12 +768,20 @@ class ChronicleSynthesizer:
                     continue
 
             target_pid = cand.target_person_id
-            if target_pid is None and len(src.actors) == 1:
-                ident = self._identity.get_identity_sync(
-                    conn, platform=src.actors[0].platform, external_id=src.actors[0].external_id
+            if target_pid is None:
+                # 优先从约定文案/备注的点名识别对象，不明显时再回退到唯一在场关联账号
+                target_pid = self._identity.resolve_target_person_id_sync(
+                    conn,
+                    actors=src.actors,
+                    text=f"{clean_content}\n{cand.note}",
                 )
-                if ident is not None:
-                    target_pid = ident.person_id
+
+            # AnchorCandidate.status 默认值为 "active"；按类型归正为约定 open / 立场 active，避免未兑现约定隐身
+            raw_status = cand.status if cand.status in ("active", "open", "closed", "void") else None
+            if resolved_type == "promise" and raw_status == "active":
+                raw_status = "open"
+            elif resolved_type == "stance" and raw_status == "open":
+                raw_status = "active"
 
             created_row = self._anchors.create(
                 conn,
@@ -785,7 +793,7 @@ class ChronicleSynthesizer:
                 visibility=src.visibility,
                 save_id=cand.save_id or src.save_id,
                 target_person_id=target_pid,
-                status=cand.status if cand.status in ("active", "open", "closed", "void") else None,
+                status=raw_status,
                 note=sanitize_for_model(cand.note, known_external_ids),
             )
             created += 1

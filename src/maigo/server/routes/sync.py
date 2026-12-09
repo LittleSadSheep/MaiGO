@@ -208,6 +208,8 @@ async def get_context_view(
                 status=a.status,
                 source_branch=a.source_branch,
                 save_id=a.save_id,
+                target_person_id=a.target_person_id,
+                target_person_name=a.target_person_name,
             )
             for a in proj.open_promises
         ],

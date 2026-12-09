@@ -104,6 +104,93 @@ class IdentityService:
         """按平台与外部账号查找已绑定身份，未绑定返回 None。"""
         return self._persons.get_identity(conn, platform=platform, external_id=external_id)
 
+    def resolve_target_person_id_sync(
+        self,
+        conn: sqlite3.Connection,
+        *,
+        actors: Sequence[object] = (),
+        text: str = "",
+        exclude_person_ids: Sequence[int] = (),
+    ) -> Optional[int]:
+        """从文本显式点名或单一在场对象中解析唯一关联的 `person_id`。"""
+        # 1. 优先从约定文案或备注中匹配唯一人物主称或已绑定外部昵称，避免群内多人混提或由A转述B时错绑
+        excluded = {int(pid) for pid in exclude_person_ids}
+        clean_text = text.strip().lower()
+        if clean_text:
+            persons = self._persons.list_persons(conn)
+            identities = self._persons.list_all_identities(conn)
+            names_by_pid: Dict[int, set[str]] = {}
+            for person in persons:
+                if person.id in excluded:
+                    continue
+                bucket = names_by_pid.setdefault(person.id, set())
+                dn = person.display_name.strip()
+                if len(dn) >= 2 and not dn.isdigit():
+                    bucket.add(dn.lower())
+            for ident in identities:
+                if ident.person_id in excluded or ident.person_id not in names_by_pid:
+                    continue
+                ext_name = ident.external_name.strip()
+                if len(ext_name) >= 2 and not ext_name.isdigit():
+                    names_by_pid[ident.person_id].add(ext_name.lower())
+            matched_by_text = {
+                pid
+                for pid, aliases in names_by_pid.items()
+                if any(alias in clean_text for alias in aliases)
+            }
+            if len(matched_by_text) == 1:
+                return next(iter(matched_by_text))
+            if len(matched_by_text) > 1:
+                return None
+
+        # 2. 文本未明确点名时，回退到参与对象列表中唯一已绑定且未被遗忘的账号
+        resolved_by_actors: set[int] = set()
+        for actor in actors:
+            plat = ""
+            ext_id = ""
+            if isinstance(actor, (tuple, list)) and len(actor) >= 2:
+                plat = str(actor[0] or "").strip()
+                ext_id = str(actor[1] or "").strip()
+            elif isinstance(actor, dict):
+                plat = str(actor.get("platform") or "").strip()
+                ext_id = str(actor.get("external_id") or "").strip()
+            else:
+                plat = str(getattr(actor, "platform", "") or "").strip()
+                ext_id = str(getattr(actor, "external_id", "") or "").strip()
+            if not plat or not ext_id:
+                continue
+            if self._persons.is_forgotten_hash(conn, self.hash_identity(plat, ext_id)):
+                continue
+            ident = self.get_identity_sync(conn, platform=plat, external_id=ext_id)
+            if ident is not None and ident.person_id not in excluded:
+                resolved_by_actors.add(ident.person_id)
+        if len(resolved_by_actors) == 1:
+            return next(iter(resolved_by_actors))
+        return None
+
+    def resolve_active_person_ids_sync(
+        self,
+        conn: sqlite3.Connection,
+        active_actors: Sequence[Tuple[str, str]],
+    ) -> set[int]:
+        """把在场平台账号列表解析为已绑定且未遗忘的 `person_id` 集合。"""
+        active_pids: set[int] = set()
+        for plat, ext_id in active_actors:
+            p = str(plat or "").strip()
+            e = str(ext_id or "").strip()
+            if not p or not e:
+                continue
+            if self._persons.is_forgotten_hash(conn, self.hash_identity(p, e)):
+                continue
+            ident = self.get_identity_sync(conn, platform=p, external_id=e)
+            if ident is not None:
+                active_pids.add(ident.person_id)
+        return active_pids
+
+    def person_name_map_sync(self, conn: sqlite3.Connection) -> Dict[int, str]:
+        """返回全量 `person_id -> display_name` 映射，供上下文视图标注在场约定对象。"""
+        return {p.id: p.display_name.strip() for p in self._persons.list_persons(conn) if p.display_name.strip()}
+
     async def create_person(
         self,
         *,

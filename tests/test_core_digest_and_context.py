@@ -1198,3 +1198,175 @@ async def test_maibot_chat_retrospective_does_not_advance_game_arc_or_echo_world
 
     await db.run(_verify)
     await db.close()
+
+
+async def test_chat_branch_isolates_person_promises_and_slims_stable_brief(tmp_path) -> None:
+    """验证对单人的约定自动绑定 target_person_id，且纯群聊分支精简 stable_brief 并按在场人物隔离约定。"""
+    clock = MutableClock(_ms(2026, 12, 9, 10, 0))
+    db = MaiGODatabase(tmp_path / "promise_iso.sqlite3", clock_ms=clock)
+    await db.initialize()
+    identity = IdentityService(db, clock_ms=clock)
+    event_repo = ExperienceEventRepo(clock_ms=clock)
+    anchors_repo = PersonaAnchorRepo(clock_ms=clock)
+    projector = ViewProjector(
+        db,
+        identity=identity,
+        clock_ms=clock,
+        retrieval=HybridRecallService(db, identity=identity, clock_ms=clock),
+    )
+
+    person_a = await identity.create_person(display_name="角色甲")
+    await identity.bind_identity(person_id=person_a.id, platform="qq", external_id="8100001", external_name="群友甲")
+    person_b = await identity.create_person(display_name="角色乙")
+    await identity.bind_identity(person_id=person_b.id, platform="qq", external_id="8100002", external_name="群友乙")
+
+    # 1. 多人在场时文案点名角色甲 -> 绑定到角色甲；仅角色乙在场且未点名 -> 回退绑定到角色乙
+    def _seed_events(conn: sqlite3.Connection) -> tuple[int, int]:
+        res = event_repo.ingest_batch(
+            conn,
+            [
+                NewExperienceEvent(
+                    idempotency_key="iso-ev-a",
+                    branch_id="maibot",
+                    occurred_at_ms=_ms(2026, 12, 9, 9, 40),
+                    kind="promise_update",
+                    actor_role="self",
+                    visibility="group",
+                    context_scope="group:888001",
+                    summary="答应给角色甲发新截图",
+                    verbatim="好呀，明天把角色甲要的截图发群里",
+                    actors=[
+                        ActorRef(platform="qq", external_id="8100001", display_name="群友甲"),
+                        ActorRef(platform="qq", external_id="8100002", display_name="群友乙"),
+                    ],
+                ),
+                NewExperienceEvent(
+                    idempotency_key="iso-ev-b",
+                    branch_id="maibot",
+                    occurred_at_ms=_ms(2026, 12, 9, 9, 45),
+                    kind="promise_update",
+                    actor_role="self",
+                    visibility="group",
+                    context_scope="group:888001",
+                    summary="记得帮他看一下工作台合成表",
+                    verbatim="没问题，等我上游戏帮你看工作台",
+                    actors=[ActorRef(platform="qq", external_id="8100002", display_name="群友乙")],
+                ),
+            ],
+        )
+        anchors_repo.create(
+            conn,
+            anchor_type="promise",
+            content="全局还没打通下界要塞",
+            verbatim="回头一起把下界要塞打通",
+            source_event_id=None,
+            branch_id="amaidesu",
+            visibility="public",
+            save_id="save-demo-1",
+            status="open",
+        )
+        return res.inserted_ids[0], res.inserted_ids[1]
+
+    ev_a_id, ev_b_id = await db.run(_seed_events)
+
+    class _PromiseBindLLM:
+        async def summarize_slot_with_context(
+            self,
+            *,
+            day_key,
+            slot_key,
+            events,
+            existing_stances=(),
+            existing_arcs=(),
+            persona_name="麦麦",
+        ):
+            del day_key, slot_key, events, existing_stances, existing_arcs, persona_name
+            return SlotSynthesisDraft(
+                body="12月9日上午和群友聊了几句承诺的事项。",
+                public_body="12月9日上午和群友聊了几句。",
+                group_body="12月9日上午和群友聊了几句承诺的事项。",
+                anchors=[
+                    AnchorCandidate(
+                        anchor_type="promise",
+                        content="记得把截图发给角色甲",
+                        source_event_id=ev_a_id,
+                    ),
+                    AnchorCandidate(
+                        anchor_type="promise",
+                        content="下次上游戏帮着看下工作台合成表",
+                        source_event_id=ev_b_id,
+                    ),
+                ],
+            )
+
+    synth = ChronicleSynthesizer(
+        db,
+        identity=identity,
+        config=SynthesizerConfig(auto_background=False),
+        clock_ms=clock,
+        llm_client=_PromiseBindLLM(),
+    )
+    await synth.synthesize_pending()
+
+    open_rows = await db.run(lambda c: anchors_repo.list_anchors(c, anchor_type="promise", statuses=["open"], limit=10))
+    by_content = {row.content: row for row in open_rows}
+    assert by_content["记得把截图发给角色甲"].target_person_id == person_a.id
+    assert by_content["下次上游戏帮着看下工作台合成表"].target_person_id == person_b.id
+    assert by_content["全局还没打通下界要塞"].target_person_id is None
+
+    # 2. 纯群聊分支（branch_id=maibot 且无 save_id）：stable_brief 省略个人约定块，fast 层仅投放在场者本人约定
+    chat_idle = await projector.build_context(
+        branch_id="maibot",
+        target_visibility="group",
+        context_scope="group:888001",
+        active_actors=(),
+        save_id=None,
+    )
+    assert "【跨端还惦记的约定】" not in (chat_idle.stable_brief or "")
+    assert chat_idle.open_promises == []
+
+    chat_a = await projector.build_context(
+        branch_id="maibot",
+        target_visibility="group",
+        context_scope="group:888001",
+        active_actors=[("qq", "8100001")],
+        save_id=None,
+    )
+    assert chat_a.brief_etag == chat_idle.brief_etag
+    assert [p.content for p in chat_a.open_promises] == ["记得把截图发给角色甲"]
+    assert chat_a.open_promises[0].target_person_id == person_a.id
+    assert chat_a.open_promises[0].target_person_name == "角色甲"
+
+    chat_b = await projector.build_context(
+        branch_id="maibot",
+        target_visibility="group",
+        context_scope="group:888001",
+        active_actors=[("qq", "8100002")],
+        save_id=None,
+    )
+    assert [p.content for p in chat_b.open_promises] == ["下次上游戏帮着看下工作台合成表"]
+    assert chat_b.open_promises[0].target_person_id == person_b.id
+    assert chat_b.open_promises[0].target_person_name == "角色乙"
+
+    # 3. 带 save_id 查询或 amaidesu 直播主分支保留完整稳定约定提示与全局约定列表
+    chat_with_save = await projector.build_context(
+        branch_id="maibot",
+        target_visibility="group",
+        context_scope="group:888001",
+        active_actors=(),
+        save_id="save-demo-1",
+    )
+    assert "【跨端还惦记的约定】" in (chat_with_save.stable_brief or "")
+    assert len(chat_with_save.open_promises) == 3
+
+    live_view = await projector.build_context(
+        branch_id="amaidesu",
+        target_visibility="public",
+        context_scope="live:room1",
+        active_actors=(),
+        save_id=None,
+    )
+    assert "【跨端还惦记的约定】" in (live_view.stable_brief or "")
+    assert len(live_view.open_promises) == 3
+
+    await db.close()

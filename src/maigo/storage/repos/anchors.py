@@ -245,8 +245,9 @@ class PersonaAnchorRepo:
         status: Optional[str] = None,
         note: Optional[str] = None,
         superseded_by_id: Optional[int] = None,
+        target_person_id: Optional[int] = None,
     ) -> Optional[PersonaAnchorRow]:
-        """部分更新锚点内容、状态（如兑现 closed / 误记 void / 演化 superseded / 陈年 stale）或备注。"""
+        """部分更新锚点内容、状态（如兑现 closed / 误记 void / 演化 superseded / 陈年 stale）、备注或关联对象。"""
         existing = self.get_by_id(conn, anchor_id)
         if existing is None:
             return None
@@ -254,14 +255,15 @@ class PersonaAnchorRepo:
         new_status = existing.status if status is None else status
         new_note = existing.note if note is None else note
         new_superseded_by = existing.superseded_by_id if superseded_by_id is None else superseded_by_id
+        new_target_person_id = existing.target_person_id if target_person_id is None else int(target_person_id)
         now = int(self._clock_ms())
         conn.execute(
             """
             UPDATE persona_anchors
-            SET content = ?, status = ?, note = ?, superseded_by_id = ?, updated_at_ms = ?
+            SET content = ?, status = ?, note = ?, superseded_by_id = ?, target_person_id = ?, updated_at_ms = ?
             WHERE id = ?
             """,
-            (new_content, new_status, new_note, new_superseded_by, now, int(anchor_id)),
+            (new_content, new_status, new_note, new_superseded_by, new_target_person_id, now, int(anchor_id)),
         )
         return self.get_by_id(conn, anchor_id)
 

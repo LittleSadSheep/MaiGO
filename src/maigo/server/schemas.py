@@ -140,6 +140,8 @@ class AnchorProjectionOut(BaseModel):
     status: str
     source_branch: str
     save_id: Optional[str] = None
+    target_person_id: Optional[int] = None
+    target_person_name: str = ""
 
 
 class ActiveSessionOut(BaseModel):

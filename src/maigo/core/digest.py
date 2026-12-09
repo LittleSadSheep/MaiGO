@@ -54,6 +54,14 @@ if TYPE_CHECKING:
 
 logger = get_logger("services.synthesizer")
 
+# 用于判定两条相似观点表述是否存在正反极性冲突，避免把相反态度误合并跳过
+_NEG_STANCE_RE = re.compile(r"(?:反对|讨厌|不喜欢|不太喜欢|不爱|不支持|反感|拒绝|别再|不要再)")
+
+
+def _has_opposite_stance_polarity(text_a: str, text_b: str) -> bool:
+    """判断两段观点文字是否在否定/反对极性上存在明显一正一反冲突。"""
+    return bool(_NEG_STANCE_RE.search(text_a)) != bool(_NEG_STANCE_RE.search(text_b))
+
 
 def build_synthesis_summary(trigger: str, report: SynthesisReport) -> str:
     """把一轮整理的触发来源与各项数量拼成往来记录要点（只接数量不为 0 的段）。
@@ -748,11 +756,25 @@ class ChronicleSynthesizer:
                     updated += 1
                 continue
 
-            existing = (
-                self._anchors.find_similar(conn, anchor_type=resolved_type, content=clean_content)
-                if resolved_type == "promise"
-                else self._anchors.find_by_content(conn, anchor_type=resolved_type, content=clean_content)
-            )
+            if cand.supersedes_id is not None:
+                existing = self._anchors.find_by_content(
+                    conn, anchor_type=resolved_type, content=clean_content
+                )
+            elif resolved_type == "promise":
+                existing = self._anchors.find_similar(
+                    conn, anchor_type=resolved_type, content=clean_content
+                )
+            else:
+                # 立场除字面精确去重外，补充同极性高度相似查重，避免同日群聊同意思连铸多条“反对瞎起外号”
+                existing = self._anchors.find_by_content(
+                    conn, anchor_type=resolved_type, content=clean_content
+                )
+                if existing is None:
+                    sim_cand = self._anchors.find_similar(
+                        conn, anchor_type=resolved_type, content=clean_content, min_score=0.56
+                    )
+                    if sim_cand is not None and not _has_opposite_stance_polarity(clean_content, sim_cand.content):
+                        existing = sim_cand
             if existing is not None:
                 if cand.status in ("closed", "void") and existing.status != cand.status:
                     self._anchors.update(conn, existing.id, status=cand.status, note=cand.note or existing.note)

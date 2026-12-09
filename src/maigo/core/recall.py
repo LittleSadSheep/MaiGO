@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from array import array
 from collections import OrderedDict
 from dataclasses import dataclass
@@ -477,7 +478,13 @@ class HybridRecallService:
         self._vector_cache[model_name] = index
         return index
 
-    async def _embed_query_cached(self, query_clean: str, now_ms_val: int) -> Optional[List[float]]:
+    async def _embed_query_cached(
+        self,
+        query_clean: str,
+        now_ms_val: int,
+        *,
+        timeout_s: Optional[float] = None,
+    ) -> Optional[List[float]]:
         """对查询句的语义向量做短时 LRU 缓存，避免相同/重复追问反复等待远端 Embedding RTT。"""
         if self._client is None or not query_clean:
             return None
@@ -490,7 +497,12 @@ class HybridRecallService:
                 return vec
             self._query_vec_cache.pop(cache_key, None)
 
-        vecs = await self._client.embed_texts([query_clean])
+        try:
+            coro = self._client.embed_texts([query_clean])
+            vecs = await asyncio.wait_for(coro, timeout=timeout_s) if timeout_s is not None else await coro
+        except asyncio.TimeoutError:
+            logger.debug(f"高置信预召回查询向量化超过 {timeout_s}s 预算，自动降级为单机 FTS5 稀疏检索")
+            return None
         if not vecs or not vecs[0]:
             return None
         self._query_vec_cache[cache_key] = (now_ms_val, vecs[0])
@@ -924,11 +936,15 @@ class HybridRecallService:
 
         all_ext_ids, candidates = await self._db.run(_sparse_collect)
 
-        # 语义向量召回分支（配置模型且成功向量化时启用，命中缓存秒回，失败静默降级纯稀疏；纯 schedule 筛不走向量）
+        # 语义向量召回分支：高置信自动预召回限制 0.9s 向量计算预算，超时立即优雅降级为已收集的 FTS5 稀疏命中
         query_vec: Optional[List[float]] = (
             None
             if (src_filter is not None and src_filter.schedule_only)
-            else await self._embed_query_cached(effective_query, now)
+            else await self._embed_query_cached(
+                effective_query,
+                now,
+                timeout_s=0.9 if high_confidence_only else None,
+            )
         )
 
         cos_floor = _HIGH_CONF_COSINE_SCORE if high_confidence_only else _MIN_COSINE_SCORE

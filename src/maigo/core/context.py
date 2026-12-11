@@ -402,6 +402,7 @@ class ViewProjector:
                 board_messages=board_rows,
                 target_visibility=vis_level,
                 known_external_ids=all_ext_ids,
+                now_ms=now,
             )
 
             # 3. 在场人物摘要与全量目录（已脱敏、已排除遗忘名单）
@@ -745,6 +746,7 @@ class ViewProjector:
         board_messages: Sequence[BoardMessageRow] = (),
         target_visibility: str,
         known_external_ids: Sequence[str],
+        now_ms: int = 0,
     ) -> str:
         """渲染面向请求尾部的实时动态（含在播态与实时游戏近况、待办回执、提及本端的留言、刚下播态与高信号近期事件）。"""
         parts: List[str] = []
@@ -765,7 +767,26 @@ class ViewProjector:
                 plat = sess.platform or "直播平台"
                 title_part = f"《{sanitize_for_model(sess.title, known_external_ids)}》" if sess.title else ""
                 seg_part = f"，当前环节：{sess.segment_title}" if sess.segment_title else ""
-                parts.append(f"你此刻正在{plat}开直播（你自己是主播）{title_part}{seg_part}，正边播边看副屏消息。")
+                phase = str(getattr(sess, "phase", "live") or "live").strip().lower()
+                if phase == "prelive":
+                    # 候场倒计时：直播端还没正式开演，其他端应当知道她正在做准备、观众尚未入场
+                    remaining_text = ""
+                    ends_ms = getattr(sess, "countdown_ends_at_ms", None)
+                    if isinstance(ends_ms, int) and ends_ms > 0 and now_ms > 0:
+                        remaining_min = max(0, round((ends_ms - now_ms) / 60_000))
+                        remaining_text = f"，还有约 {remaining_min} 分钟正式开播" if remaining_min > 0 else "，即将正式开播"
+                    parts.append(
+                        f"你此刻正在{plat}候场倒计时、准备开播{title_part}{seg_part}{remaining_text}，"
+                        "正边做准备边看副屏消息。"
+                    )
+                elif phase == "maintenance":
+                    # 直播中临时维护：直播没结束，只是暂时离开正式画面处理技术问题
+                    parts.append(
+                        f"你此刻正在{plat}开直播{title_part}{seg_part}，眼下临时切到维护调整状态"
+                        "（在处理技术问题），观众还在等，稍后会回到正式画面。"
+                    )
+                else:
+                    parts.append(f"你此刻正在{plat}开直播（你自己是主播）{title_part}{seg_part}，正边播边看副屏消息。")
                 live_st = sess.live_status if isinstance(sess.live_status, dict) else {}
                 cur_act = sanitize_for_model(str(live_st.get("current_activity") or "").strip(), known_external_ids)
                 if cur_act:

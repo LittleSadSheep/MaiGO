@@ -504,6 +504,27 @@ def _migrate_v9(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
+def _migrate_v10(conn: sqlite3.Connection) -> None:
+    """升级版本 10：为签出场次补充直播阶段、候场倒计时与直播间地址三列。
+
+    直播端在开播前可选地先进入候场倒计时（``phase='prelive'``），并在倒计时
+    结束后经心跳把阶段切回 ``live``；直播中若临时处理技术问题可切到
+    ``maintenance``。这三列全部带默认值，旧库升级即等价于“这些端一直是正式
+    直播态”，其他接入端行为不受影响。
+    """
+    cols = _column_names(conn, "checkout_sessions")
+    if "phase" not in cols:
+        conn.execute(
+            "ALTER TABLE checkout_sessions ADD COLUMN phase TEXT NOT NULL DEFAULT 'live' "
+            "CHECK (phase IN ('prelive', 'live', 'maintenance'))"
+        )
+    if "countdown_ends_at_ms" not in cols:
+        conn.execute("ALTER TABLE checkout_sessions ADD COLUMN countdown_ends_at_ms INTEGER")
+    if "stream_url" not in cols:
+        conn.execute("ALTER TABLE checkout_sessions ADD COLUMN stream_url TEXT NOT NULL DEFAULT ''")
+    conn.commit()
+
+
 MIGRATIONS: List[Tuple[int, MigrationFn]] = [
     (1, _migrate_v1),
     (2, _migrate_v2),
@@ -514,6 +535,7 @@ MIGRATIONS: List[Tuple[int, MigrationFn]] = [
     (7, _migrate_v7),
     (8, _migrate_v8),
     (9, _migrate_v9),
+    (10, _migrate_v10),
 ]
 
 

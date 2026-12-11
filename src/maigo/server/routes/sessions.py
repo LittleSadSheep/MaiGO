@@ -169,6 +169,9 @@ async def checkout_session(
             room_id=payload.room_id,
             segment_title=payload.segment_title,
             save_id=payload.save_id,
+            phase=payload.phase,
+            countdown_ends_at_ms=payload.countdown_ends_at_ms,
+            stream_url=payload.stream_url,
         )
     )
     proj = result.projection
@@ -249,6 +252,11 @@ async def heartbeat_session(
                 ),
                 include_fresh_topics=payload.include_fresh_topics,
                 last_topic_id=payload.last_topic_id,
+                phase=payload.phase,
+                countdown_ends_at_ms=payload.countdown_ends_at_ms,
+                stream_url=payload.stream_url,
+                external_session_id=payload.external_session_id,
+                started_at_ms=payload.started_at_ms,
             ),
         )
     except SessionNotFoundError:

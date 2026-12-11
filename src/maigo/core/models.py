@@ -218,6 +218,9 @@ class CheckoutSessionRow:
     last_heartbeat_ms: int
     ended_at_ms: Optional[int]
     live_status: Dict[str, Any] = field(default_factory=dict)
+    phase: str = "live"
+    countdown_ends_at_ms: Optional[int] = None
+    stream_url: str = ""
 
 
 @dataclass(frozen=True)
@@ -537,6 +540,9 @@ class CheckoutInput:
     room_id: str = ""
     segment_title: str = ""
     save_id: Optional[str] = None
+    phase: str = "live"
+    countdown_ends_at_ms: Optional[int] = None
+    stream_url: str = ""
 
 
 @dataclass(frozen=True)
@@ -565,6 +571,13 @@ class HeartbeatInput:
     live_activity: Optional[LiveActivityInput] = None
     include_fresh_topics: bool = False
     last_topic_id: int = 0
+    # 直播阶段与候场倒计时：None 表示本次心跳不改动该字段；阶段切到 live 时服务端自动清空倒计时
+    phase: Optional[str] = None
+    countdown_ends_at_ms: Optional[int] = None
+    # 直播间地址与签出场次标识：候场转正式开播时回写真实场次编号与正式开播时刻
+    stream_url: Optional[str] = None
+    external_session_id: Optional[str] = None
+    started_at_ms: Optional[int] = None
 
 
 @dataclass(frozen=True)

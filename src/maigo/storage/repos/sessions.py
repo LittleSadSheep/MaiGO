@@ -30,6 +30,13 @@ def _row_to_checkout(row: sqlite3.Row) -> CheckoutSessionRow:
         last_heartbeat_ms=int(row["last_heartbeat_ms"]),
         ended_at_ms=int(row["ended_at_ms"]) if row["ended_at_ms"] is not None else None,
         live_status=live_status,
+        phase=str(row["phase"]) if "phase" in row.keys() else "live",
+        countdown_ends_at_ms=(
+            int(row["countdown_ends_at_ms"])
+            if "countdown_ends_at_ms" in row.keys() and row["countdown_ends_at_ms"] is not None
+            else None
+        ),
+        stream_url=str(row["stream_url"]) if "stream_url" in row.keys() else "",
     )
 
 
@@ -77,6 +84,9 @@ class SessionRepo:
         segment_title: str,
         save_id: Optional[str],
         visibility: str,
+        phase: str = "live",
+        countdown_ends_at_ms: Optional[int] = None,
+        stream_url: str = "",
     ) -> CheckoutSessionRow:
         """创建场次签出记录，并同步把同一分支之前的孤儿活跃签出标为结束。"""
         now = int(self._clock_ms())
@@ -93,8 +103,9 @@ class SessionRepo:
             INSERT INTO checkout_sessions (
                 checkout_id, branch_id, external_session_id, kind, title, platform,
                 room_id, segment_title, save_id, visibility, active,
-                started_at_ms, last_heartbeat_ms, ended_at_ms
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, NULL)
+                started_at_ms, last_heartbeat_ms, ended_at_ms,
+                phase, countdown_ends_at_ms, stream_url
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, NULL, ?, ?, ?)
             """,
             (
                 checkout_id,
@@ -109,6 +120,9 @@ class SessionRepo:
                 visibility,
                 now,
                 now,
+                phase,
+                countdown_ends_at_ms,
+                stream_url,
             ),
         )
         created = self.get_checkout(conn, checkout_id)
@@ -132,17 +146,41 @@ class SessionRepo:
         save_id: Optional[str] = None,
         title: Optional[str] = None,
         live_status: Optional[Dict[str, Any]] = None,
+        phase: Optional[str] = None,
+        countdown_ends_at_ms: Optional[int] = None,
+        stream_url: Optional[str] = None,
+        external_session_id: Optional[str] = None,
+        started_at_ms: Optional[int] = None,
     ) -> Optional[CheckoutSessionRow]:
-        """刷新进行中场次的心跳时间、当前环节与实时动态快照。"""
+        """刷新进行中场次的心跳时间、当前环节、实时动态快照与直播阶段。
+
+        直播阶段语义：``phase`` 为 None 表示本次心跳不改阶段；阶段切到 ``live``
+        （候场倒计时结束、临时维护结束）时自动清空候场倒计时。``countdown_ends_at_ms``
+        传 0 表示主动清空倒计时，传正数表示改写预计开播时刻。``external_session_id``
+        与 ``started_at_ms`` 供候场转正式开播时回写真实场次编号与正式开播时刻。
+        """
         existing = self.get_checkout(conn, checkout_id)
         if existing is None:
             return None
         now = int(self._clock_ms())
         merged_status = existing.live_status if live_status is None else live_status
+
+        final_phase = existing.phase if phase is None else phase
+        final_countdown = existing.countdown_ends_at_ms
+        if countdown_ends_at_ms is not None:
+            final_countdown = None if countdown_ends_at_ms <= 0 else int(countdown_ends_at_ms)
+        if phase is not None and phase == "live":
+            # 正式开播或维护结束：倒计时不再是有效信息，清掉避免其他端误判仍在候场
+            final_countdown = None
+        final_stream_url = existing.stream_url if stream_url is None else stream_url
+        final_external = existing.external_session_id if external_session_id is None else external_session_id
+        final_started_at = existing.started_at_ms if started_at_ms is None else int(started_at_ms)
+
         conn.execute(
             """
             UPDATE checkout_sessions
-            SET segment_title = ?, save_id = ?, title = ?, last_heartbeat_ms = ?, live_status_json = ?
+            SET segment_title = ?, save_id = ?, title = ?, last_heartbeat_ms = ?, live_status_json = ?,
+                phase = ?, countdown_ends_at_ms = ?, stream_url = ?, external_session_id = ?, started_at_ms = ?
             WHERE checkout_id = ?
             """,
             (
@@ -151,6 +189,11 @@ class SessionRepo:
                 existing.title if title is None else title,
                 now,
                 json.dumps(merged_status or {}, ensure_ascii=False),
+                final_phase,
+                final_countdown,
+                final_stream_url,
+                final_external,
+                final_started_at,
                 checkout_id,
             ),
         )

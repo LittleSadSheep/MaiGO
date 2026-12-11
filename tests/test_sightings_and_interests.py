@@ -144,7 +144,7 @@ async def test_v8_to_v9_migration_backfills_topics_and_enables_interests(tmp_pat
         return ver, r1, r2, fts_hits
 
     ver, row1, row2, fts_hits = await db.run(_verify)
-    assert ver == SCHEMA_VERSION == 9
+    assert ver == SCHEMA_VERSION == 10
     assert row1 == {"scope_type": "self", "source_platform": "qq", "origin_scope": "group:stream-alpha"}
     assert row2 == {"scope_type": "world", "source_platform": "bilibili", "origin_scope": ""}
     assert fts_hits == 1

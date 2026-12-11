@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-SCHEMA_VERSION: int = 9
+SCHEMA_VERSION: int = 10
 
 EXPECTED_TABLES: tuple[str, ...] = (
     "schema_migrations",
@@ -395,7 +395,13 @@ CREATE TABLE IF NOT EXISTS checkout_sessions (
     started_at_ms INTEGER NOT NULL,
     last_heartbeat_ms INTEGER NOT NULL,
     ended_at_ms INTEGER,
-    live_status_json TEXT NOT NULL DEFAULT '{}'
+    live_status_json TEXT NOT NULL DEFAULT '{}',
+    -- 直播阶段：prelive=开播前候场倒计时，live=正式直播，maintenance=直播中临时维护调整
+    phase TEXT NOT NULL DEFAULT 'live' CHECK (phase IN ('prelive', 'live', 'maintenance')),
+    -- 候场阶段的预计正式开播时刻（Unix 毫秒）；非候场阶段为空
+    countdown_ends_at_ms INTEGER,
+    -- 直播端自报的观众可访问直播间地址；原样透传给其他端（不经模型文本脱敏）
+    stream_url TEXT NOT NULL DEFAULT ''
 );
 
 CREATE INDEX IF NOT EXISTS idx_checkout_active ON checkout_sessions (active, last_heartbeat_ms DESC);

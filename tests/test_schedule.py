@@ -356,7 +356,7 @@ def test_upgrade_from_v7_adds_schedule_tables(tmp_path) -> None:
     reopened = MaiGODatabase(db_path)
     conn2 = reopened.open_sync()
     ver = conn2.execute("SELECT MAX(version) FROM schema_migrations").fetchone()[0]
-    assert ver == SCHEMA_VERSION == 9
+    assert ver == SCHEMA_VERSION == 10
     names = {row[0] for row in conn2.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
     assert {"schedule_items", "schedule_exceptions"}.issubset(names)
     reopened.close_sync()

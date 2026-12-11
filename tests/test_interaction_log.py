@@ -86,7 +86,7 @@ async def test_new_db_creates_interaction_table(tmp_path) -> None:
     db = MaiGODatabase(tmp_path / "fresh.db")
     conn = db.open_sync()
     ver = conn.execute("SELECT MAX(version) FROM schema_migrations").fetchone()[0]
-    assert ver == SCHEMA_VERSION == 9
+    assert ver == SCHEMA_VERSION == 10
     names = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
     assert "interaction_log" in names
     db.close_sync()
@@ -105,7 +105,7 @@ async def test_upgrade_from_v5_adds_interaction_table(tmp_path) -> None:
     reopened = MaiGODatabase(db_path)
     conn2 = reopened.open_sync()
     ver = conn2.execute("SELECT MAX(version) FROM schema_migrations").fetchone()[0]
-    assert ver == SCHEMA_VERSION == 9
+    assert ver == SCHEMA_VERSION == 10
     names = {row[0] for row in conn2.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
     assert "interaction_log" in names
     reopened.close_sync()

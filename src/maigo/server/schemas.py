@@ -158,6 +158,9 @@ class ActiveSessionOut(BaseModel):
     started_at_ms: int
     last_heartbeat_ms: int
     live_status: Dict[str, Any] = Field(default_factory=dict)
+    phase: str = "live"
+    countdown_ends_at_ms: Optional[int] = None
+    stream_url: str = ""
 
 
 class LiveActivityIn(BaseModel):
@@ -522,6 +525,9 @@ class CheckoutRequest(BaseModel):
     room_id: str = Field(default="", max_length=128)
     segment_title: str = Field(default="", max_length=256)
     save_id: Optional[str] = Field(default=None, max_length=128)
+    phase: Literal["prelive", "live", "maintenance"] = "live"
+    countdown_ends_at_ms: Optional[int] = Field(default=None, ge=0)
+    stream_url: str = Field(default="", max_length=512)
 
 
 class PersonDirectoryEntryOut(BaseModel):
@@ -564,6 +570,11 @@ class HeartbeatRequest(BaseModel):
     live_activity: Optional[LiveActivityIn] = None
     include_fresh_topics: bool = False
     last_topic_id: int = Field(default=0, ge=0)
+    phase: Optional[Literal["prelive", "live", "maintenance"]] = None
+    countdown_ends_at_ms: Optional[int] = Field(default=None, ge=0)
+    stream_url: Optional[str] = Field(default=None, max_length=512)
+    external_session_id: Optional[str] = Field(default=None, min_length=1, max_length=128)
+    started_at_ms: Optional[int] = Field(default=None, ge=0)
 
 
 class HeartbeatResponse(BaseModel):

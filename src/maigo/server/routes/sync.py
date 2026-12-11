@@ -231,6 +231,9 @@ async def get_context_view(
                 started_at_ms=s.started_at_ms,
                 last_heartbeat_ms=s.last_heartbeat_ms,
                 live_status=s.live_status,
+                phase=getattr(s, "phase", "live"),
+                countdown_ends_at_ms=getattr(s, "countdown_ends_at_ms", None),
+                stream_url=getattr(s, "stream_url", ""),
             )
             for s in proj.active_sessions
         ],
@@ -247,6 +250,9 @@ async def get_context_view(
                 started_at_ms=s.started_at_ms,
                 last_heartbeat_ms=s.last_heartbeat_ms,
                 live_status=s.live_status,
+                phase=getattr(s, "phase", "live"),
+                countdown_ends_at_ms=getattr(s, "countdown_ends_at_ms", None),
+                stream_url=getattr(s, "stream_url", ""),
             )
             for s in proj.active_game_sessions
         ],

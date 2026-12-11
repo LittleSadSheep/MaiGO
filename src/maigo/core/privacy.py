@@ -23,6 +23,12 @@ _CHAT_PROTOCOL_PLACEHOLDER_RE = re.compile(
     r"\[(?:卡片消息|小程序|图片|表情|动画表情|语音|视频|文件|转发聊天记录|合并转发|Json卡片|XML卡片|位置|名片|戳一戳)\](?:\s*小程序)?"
 )
 
+# 公开网页链接：链接里的房间号/视频号/帖子号常是长数字串，若被当作账号脱敏就再也打不开了。
+# 脱敏时先把链接整体摘出来，等其余文本处理完再原样放回（只摘取 http(s) 开头、遇到空白或中文即止）。
+_URL_RE = re.compile(r"https?://[^\s\u4e00-\u9fff（）【】「」《》\"'<>]+", re.IGNORECASE)
+_URL_STASH_PREFIX = "\x00url#"
+_URL_STASH_SUFFIX = "#\x00"
+
 
 def normalize_visibility(value: str, *, default: str = "public") -> str:
     """规范化可见性取值，未知值安全回落。"""
@@ -53,7 +59,17 @@ def sanitize_for_model(text: str, known_external_ids: Sequence[str] = ()) -> str
     """
     if not text:
         return ""
-    cleaned = _PLATFORM_ID_RE.sub("[账号已脱敏]", text)
+
+    # 先把 http(s) 链接换成占位符摘出来，等账号脱敏做完再原样放回
+    stashed_urls: List[str] = []
+
+    def _stash(match: re.Match[str]) -> str:
+        stashed_urls.append(match.group(0))
+        return f"{_URL_STASH_PREFIX}{len(stashed_urls) - 1}{_URL_STASH_SUFFIX}"
+
+    prepared = _URL_RE.sub(_stash, text)
+
+    cleaned = _PLATFORM_ID_RE.sub("[账号已脱敏]", prepared)
     cleaned = _CHINESE_PREFIX_ID_RE.sub("[账号已脱敏]", cleaned)
     cleaned = _UUID_RE.sub("[玩家标识已脱敏]", cleaned)
 
@@ -68,6 +84,10 @@ def sanitize_for_model(text: str, known_external_ids: Sequence[str] = ()) -> str
     cleaned = _LONG_NUMERIC_ID_RE.sub("[账号已脱敏]", cleaned)
     cleaned = _CHAT_PROTOCOL_PLACEHOLDER_RE.sub("", cleaned)
     cleaned = re.sub(r"[ \t]{2,}", " ", cleaned).strip()
+
+    # 链接原样放回
+    for idx, url in enumerate(stashed_urls):
+        cleaned = cleaned.replace(f"{_URL_STASH_PREFIX}{idx}{_URL_STASH_SUFFIX}", url)
     return cleaned
 
 

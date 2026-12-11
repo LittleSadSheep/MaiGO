@@ -145,6 +145,9 @@ class SessionUseCases:
                 segment_title=payload.segment_title,
                 save_id=payload.save_id,
                 visibility=vis,
+                phase=payload.phase,
+                countdown_ends_at_ms=payload.countdown_ends_at_ms,
+                stream_url=payload.stream_url,
             )
             self._sessions_repo.touch_branch(
                 conn,
@@ -210,6 +213,11 @@ class SessionUseCases:
                 save_id=payload.save_id,
                 title=payload.title,
                 live_status=live_status_dict,
+                phase=payload.phase,
+                countdown_ends_at_ms=payload.countdown_ends_at_ms,
+                stream_url=payload.stream_url,
+                external_session_id=payload.external_session_id,
+                started_at_ms=payload.started_at_ms,
             )
             if sess is None:
                 return None, "", 0, [], []

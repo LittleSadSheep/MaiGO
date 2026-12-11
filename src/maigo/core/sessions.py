@@ -167,7 +167,16 @@ class SessionUseCases:
             topic_limit=12,
         )
         if payload.kind == "live":
-            self._notifier(EVENT_PRESENCE_UPDATED, {"branch_id": payload.branch_id, "live": True})
+            self._notifier(
+                EVENT_PRESENCE_UPDATED,
+                {
+                    "branch_id": payload.branch_id,
+                    "live": True,
+                    "phase": payload.phase,
+                    "countdown_ends_at_ms": payload.countdown_ends_at_ms,
+                    "stream_url": payload.stream_url,
+                },
+            )
         return CheckoutResult(checkout_id=checkout_id, projection=proj)
 
     # ---- 会话心跳 ----
@@ -182,7 +191,9 @@ class SessionUseCases:
             lambda conn: [item.external_id for item in self._persons_repo.list_all_identities(conn)]
         )
 
-        def _op(conn: sqlite3.Connection) -> Tuple[Optional[str], str, int, List[SessionSignalRow], List[TopicProjection]]:
+        def _op(
+            conn: sqlite3.Connection,
+        ) -> Tuple[Optional[str], str, int, List[SessionSignalRow], List[TopicProjection], Optional[Dict[str, Any]]]:
             live_status_dict: Optional[Dict[str, Any]] = None
             if payload.live_activity is not None:
                 # 实时近况与身体负荷先脱敏再覆盖写入，不触碰日内时间线也不破坏稳定背景前缀缓存
@@ -206,6 +217,7 @@ class SessionUseCases:
                     "last_speech_end_ms": int(raw_end_ms) if raw_end_ms is not None else None,
                 }
 
+            prev_sess = self._sessions_repo.get_checkout(conn, checkout_id)
             sess = self._sessions_repo.update_heartbeat(
                 conn,
                 checkout_id=checkout_id,
@@ -220,7 +232,7 @@ class SessionUseCases:
                 started_at_ms=payload.started_at_ms,
             )
             if sess is None:
-                return None, "", 0, [], []
+                return None, "", 0, [], [], None
             consumed = 0
             for seed_id in payload.consumed_seed_ids:
                 if self._topics_repo.mark_consumed(conn, topic_id=seed_id, branch_id=sess.branch_id) is not None:
@@ -274,13 +286,34 @@ class SessionUseCases:
                     for topic in candidates[:3]
                 ]
 
+            # 直播阶段或候场倒计时变更时发一条 presence_updated，让订阅 SSE 的其他端同步感知
+            presence_event: Optional[Dict[str, Any]] = None
+            if (
+                sess.kind == "live"
+                and prev_sess is not None
+                and (
+                    sess.phase != prev_sess.phase
+                    or sess.countdown_ends_at_ms != prev_sess.countdown_ends_at_ms
+                    or sess.stream_url != prev_sess.stream_url
+                )
+            ):
+                presence_event = {
+                    "branch_id": sess.branch_id,
+                    "live": True,
+                    "phase": sess.phase,
+                    "countdown_ends_at_ms": sess.countdown_ends_at_ms,
+                    "stream_url": sess.stream_url,
+                }
+
             # 场次标题取心跳覆盖后的标题，缺省回退分段标题，供往来要点与响应使用
             session_title = sess.title or sess.segment_title
-            return sess.branch_id, session_title, consumed, out_signals, fresh_topics
+            return sess.branch_id, session_title, consumed, out_signals, fresh_topics, presence_event
 
-        branch_id, session_title, consumed_count, pending_signals, fresh_topics = await self._db.run(_op)
+        branch_id, session_title, consumed_count, pending_signals, fresh_topics, presence_event = await self._db.run(_op)
         if branch_id is None:
             raise SessionNotFoundError(checkout_id)
+        if presence_event is not None:
+            self._notifier(EVENT_PRESENCE_UPDATED, presence_event)
         return HeartbeatResult(
             checkout_id=checkout_id,
             consumed_count=consumed_count,

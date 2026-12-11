@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -169,3 +170,45 @@ def test_migrate_v10_adds_phase_columns_and_defaults(tmp_path: Path) -> None:
     ).fetchone()
     assert row == ("live", None, "")
     conn.close()
+
+
+def test_presence_updated_broadcasts_phase_on_checkout_and_heartbeat(tmp_path: Path) -> None:
+    """SSE presence_updated 在签出与阶段变化心跳时均透出 phase / countdown_ends_at_ms / stream_url。"""
+    clock = _Clock(_ms(2026, 12, 11, 21, 0))
+    cfg = MaiGOConfig(db_path=str(tmp_path / "presence.sqlite3"))
+    cfg.synthesizer.auto_background = False
+    cfg.embedding.auto_index = False
+    app = create_app(cfg, clock_ms=clock)
+    frames: list[str] = []
+    with TestClient(app) as client:
+        ctx = app.state.maigo_ctx
+        queue = ctx.broker.subscribe()
+        try:
+            checkout_id = _checkout(
+                client,
+                clock,
+                phase="prelive",
+                countdown_ms=300_000,
+                stream_url="https://live.bilibili.com/12345678",
+            )
+            maint = client.post(f"/api/v1/sessions/{checkout_id}/heartbeat", json={"phase": "maintenance"})
+            assert maint.status_code == 200
+            back = client.post(
+                f"/api/v1/sessions/{checkout_id}/heartbeat",
+                json={"phase": "live", "countdown_ends_at_ms": 0},
+            )
+            assert back.status_code == 200
+            while not queue.empty():
+                frames.append(queue.get_nowait())
+        finally:
+            ctx.broker.unsubscribe(queue)
+
+    presence_events = []
+    for frame in frames:
+        if frame.startswith("event: presence_updated\n"):
+            data_line = frame.split("\ndata: ", 1)[1].strip()
+            presence_events.append(json.loads(data_line))
+    assert [e["phase"] for e in presence_events] == ["prelive", "maintenance", "live"]
+    assert presence_events[0]["stream_url"] == "https://live.bilibili.com/12345678"
+    assert presence_events[0]["countdown_ends_at_ms"] == clock() + 300_000
+    assert presence_events[2]["countdown_ends_at_ms"] is None

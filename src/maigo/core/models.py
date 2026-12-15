@@ -80,7 +80,7 @@ class DailyChronicleRow:
 
 @dataclass(frozen=True)
 class PersonaAnchorRow:
-    """言行立场与跨端承诺锚点记录。"""
+    """言行观点与跨端约定条目记录。"""
 
     id: int
     anchor_type: str
@@ -225,7 +225,7 @@ class CheckoutSessionRow:
 
 @dataclass(frozen=True)
 class SessionSignalRow:
-    """场次级双向实时信令记录（常驻端托付事项 / 直播端状态回执与主动群发）。"""
+    """场次级双向实时信令记录（常驻端行动请求 / 直播端状态回执与主动群发）。"""
 
     id: int
     checkout_id: str
@@ -622,7 +622,7 @@ class CheckinArchiveLine:
 
 @dataclass(frozen=True)
 class CheckinPromise:
-    """签入上传的跨端承诺变更。"""
+    """签入上传的跨端约定变更。"""
 
     anchor_id: Optional[int]
     content: str
@@ -650,7 +650,7 @@ class CheckinRecordDraft:
 
 @dataclass(frozen=True)
 class CheckinInteraction:
-    """签入上传的本场熟人互动摘要（进入实体关系图谱而非原始事件）。"""
+    """签入上传的本场人物互动摘要（进入实体关系图谱而非原始事件）。"""
 
     platform: str
     external_id: str

@@ -50,7 +50,7 @@ EVENT_SIGNAL_UPDATED = "signal_updated"
 EVENT_PRESENCE_UPDATED = "presence_updated"
 EVENT_BRIEF_UPDATED = "brief_updated"
 
-# 温和队列上限：同一活跃场次下未结案行动托付达到上限时提示稍后再递，避免把直播侧队列刷满
+# 温和队列上限：同一活跃场次下未结案行动请求达到上限时提示稍后再递，避免把直播侧队列刷满
 _MAX_ACTIVE_ACTION_SIGNALS = 5
 _MAX_PENDING_IDEA_SIGNALS = 5
 
@@ -326,10 +326,10 @@ class SessionUseCases:
     # ---- 实时信令 ----
 
     async def relay_signal(self, payload: SignalRelayInput) -> SignalRelayResult:
-        """实时信令投递：定位活跃场次、脱敏与限流落盘、离线转承诺并广播 SSE。
+        """实时信令投递：定位活跃场次、脱敏与限流落盘、离线转约定并广播 SSE。
 
         执行顺序：内容脱敏与空校验 -> 定位目标场次（显式指定或跨分支取活跃场次）
-        -> 无活跃场次且为行动托付时自动落为待兑现约定 -> 队列上限校验 -> 幂等写入信令
+        -> 无活跃场次且为行动请求时自动落为待兑现约定 -> 队列上限校验 -> 幂等写入信令
         -> 事务提交成功后广播 ``session_signal`` 事件。
         """
         source_branch = payload.source_branch.strip().lower()
@@ -355,7 +355,7 @@ class SessionUseCases:
                         target_sess = active
                         break
 
-            # 无活跃直播场次时：若为 to_live 行动托付且允许兜底，自动落为正式跨端待兑现约定，绝不静默丢单
+            # 无活跃直播场次时：若为 to_live 行动请求且允许兜底，自动落为正式跨端待兑现约定，绝不静默丢单
             if target_sess is None or not target_sess.active:
                 if payload.direction == "to_live" and payload.kind == "action" and payload.fallback_to_promise:
                     now = int(self._clock_ms())
@@ -401,7 +401,7 @@ class SessionUseCases:
                             visibility=vis,
                             target_person_id=resolved_pid,
                             status="open",
-                            note=f"离线托付自{clean_requester}" if clean_requester and vis != "private" else "",
+                            note=f"离线行动请求，来自{clean_requester}" if clean_requester and vis != "private" else "",
                         )
                         prom_id = created_prom.id
                     return (
@@ -426,7 +426,7 @@ class SessionUseCases:
                     None,
                 )
 
-            # 温和队列上限：行动托付与轻想法分别限流，互不挤占；idea 离线不落约定、下播也不转正
+            # 温和队列上限：行动请求与轻想法分别限流，互不挤占；idea 离线不落约定、下播也不转正
             if payload.direction == "to_live" and payload.kind == "action":
                 active_cnt = self._signals_repo.count_active_actions(conn, checkout_id=target_sess.checkout_id)
                 if active_cnt >= _MAX_ACTIVE_ACTION_SIGNALS:
@@ -501,7 +501,7 @@ class SessionUseCases:
                     queued=True,
                     checkout_id=target_sess.checkout_id,
                     signal=sig_out,
-                    message=f"已实时送达进行中的场次（便条 #{sig_row.id}）。",
+                    message=f"已实时送达进行中的场次（信令 #{sig_row.id}）。",
                 ),
                 sse_data,
             )
@@ -542,7 +542,7 @@ class SessionUseCases:
         return await self._db.run(_op)
 
     async def patch_signal(self, checkout_id: str, signal_id: int, payload: SignalPatchInput) -> SessionSignalRow:
-        """更新信令状态与回执说明；完成托付时顺带写入场次实时进展并广播状态变更。"""
+        """更新信令状态与回执说明；完成行动请求时顺带写入场次实时进展并广播状态变更。"""
         known_ext_ids = await self._db.run(
             lambda conn: [item.external_id for item in self._persons_repo.list_all_identities(conn)]
         )
@@ -571,7 +571,7 @@ class SessionUseCases:
                 mark_notified=payload.mark_notified,
             )
             assert updated is not None
-            # 完成一项托付事项后顺手写入场次实时进展，方便群聊侧第一时间知情
+            # 完成一项行动请求后顺手写入场次实时进展，方便群聊侧第一时间知情
             if payload.status == "done":
                 hl_text = clean_note or f"已完成：{updated.content}"
                 self._sessions_repo.append_live_highlight(conn, checkout_id=checkout_id, highlight=hl_text[:160])
@@ -600,7 +600,7 @@ class SessionUseCases:
 
         执行顺序：读取签出场次 -> 显式丢弃（``discarded=true``）仅结束会话不污染时间线
         -> 否则（含未丢弃的彩排场）映射 L1 纪要事件、L0 原件记录与 L2 实体社交事实后单事务写入
-        （含约定增改、待聊话题消费、存档摘要与未结案托付自动转正），最后结束场次。
+        （含约定增改、待聊话题消费、存档摘要与未结案行动请求自动转正），最后结束场次。
         """
         session = await self._db.run(lambda conn: self._sessions_repo.get_checkout(conn, payload.checkout_id))
         if session is None:
@@ -724,7 +724,7 @@ class SessionUseCases:
             )
 
         def _apply(conn: sqlite3.Connection) -> Tuple[int, int, int, int, List[Tuple[str, int, str]]]:
-            # 1. 登记或更新 L0 场次目录；服务端游玩与彩排场次落为 game，避免在简报与直播检索里被错当成正式直播
+            # 1. 登记或更新 L0 场次目录；服务端游玩与彩排场次落为 game，避免在稳定背景与直播检索里被错当成正式直播
             is_game_session = (
                 session.kind == "rehearsal"
                 or session.platform.strip().lower() == "minecraft"
@@ -762,7 +762,7 @@ class SessionUseCases:
                     if text:
                         to_embed.append(("record", saved_rec.id, text))
 
-            # 4. 本场熟人互动写入跨端人物履历与 L2 实体关系图谱（自动跳过遗忘账号）
+            # 4. 本场人物互动写入跨端人物履历与 L2 实体关系图谱（自动跳过遗忘账号）
             for inter in payload.interactions:
                 self._identity.record_event_actors_sync(
                     conn,
@@ -859,7 +859,7 @@ class SessionUseCases:
                     summary=payload.save_summary.strip() or payload.overview.strip(),
                 )
 
-            # 5. 下播兜底：本场未完成的实时行动托付自动转正为跨端待兑现约定，避免下播丢单
+            # 5. 下播兜底：本场未完成的实时行动请求自动转正为跨端待兑现约定，避免下播丢单
             unfulfilled = self._signals_repo.list_unfulfilled_actions(conn, checkout_id=payload.checkout_id)
             for sig in unfulfilled:
                 if sig.status != "deferred":

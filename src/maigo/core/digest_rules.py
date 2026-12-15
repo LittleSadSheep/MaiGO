@@ -95,7 +95,7 @@ def normalize_yesterday_carry_text(text: str) -> str:
 
 
 def is_meta_dev_discussion(text: str, ev: Optional[ExperienceEventRow] = None) -> bool:
-    """识别开发协作、代码调试与运维部署类元讨论，避免混入公开人设立场。"""
+    """识别开发协作、代码调试与运维部署类元讨论，避免混入公开人设观点。"""
     del ev
     if not text:
         return False
@@ -103,7 +103,7 @@ def is_meta_dev_discussion(text: str, ev: Optional[ExperienceEventRow] = None) -
 
 
 def is_chat_window_dump(text: str) -> bool:
-    """识别多轮群聊流水汇总或原始引用串，避免被误存为独立的长期观点或待兑现约定。"""
+    """识别多轮群聊汇总或原始引用串，避免被误存为独立的长期观点或待兑现约定。"""
     cleaned = str(text or "").strip()
     if not cleaned:
         return False
@@ -189,7 +189,7 @@ def prioritize_slot_events(
     pool = non_hollow if non_hollow else list(events[:5])
     if len(pool) <= max_events:
         return sorted(pool, key=lambda ev: (ev.occurred_at_ms, ev.id))
-    # 优先保住场次总览、高光里程碑与公开承诺，再按最新顺序保留余量，最后恢复时间正序
+    # 优先保住场次总览、高光里程碑与公开约定，再按最新顺序保留余量，最后恢复时间正序
     ranked = sorted(
         pool,
         key=lambda ev: (
@@ -330,14 +330,14 @@ class OpenAISynthesisClient:
             )
             for ev in events
         ]
-        # 构造本时段对应的绝对日期换算锚点，供整理模型把原话里的“昨晚/今天/明天”直接转写为具体日期
+        # 构造本时段对应的绝对日期基准，供整理模型把原话里的“昨晚/今天/明天”直接转写为具体日期
         try:
             anchor_dt = datetime.strptime(day_key, "%Y-%m-%d").date()
             prev_day_label = format_cn_date_label((anchor_dt - timedelta(days=1)).isoformat())
             curr_day_label = format_cn_date_label(day_key)
             next_day_label = format_cn_date_label((anchor_dt + timedelta(days=1)).isoformat())
             date_anchor_hint = (
-                f"绝对日期锚点：本时段作息日={day_key}（{curr_day_label}，时段={SLOT_BASE_LABELS.get(slot_key, slot_key)}）；"
+                f"绝对日期基准：本时段作息日={day_key}（{curr_day_label}，时段={SLOT_BASE_LABELS.get(slot_key, slot_key)}）；"
                 f"前一天={prev_day_label}，后一天={next_day_label}。\n"
             )
         except ValueError:
@@ -374,7 +374,7 @@ class OpenAISynthesisClient:
             "- event_date / event_end_date: 若见闻提到具体发生日期（过去或未来，如演唱会日期、群友去医院日期），必须换算为绝对 YYYY-MM-DD，否则 null；\n"
             "- tags: 提取 1~4 个简短主题词（如乐队名、游戏名、模组名），用于兴趣热度积累（小道传闻可留空）。\n"
             f"{game_host_rule}"
-            f"当前已有立场（仅作去重与演化对照，如有明确改变可填 supersedes_id，严禁当成本时段新事件写进日记）：\n{stance_hint}\n"
+            f"当前已有观点（仅作去重与演化对照，如有明确改变可填 supersedes_id，严禁当成本时段新事件写进日记）：\n{stance_hint}\n"
             f"近期进行中主线（仅作标题延续与完结对照，严禁把未出现在事件列表里的旧主线改写成本时段经历）：\n{arc_hint}\n"
             "输出字段：\n"
             '{"body": "第一人称本时段主线+插曲日记（含私聊，严禁把旧背景写成此刻刚发生，严禁相对时间词）", '
@@ -388,7 +388,7 @@ class OpenAISynthesisClient:
             '"event_date": "YYYY-MM-DD或null", "event_end_date": null, "event_time_label": "", '
             '"source_author": "", "tags": ["标签1"]}], '
             '"arcs": [{"title": "...", "summary": "...", "public_summary": "...", "status": "active|paused|completed", "save_id": null, "mood_hint": "...", "source_event_id": 1}]}\n'
-            "硬约束：anchors 只能从 actor_role=self 的事件提取，严禁把 peer 的话或整段多轮群聊流水当成自己的立场或承诺；"
+            "硬约束：anchors 只能从 actor_role=self 的事件提取，严禁把 peer 的话或整段多轮群聊记录当成自己的观点或约定；"
             "arcs 如属上方已有主线的推进或完结，必须原样沿用已有标题并在结束时将 status 设为 completed，不要换词另建重复主线；"
             "arcs.title 必须使用简短自然的人类可读标题（如“Minecraft 营地建设”），严禁把 save_id 哈希串写进标题。\n"
             "事件列表：\n" + "\n".join(lines)
@@ -632,7 +632,7 @@ def build_rule_draft(
 
 
 def _extract_rule_anchors(ev: ExperienceEventRow, out: List[AnchorCandidate]) -> None:
-    """从单条 ``self`` 事件提取承诺或立场候选。"""
+    """从单条 ``self`` 事件提取约定或观点候选。"""
     meta = ev.metadata
     if ev.kind == "promise_update" or meta.get("promise_action"):
         action = str(meta.get("promise_action") or "open").strip().lower()
@@ -651,7 +651,7 @@ def _extract_rule_anchors(ev: ExperienceEventRow, out: List[AnchorCandidate]) ->
             )
         return
 
-    # 多轮群聊汇总窗口（无显式 promise_content）包含多方闲聊上下文，不直接走关键词规则抽取，避免把整段聊天流水记成承诺或立场
+    # 多轮群聊汇总窗口（无显式 promise_content）包含多方闲聊上下文，不直接走关键词规则抽取，避免把整段聊天记录记成约定或观点
     if ev.kind == "speech" and not meta.get("promise_content") and is_chat_window_dump(ev.summary):
         return
 
@@ -769,10 +769,10 @@ def compress_yesterday(
     *,
     day_key: Optional[str] = None,
 ) -> str:
-    """将前一日各已封存时段的纪要拼接为绝对日期锚定的前日摘要（杜绝相对时间跨日漂移）。
+    """将前一日各已封存时段的纪要拼接为已换算绝对日期的前日摘要（杜绝相对时间跨日漂移）。
 
     触发条件：跨日切日写入 ``yesterday_carry`` 时调用；
-    执行顺序：按每条纪要自身的 ``day_key`` 锚定正文残留的相对时间词 -> 剥离重复时段前缀
+    执行顺序：按每条纪要自身的 ``day_key`` 换算正文残留的相对时间词为绝对日期 -> 剥离重复时段前缀
     -> 统一冠以绝对日期与时段标签（如 ``12月6日上午``），不再把“今天”机械改写成“昨天”。
     """
     parts: List[str] = []

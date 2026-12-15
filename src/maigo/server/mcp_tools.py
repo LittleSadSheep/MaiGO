@@ -75,7 +75,7 @@ def tool_definitions() -> List[types.Tool]:
         ),
         types.Tool(
             name="maigo_lookup_person",
-            description="查询某个平台外部账号对应的已绑定熟人与近期跨端互动摘要（已脱敏，不含私聊与原账号）。",
+            description="查询某个平台外部账号对应的已绑定跨端人物与近期跨端互动摘要（已脱敏，不含私聊与原账号）。",
             inputSchema={
                 "type": "object",
                 "properties": {
@@ -213,7 +213,7 @@ def tool_definitions() -> List[types.Tool]:
             name="maigo_report_speech",
             description=(
                 "仅在麦麦本人真实发出社媒动态、评论或回复后调用：以 kind=speech、actor_role=self 且携带完整原话（verbatim）入库，"
-                "确保本人在 B 站 / X 表达的立场与答应的约定被整理引擎准确记入观点与约定。未实际发出或他人言论禁止调用本工具。"
+                "确保本人在 B 站 / X 表达的观点与答应的约定被整理引擎准确记入观点与约定。未实际发出或他人言论禁止调用本工具。"
             ),
             inputSchema={
                 "type": "object",
@@ -233,7 +233,7 @@ def tool_definitions() -> List[types.Tool]:
                     "actors": {
                         "type": "array",
                         "default": [],
-                        "description": "可选：本次互动对象列表，供跨端熟人记录与遗忘过滤",
+                        "description": "可选：本次互动对象列表，供跨端人物记录与遗忘过滤",
                         "items": {
                             "type": "object",
                             "properties": {

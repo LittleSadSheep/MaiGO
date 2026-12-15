@@ -116,7 +116,7 @@ src/maigo/
 | 原始事件 | `experience_events` | 只追加原子事实，记录来源分支、`actor_role`、`visibility`、`save_id` 与全文索引 | 唯一证据溯源；全文与向量检索基础 |
 | 日内时间线 | `daily_chronicles` | 按上午、下午、晚上、深夜归档的第一人称纪要，含情绪标注 `mood_tag` 与未完事项 `unfinished_thread`；跨日压缩为昨日摘要 `yesterday_carry` | 已封存段落构成稳定背景，未封存窗口进入实时动态 |
 | 持续主线 | `life_arcs` | 跨多日持续推进的项目、游戏存档或主题（`active` / `paused` / `completed` / `archived`） | 保持长期事务连续性，活跃条目精简输出到稳定背景 |
-| 观点与约定 | `persona_anchors` | 带有 `self` 原话出处的观点（`stance`，支持 `superseded_by_id` 演化替换）与约定（`promise`，超 `stale_promise_days` 自动标 `stale`） | 保持跨端表态一致；任一端兑现后全局销账 |
+| 观点与约定 | `persona_anchors` | 带有 `self` 原话出处的观点（`stance`，支持 `superseded_by_id` 演化替换）与约定（`promise`，超 `stale_promise_days` 自动标 `stale`） | 保持跨端表态一致；任一端兑现后全局关闭 |
 | 话题池 | `topic_seeds` | 携带摘要、主观评价和消费分支记录 `consumed_branches` 的待聊话题 | 为直播和群聊提供日常谈资，避免在不同分支机械复读 |
 | 人物档案与存档状态 | `persons`、`save_states` | 显式绑定的跨平台人物记录及按 `save_id` 汇总的游戏世界近况 | 跨端识别联系人并延续跨宿主游戏进度 |
 | 往来记录 | `interaction_log` | 各接入端、运营与 MaiGO 之间每一次往来的时间、端、种类、要点与结果；只追加，不设保留期，不进入任何上下文输出 | 排障时按时间查是哪个端、哪一步出了问题；看板“往来”页的唯一数据来源 |
@@ -147,7 +147,7 @@ src/maigo/
 
 为保证接入端系统提示词的前缀缓存命中率，`/api/v1/views/context` 与 `/api/v1/sessions/checkout` 输出拆分为两部分：
 
-- 稳定背景（`stable_brief`）：置于系统提示词末尾，只含昨日摘要、当日已封存时段、近期持续主线与有效观点约定。文本内只出现固定时段名（例如“今天上午”），不包含随时间跳动的相对时间词；同日未发生新封存或锚点状态变更时，内容与 `brief_etag` 保持逐字节稳定。
+- 稳定背景（`stable_brief`）：置于系统提示词末尾，只含昨日摘要、当日已封存时段、近期持续主线与有效观点约定。文本内只出现固定时段名（例如“今天上午”），不包含随时间跳动的相对时间词；同日未发生新封存或观点约定状态变更时，内容与 `brief_etag` 保持逐字节稳定。
 - 实时动态（`live_context`）：置于单轮请求尾部，包含各分支当前在线状态、未封存窗口内的近期动态以及当前发言对象的在场人物摘要。
 
 ### 4.2 跨端人物识别与隐私隔离

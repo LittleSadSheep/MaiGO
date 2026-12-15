@@ -581,7 +581,7 @@ async def recall_life_view(
 
 @router.get("/api/v1/stream/notifications")
 async def stream_notifications(ctx: CtxDep) -> StreamingResponse:
-    """SSE 实时通知流：推送简报变更与场次在线状态变化。"""
+    """SSE 实时通知流：推送稳定背景变更与场次在线状态变化。"""
     queue = ctx.broker.subscribe()
 
     async def _gen() -> AsyncIterator[str]:

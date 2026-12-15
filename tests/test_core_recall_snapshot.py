@@ -377,7 +377,7 @@ async def test_snapshot_sparse_hits_texts_and_time_window(tmp_path: Path) -> Non
     svc = env.svc
     ids = env.ids
 
-    # 1. L1 事件稀疏命中：带绝对日期时刻与 B 站来源锚点 + 原话引用
+    # 1. L1 事件稀疏命中：带绝对日期时刻与 B 站来源标注 + 原话引用
     r_fish = await svc.recall_structured("萨卡班", days=0, limit=5)
     assert r_fish.text == "[2026-11-24 15:00 · B站] 下午刷到用粘土捏萨卡班甲鱼的视频 原话：「呆呆的太像了」"
     _assert_hits(
@@ -399,10 +399,10 @@ async def test_snapshot_sparse_hits_texts_and_time_window(tmp_path: Path) -> Non
     )
     _assert_hits(r_sign, [("record", ids["rec_noisy"], 0.01154543073543325, _ms(2026, 11, 20, 21, 30), True)])
 
-    # 4. 锚点与持续主线同时命中：锚点在前（双路命加分），主线分数含 3 天温和时间衰减
+    # 4. 条目与持续主线同时命中：条目在前（双路命加分），主线分数含 3 天温和时间衰减
     r_lighthouse0 = await svc.recall_structured("灯塔", days=0, limit=5)
     assert r_lighthouse0.text == (
-        f"[锚点#{ids['anc_active']}·进行中·2026-11-24] 下次直播要点亮海岸灯塔（出自直播间）\n"
+        f"[条目#{ids['anc_active']}·进行中·2026-11-24] 下次直播要点亮海岸灯塔（出自直播间）\n"
         "[持续主线·海岸灯塔工程] 连续两天都在海岸边修灯塔"
     )
     expected_lighthouse = [
@@ -576,7 +576,7 @@ async def test_snapshot_hollow_echo_and_forgotten_filters(tmp_path: Path) -> Non
 
 
 async def test_snapshot_long_excerpt_and_void_anchor(tmp_path: Path) -> None:
-    """超长原件按首个命中词窗口摘录（逐字节冻结），已作废锚点不可召回。"""
+    """超长原件按首个命中词窗口摘录（逐字节冻结），已作废条目不可召回。"""
     env = await _build_env(tmp_path)
     svc = env.svc
     ids = env.ids
@@ -587,7 +587,7 @@ async def test_snapshot_long_excerpt_and_void_anchor(tmp_path: Path) -> None:
     _assert_hits(r_doc, [("record", ids["rec_doc"], 0.0702864644696536, _ms(2026, 11, 23, 22, 0), True)])
     assert r_doc.strong_hit is True
 
-    # 已作废（void）锚点被过滤：唯一候选被剔除后整条为空，recall() 走 days=0 兜底文案
+    # 已作废（void）条目被过滤：唯一候选被剔除后整条为空，recall() 走 days=0 兜底文案
     r_void = await svc.recall_structured("火漆印章工坊", days=0, limit=5)
     assert r_void.text == ""
     assert r_void.hits == []
@@ -645,7 +645,7 @@ def _make_record_row(**overrides: object) -> EpisodeRecordRow:
 
 
 def _make_anchor_row(**overrides: object) -> PersonaAnchorRow:
-    """构造未落库的锚点行对象，供共用排除函数的规则级单测直接传参。"""
+    """构造未落库的条目行对象，供共用排除函数的规则级单测直接传参。"""
     fields: dict = dict(
         id=1,
         anchor_type="promise",
@@ -686,7 +686,7 @@ async def test_should_exclude_recall_item_rules(tmp_path: Path) -> None:
     forgotten_ev = _make_event_row(kind="interaction", actors=[ActorRef(platform="qq", external_id="10099")])
     assert await env.db.run(lambda conn: should_exclude_recall_item(conn, env.identity, forgotten_ev, item_type="event", **echo_maibot)) == (True, False)
 
-    # 4. 已作废锚点排除；生效中锚点不排除
+    # 4. 已作废条目排除；生效中条目不排除
     assert await env.db.run(lambda conn: should_exclude_recall_item(conn, env.identity, _make_anchor_row(status="void"), item_type="anchor", **echo_maibot)) == (True, False)
     assert await env.db.run(lambda conn: should_exclude_recall_item(conn, env.identity, _make_anchor_row(status="open"), item_type="anchor", **echo_maibot)) == (False, False)
 

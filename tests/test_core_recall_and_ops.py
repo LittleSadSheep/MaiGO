@@ -252,7 +252,7 @@ def test_cli_subcommands_doctor_backup_export(tmp_path: Path, capsys) -> None:
 
 
 def test_load_config_resolves_relative_paths_against_config_dir(tmp_path: Path, monkeypatch, capsys) -> None:
-    """在不同工作目录下加载配置时，相对数据/看板/备份路径应锚定至 config.toml 所在目录。"""
+    """在不同工作目录下加载配置时，相对数据/看板/备份路径应解析为 config.toml 所在目录下的绝对路径。"""
     app_dir = tmp_path / "app_root"
     other_cwd = tmp_path / "elsewhere"
     app_dir.mkdir(parents=True)

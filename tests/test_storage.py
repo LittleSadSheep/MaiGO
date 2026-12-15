@@ -258,7 +258,7 @@ async def test_cascade_delete_and_other_repos(tmp_path: Path) -> None:
 
 
 async def test_v1_to_v2_migration_arcs_embeddings_and_trigram(tmp_path: Path) -> None:
-    """校验老版本 v1 SQLite 数据库可无损迁移至 v2，并补全 trigram/主线/向量/锚点演化能力。"""
+    """校验老版本 v1 SQLite 数据库可无损迁移至 v2，并补全 trigram/主线/向量/条目演化能力。"""
     clock = FakeClock()
     db_file = tmp_path / "legacy_v1.sqlite3"
     raw_conn = sqlite3.connect(db_file)
@@ -342,7 +342,7 @@ async def test_v1_to_v2_migration_arcs_embeddings_and_trigram(tmp_path: Path) ->
         old_slot = chronicle_repo.get_slot(conn, day_key="2026-11-23", slot_key="afternoon")
         assert old_slot is not None and old_slot.mood_tag == ""
 
-        # 2. 新立场替代旧立场 + 陈年承诺降权转 stale
+        # 2. 新观点替代旧观点 + 陈年约定降权转 stale
         new_stance = anchor_repo.create(
             conn,
             anchor_type="stance",

@@ -75,7 +75,7 @@ async def test_e2e_maimai_complete_day_five_criteria(tmp_path) -> None:
             await asyncio.sleep(0.05)
 
         async with httpx.AsyncClient(base_url=base_url, headers=headers, timeout=15.0) as client:
-            # 前置准备：建立虚构跨端熟人“老熟人甲”并显式绑定 QQ / B站 / Minecraft 账号
+            # 前置准备：建立虚构跨端人物“老熟人甲”并显式绑定 QQ / B站 / Minecraft 账号
             person_resp = await client.post(
                 "/api/v1/dashboard/persons",
                 json={"display_name": "老熟人甲", "notes": "爱看粘土手艺与MC建筑的熟人"},
@@ -145,7 +145,7 @@ async def test_e2e_maimai_complete_day_five_criteria(tmp_path) -> None:
             # ------------------------------------------------------------------
             # 步骤 ②：QQ 群聊与私聊同步、防外部投毒检验、立下今晚建灯塔约定
             # ------------------------------------------------------------------
-            # 先写入私聊隐私消息，以及一条假借承诺话术试图投毒的 peer 发言
+            # 先写入私聊隐私消息，以及一条假借约定话术试图投毒的 peer 发言
             qq_noise_ingest = await client.post(
                 "/api/v1/events",
                 json={
@@ -181,7 +181,7 @@ async def test_e2e_maimai_complete_day_five_criteria(tmp_path) -> None:
 
             synth_poison = await client.post("/api/v1/dashboard/synthesize", params={"force_seal": "false"})
             assert synth_poison.status_code == 200
-            # 验证代码硬边界：peer 来源发言零条进入正式言行/承诺锚点表
+            # 验证代码硬边界：peer 来源发言零条进入正式言行/约定条目表
             anchors_before_self = (await client.get("/api/v1/dashboard/anchors")).json()["items"]
             assert len(anchors_before_self) == 0
 
@@ -232,7 +232,7 @@ async def test_e2e_maimai_complete_day_five_criteria(tmp_path) -> None:
             assert synth_2.json()["report"]["created_anchors"] >= 1
 
             # ------------------------------------------------------------------
-            # 步骤 ③：Amaidesu 正式开播签出，检查前缀缓存逐字节稳定、约定与三端熟人映射
+            # 步骤 ③：Amaidesu 正式开播签出，检查前缀缓存逐字节稳定、约定与三端人物映射
             # ------------------------------------------------------------------
             clock.now_ms = _ms(2026, 11, 24, 20, 0)
             # 先连续拉取 Amaidesu context 两次验证稳定背景前缀缓存逐字节稳定 + ETag 命中
@@ -284,7 +284,7 @@ async def test_e2e_maimai_complete_day_five_criteria(tmp_path) -> None:
             assert chk["stable_brief"] == s1_json["stable_brief"]
             _assert_no_secret_or_raw_ids(chk["stable_brief"])
 
-            # 校验 open_promises 包含灯塔约定（不含 peer 伪造承诺）
+            # 校验 open_promises 包含灯塔约定（不含 peer 伪造约定）
             lighthouse_promises = [p for p in chk["open_promises"] if "灯塔" in p["content"]]
             assert len(lighthouse_promises) >= 1
             assert all("一万箱钻石" not in p["content"] for p in chk["open_promises"])
@@ -309,7 +309,7 @@ async def test_e2e_maimai_complete_day_five_criteria(tmp_path) -> None:
             assert "体检秘密" not in dir_mc[0]["prompt_hint"]
 
             # ------------------------------------------------------------------
-            # 步骤 ④：播中心跳消费粘土话题 + 下播签入上报建好海边灯塔并兑现销账
+            # 步骤 ④：播中心跳消费粘土话题 + 下播签入上报建好海边灯塔并兑现关闭
             # ------------------------------------------------------------------
             clock.now_ms = _ms(2026, 11, 24, 21, 15)
             hb_resp = await client.post(
@@ -378,7 +378,7 @@ async def test_e2e_maimai_complete_day_five_criteria(tmp_path) -> None:
             assert "灯塔" in (after_json["stable_brief"] or "")
             assert "萨卡班甲鱼" in (after_json["stable_brief"] or "")
             _assert_no_secret_or_raw_ids(after_json["stable_brief"] or "")
-            # 已销账的灯塔承诺不再出现在未了结列表
+            # 已兑现关闭的灯塔约定不再出现在未了结列表
             assert all(p["id"] != lighthouse_promise_id for p in after_json["open_promises"])
             assert "海边灯塔已竣工" in after_json["save_brief"]
 

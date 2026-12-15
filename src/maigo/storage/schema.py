@@ -406,7 +406,7 @@ CREATE TABLE IF NOT EXISTS checkout_sessions (
 
 CREATE INDEX IF NOT EXISTS idx_checkout_active ON checkout_sessions (active, last_heartbeat_ms DESC);
 
--- 场次级双向实时信令表：承载常驻社交端与进行中直播/游戏场次之间的秒级事项托付、轻想法、进度回执与主动发声（含可选中转图片引用）
+-- 场次级双向实时信令表：承载常驻社交端与进行中直播/游戏场次之间的秒级行动请求、轻想法、进度回执与主动发声（含可选中转图片引用）
 CREATE TABLE IF NOT EXISTS session_signals (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     checkout_id TEXT NOT NULL REFERENCES checkout_sessions(checkout_id) ON DELETE CASCADE,

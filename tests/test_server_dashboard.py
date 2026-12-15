@@ -211,7 +211,7 @@ async def test_v2_health_status_backup_diary_quick_note_arcs_and_anchors(tmp_pat
             assert priv_diary.status_code == 200
             assert "绝密私聊口令仅自己可见" in priv_diary.json()["markdown"]
 
-            # 6. 锚点状态支持 superseded / stale 并支持重新激活
+            # 6. 条目状态支持 superseded / stale 并支持重新激活
             a_resp = await client.post(
                 "/api/v1/dashboard/anchors",
                 headers=headers,

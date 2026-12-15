@@ -51,7 +51,7 @@ class MutableClock:
 
 
 class MaliciousLLMClient:
-    """模拟返回诱导投毒锚点（引用 peer 事件）的不可信模型。"""
+    """模拟返回诱导投毒条目（引用 peer 事件）的不可信模型。"""
 
     async def summarize_slot(
         self,
@@ -322,7 +322,7 @@ async def test_visibility_isolation_sanitization_and_stable_brief_cache(tmp_path
 
 
 async def test_same_slot_resynthesis_does_not_resurrect_closed_promise(tmp_path) -> None:
-    """同一作息时段内先兑现旧承诺、再触发新事件合成时，已关闭承诺不得借同槽重算复活。"""
+    """同一作息时段内先兑现旧约定、再触发新事件合成时，已关闭约定不得借同槽重算复活。"""
     clock = MutableClock(_ms(2026, 11, 24, 15, 0))
     db = MaiGODatabase(tmp_path / "no_resurrect.sqlite3", clock_ms=clock)
     await db.initialize()
@@ -357,7 +357,7 @@ async def test_same_slot_resynthesis_does_not_resurrect_closed_promise(tmp_path)
     anchors = await db.run(lambda c: synth._anchors.list_anchors(c))
     assert len(anchors) == 1 and anchors[0].status == "open"
 
-    # 同一 afternoon 时段内兑现关闭该承诺，并入一条同槽新里程碑再次触发合成
+    # 同一 afternoon 时段内兑现关闭该约定，并入一条同槽新里程碑再次触发合成
     await db.run(lambda c: synth._anchors.update(c, anchors[0].id, status="closed", note="已提前完工"))
     clock.set(_ms(2026, 11, 24, 15, 30))
     await db.run(
@@ -407,7 +407,7 @@ async def test_v2_life_arcs_mood_wake_hint_stance_evolution_and_stale_promises(t
             del day_key, slot_key, existing_arcs, persona_name
             self.call_count += 1
             if existing_stances:
-                # 第二轮时看到老立场并演进替代它
+                # 第二轮时看到老观点并演进替代它
                 old_id = existing_stances[0].id
                 return SlotSynthesisDraft(
                     body="现在居然学会用自动咖啡机做冰美式啦",
@@ -449,7 +449,7 @@ async def test_v2_life_arcs_mood_wake_hint_stance_evolution_and_stale_promises(t
                 ],
             )
 
-    # 设定在昨日深夜 23:30 注入一条立场事件 + 一条 40 天前的旧承诺
+    # 设定在昨日深夜 23:30 注入一条观点事件 + 一条 40 天前的旧约定
     clock = MutableClock(_ms(2026, 11, 23, 23, 30))
     db = MaiGODatabase(tmp_path / "v2_engine.sqlite3", clock_ms=clock)
     await db.initialize()
@@ -471,7 +471,7 @@ async def test_v2_life_arcs_mood_wake_hint_stance_evolution_and_stale_promises(t
         wake_hint_enabled=True,
     )
 
-    # 手工先插一条 40 天前未兑现承诺，验证合成时自动降权转 stale
+    # 手工先插一条 40 天前未兑现约定，验证合成时自动降权转 stale
     await db.run(
         lambda c: (
             c.execute(
@@ -506,7 +506,7 @@ async def test_v2_life_arcs_mood_wake_hint_stance_evolution_and_stale_promises(t
     rep1 = await synth.synthesize_pending(force_seal=True)
     assert rep1.created_anchors == 1 and rep1.staled_promises == 1
 
-    # 推进至次日 15:00（下午），且上午空白；再上报新想法触发立场替代 + 持续主线
+    # 推进至次日 15:00（下午），且上午空白；再上报新想法触发观点替代 + 持续主线
     clock.set(_ms(2026, 11, 24, 15, 0))
     await db.run(
         lambda c: event_repo.ingest_batch(
@@ -530,7 +530,7 @@ async def test_v2_life_arcs_mood_wake_hint_stance_evolution_and_stale_promises(t
 
     ctx_afternoon = await projector.build_context(branch_id="amaidesu", target_visibility="public")
     brief = ctx_afternoon.stable_brief or ""
-    # 持续主线、昨晚熬夜上午补觉留白、情绪标注、未完事项、更新后的新立场全在稳定背景
+    # 持续主线、昨晚熬夜上午补觉留白、情绪标注、未完事项、更新后的新观点全在稳定背景
     assert "【近期一直在忙的主线】" in brief and "咖啡手冲研究" in brief
     assert "11月23日深夜收工较晚，11月24日上午一直在补觉休息" in brief
     assert "状态：惬意" in brief and "待续：下次试试冷萃配方" in brief
@@ -626,7 +626,7 @@ async def test_humanize_hash_arc_title_and_first_person_live_recap(tmp_path) -> 
 
 
 async def test_closed_promise_not_duplicated_and_old_event_skips_new_topic() -> None:
-    """回归：已结案承诺同槽重跑整理不得重复入库，早于待聊话题创建时刻的历史事件不得反向误标该话题已消费。"""
+    """回归：已结案约定同槽重跑整理不得重复入库，早于待聊话题创建时刻的历史事件不得反向误标该话题已消费。"""
     clock = MutableClock(_ms(2026, 11, 28, 23, 50))
     db = MaiGODatabase(":memory:", clock_ms=clock)
     await db.initialize()
@@ -641,7 +641,7 @@ async def test_closed_promise_not_duplicated_and_old_event_skips_new_topic() -> 
     anchors_repo = PersonaAnchorRepo(clock_ms=clock)
     topics_repo = TopicSeedRepo(clock_ms=clock)
 
-    # 1. 先写入一条已结案承诺事件并合成一次
+    # 1. 先写入一条已结案约定事件并合成一次
     await db.run(
         lambda c: events_repo.ingest_batch(
             c,
@@ -704,7 +704,7 @@ async def test_closed_promise_not_duplicated_and_old_event_skips_new_topic() -> 
 
 
 async def test_stable_brief_time_prefix_dedup_chat_placeholder_and_meta_dev_filter(tmp_path) -> None:
-    """回归：昨日摘要不叠加时段前缀、剥离协议占位符，并拦截研发元讨论进入公开立场。"""
+    """回归：昨日摘要不叠加时段前缀、剥离协议占位符，并拦截研发元讨论进入公开观点。"""
     assert (
         sanitize_for_model("群友发了[卡片消息] 小程序 和[图片]，还说了[表情]真好看 qq:10001")
         == "群友发了 和，还说了真好看 [账号已脱敏]"
@@ -851,7 +851,7 @@ async def test_stable_brief_time_prefix_dedup_chat_placeholder_and_meta_dev_filt
 
 
 async def test_arc_dedup_freshness_bare_prefix_and_chat_dump_guard(tmp_path) -> None:
-    """回归：无「今天」的裸时段前缀去重、主线近义归并与防旧写新、多轮群聊流水与重复约定拦截。"""
+    """回归：无「今天」的裸时段前缀去重、主线近义归并与防旧写新、多轮群聊记录与重复约定拦截。"""
     bare_rows = [
         DailyChronicleRow(
             id=1,
@@ -926,7 +926,7 @@ async def test_arc_dedup_freshness_bare_prefix_and_chat_dump_guard(tmp_path) -> 
 
     await db.run(_test_arcs)
 
-    # 2. 多轮群聊流水摘要不进锚点，且措辞微调的重复约定不再反复建条
+    # 2. 多轮群聊汇总摘要不进条目，且措辞微调的重复约定不再反复建条
     def _seed_events(conn: sqlite3.Connection) -> tuple[int, int, int]:
         ing = event_repo.ingest_batch(
             conn,
@@ -967,7 +967,7 @@ async def test_arc_dedup_freshness_bare_prefix_and_chat_dump_guard(tmp_path) -> 
 
     dump_eid, prom1_eid, prom2_eid = await db.run(_seed_events)
 
-    # 规则草稿跳过多轮群聊流水
+    # 规则草稿跳过多轮群聊记录
     dump_row = await db.run(lambda c: event_repo.get_by_id(c, dump_eid))
     assert dump_row is not None
     assert build_rule_draft([dump_row], known_external_ids=()).anchors == []

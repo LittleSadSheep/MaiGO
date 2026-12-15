@@ -280,7 +280,7 @@ async def test_archive_knowledge_recall_antiecho_and_just_ended_flow(tmp_path: P
                 },
             )
 
-            # 结构化高置信度预召回：跳过同端 1 小时回声，直接命中 6 天前的 L0 原件并带日期与场次锚点
+            # 结构化高置信度预召回：跳过同端 1 小时回声，直接命中 6 天前的 L0 原件并带日期与场次标注
             rec_struct = await client.get(
                 "/api/v1/views/recall",
                 params={
@@ -529,7 +529,7 @@ async def test_archive_chunked_ingest_binds_episode_and_status_reports_progress(
             assert r3.status_code == 200
             assert r3.json()["accepted"] == 1
 
-            # 召回第 2 片原话必须带上场次标题锚点（证明 episode_id 已正确绑定）
+            # 召回第 2 片原话必须带上场次标题标注（证明 episode_id 已正确绑定）
             rec = await client.get(
                 "/api/v1/views/recall",
                 params={"query": "青金石风车", "days": 0, "limit": 3, "target_visibility": "group"},

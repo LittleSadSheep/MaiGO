@@ -164,7 +164,7 @@ class ChronicleSynthesizer:
             now, day_rollover_hour=self._rollover_hour, timezone_offset_hours=self._tz_offset
         )
 
-        # 第一步：跨日封存旧日开放时段、补全昨日摘要，并按配置降权超期未兑现承诺
+        # 第一步：跨日封存旧日开放时段、补全昨日摘要，并按配置降权超期未兑现约定
         await self._db.run(lambda c: self._handle_day_rollover_sync(c, current_day=current_day))
         stale_before = now - max(1, int(self._config.stale_promise_days)) * 24 * 3600 * 1000
 
@@ -407,7 +407,7 @@ class ChronicleSynthesizer:
         known_external_ids: Sequence[str],
         draft_source: str = "llm",
     ) -> None:
-        # 落库前统一把正文与未完事项中的裸相对时间词锚定为本时段作息日的绝对日期，防止跨日语义错位
+        # 落库前统一把正文与未完事项中的裸相对时间词换算为本时段作息日的绝对日期，防止跨日语义错位
         def _clean(raw: str) -> str:
             return anchor_relative_time(sanitize_for_model(raw, known_external_ids), anchor_day=day_key)
 
@@ -698,7 +698,7 @@ class ChronicleSynthesizer:
         candidates: Sequence[AnchorCandidate],
         known_external_ids: Sequence[str],
     ) -> Tuple[int, int, int, List[Tuple[str, int, str]]]:
-        """强校验锚点候选（仅允许源自存在的 self 事件且具原话），支持立场演化替代链。"""
+        """强校验条目候选（仅允许源自存在的 self 事件且具原话），支持观点演化替代链。"""
         created = 0
         updated = 0
         blocked = 0
@@ -709,15 +709,15 @@ class ChronicleSynthesizer:
             src = ev_map.get(cand.source_event_id) or self._events.get_by_id(conn, cand.source_event_id)
             if src is None:
                 blocked += 1
-                logger.warning(f"拦截未知出处锚点候选: content={cand.content!r}")
+                logger.warning(f"拦截未知出处条目候选: content={cand.content!r}")
                 continue
             if src.actor_role != "self":
                 blocked += 1
-                logger.warning(f"防投毒护栏拦截非 self 锚点候选: event_id={src.id} role={src.actor_role}")
+                logger.warning(f"防投毒护栏拦截非 self 条目候选: event_id={src.id} role={src.actor_role}")
                 continue
             if src.kind != "promise_update" and not src.verbatim.strip():
                 blocked += 1
-                logger.warning(f"防投毒护栏拦截无麦麦原话的锚点候选: event_id={src.id}")
+                logger.warning(f"防投毒护栏拦截无麦麦原话的条目候选: event_id={src.id}")
                 continue
 
             src_day = self._day_key_of_ms(src.occurred_at_ms)
@@ -732,14 +732,14 @@ class ChronicleSynthesizer:
             if is_chat_window_dump(clean_content):
                 blocked += 1
                 logger.info(
-                    f"过滤多轮群聊流水锚点候选: event_id={src.id} type={resolved_type} content={clean_content[:40]!r}"
+                    f"过滤多轮群聊汇总类条目候选: event_id={src.id} type={resolved_type} content={clean_content[:40]!r}"
                 )
                 continue
             if resolved_type == "stance" and is_meta_dev_discussion(
                 f"{clean_content} {src.summary} {src.verbatim}", src
             ):
                 blocked += 1
-                logger.info(f"过滤研发元讨论立场候选: event_id={src.id} content={clean_content!r}")
+                logger.info(f"过滤研发元讨论观点候选: event_id={src.id} content={clean_content!r}")
                 continue
             # 同一源事件已产出过同类观点或约定（无论 open/active 还是 closed/void）时，同槽重跑整理不得重复新建或复活
             prior_for_source = self._anchors.find_by_source_event(
@@ -765,7 +765,7 @@ class ChronicleSynthesizer:
                     conn, anchor_type=resolved_type, content=clean_content
                 )
             else:
-                # 立场除字面精确去重外，补充同极性高度相似查重，避免同日群聊同意思连铸多条“反对瞎起外号”
+                # 观点除字面精确去重外，补充同极性高度相似查重，避免同日群聊同意思连铸多条“反对瞎起外号”
                 existing = self._anchors.find_by_content(
                     conn, anchor_type=resolved_type, content=clean_content
                 )
@@ -798,7 +798,7 @@ class ChronicleSynthesizer:
                     text=f"{clean_content}\n{cand.note}",
                 )
 
-            # AnchorCandidate.status 默认值为 "active"；按类型归正为约定 open / 立场 active，避免未兑现约定隐身
+            # AnchorCandidate.status 默认值为 "active"；按类型归正为约定 open / 观点 active，避免未兑现约定隐身
             raw_status = cand.status if cand.status in ("active", "open", "closed", "void") else None
             if resolved_type == "promise" and raw_status == "active":
                 raw_status = "open"
@@ -1119,7 +1119,7 @@ class BackgroundSynthesizer:
                 if asyncio.iscoroutine(res):
                     await res
             except Exception as exc:
-                logger.warning(f"通知简报变更回调失败: {exc}")
+                logger.warning(f"通知稳定背景变更回调失败: {exc}")
         return report
 
     async def _loop(self) -> None:

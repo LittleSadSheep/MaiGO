@@ -118,7 +118,7 @@ class TopicProjection:
 
 @dataclass(frozen=True)
 class AnchorProjection:
-    """投影给接入端的脱敏立场或承诺条目。"""
+    """投影给接入端的脱敏观点或约定条目。"""
 
     id: int
     anchor_type: str
@@ -356,7 +356,7 @@ class ViewProjector:
                 visibilities=vis_allowed,
                 limit=15,
             )
-            # 拉取活跃场次下可见的实时托付事项（严格按 vis_allowed 隔离 private，避免私聊事项泄露到群聊/公开场合）
+            # 拉取活跃场次下可见的实时行动请求（严格按 vis_allowed 隔离 private，避免私聊事项泄露到群聊/公开场合）
             session_signals_map: dict[str, List[SessionSignalRow]] = {}
             for sess in active_sessions:
                 sigs = self._signals.list_signals(
@@ -939,7 +939,7 @@ class ViewProjector:
         mode: str = "fresh",
         limit: int = 8,
     ) -> List[TopicProjection]:
-        """为主动杂谈与跨端起话头供材：按新鲜度、事件临近度与兴趣热度返回脱敏见闻候选。"""
+        """为主动杂谈与跨端起话题供材：按新鲜度、事件临近度与兴趣热度返回脱敏见闻候选。"""
         vis_level = normalize_visibility(target_visibility, default="public")
         vis_allowed = allowed_visibilities(vis_level)
         now = int(self._clock_ms())

@@ -3,7 +3,7 @@
 职责边界：
 1. 同时检索 L0 原件书库（episode_records / episodes）、L2 实体关系图谱（knowledge_relations）、
    以及 L1 事件/主线/约定，按综合权重、温和时间衰减与抗同端回声规则排序；
-2. 所有命中结果强制附带本地日期与场次/来源锚点，并严格执行可见性裁剪、遗忘过滤与账号脱敏；
+2. 所有命中结果强制附带本地日期与场次/来源标注，并严格执行可见性裁剪、遗忘过滤与账号脱敏；
 3. 提供高置信度结构化召回接口（``high_confidence_only=True``），供接入端自动预召回宁缺毋滥。
 """
 
@@ -309,13 +309,13 @@ def should_exclude_recall_item(
     返回 ``(是否整条排除, 是否同端历史发言)``；第二个返回值仅事件在未被排除时会用到，
     供普通召回对同端历史发言做降权。覆盖范围仅为两条召回路此前各写一遍的排除规则：
     1. 事件的遗忘请求、无细节空壳互动、命中遗忘名单账号；
-    2. 已作废（void）锚点；
+    2. 已作废（void）条目；
     3. 调用方分支自身的历史“发言”（事件按 ``kind``、原件记录按 ``record_type`` 判定）
        在高置信自动预召回下整条排除。
     可见性与时间窗不在此判断：稀疏路由各仓储 ``search`` 的 SQL 完成，稠密路在取数分支各自校验。
 
     ``row`` 按 ``item_type`` 传入对应仓储行：``event`` → 事件行（空壳判定需要完整行）、
-    ``record`` → 原件行、``anchor`` → 锚点行；其余类型没有跨路重复规则，无需调用本函数。
+    ``record`` → 原件行、``anchor`` → 条目行；其余类型没有跨路重复规则，无需调用本函数。
     """
     if item_type == "event":
         if row.kind == "forget_request" or is_hollow_interaction(row) or identity.has_forgotten_actor_sync(conn, row.actors):
@@ -597,7 +597,7 @@ class HybridRecallService:
         reference_time_ms: Optional[int] = None,
         context_scope: str = "",
     ) -> str:
-        """执行双通路召回（按日期时间表翻看 / 按主题混合检索）并输出带绝对时间锚点的回想文本。"""
+        """执行双通路召回（按日期时间表翻看 / 按主题混合检索）并输出带绝对日期基准的回想文本。"""
         result = await self.recall_structured(
             query,
             days=days,
@@ -1360,7 +1360,7 @@ class HybridRecallService:
                     if excluded:
                         continue
                     picked_events.append(ev)
-                # 优先保住里程碑/承诺更新，其余按发生时间取最新若干条
+                # 优先保住里程碑/约定更新，其余按发生时间取最新若干条
                 picked_events.sort(
                     key=lambda e: (0 if e.kind in ("milestone", "promise_update") else 1, -e.occurred_at_ms)
                 )
@@ -1702,7 +1702,7 @@ class HybridRecallService:
         date_part = f"·{dtag}" if dtag else ""
         return _CandidateItem(
             key=("anchor", anc.id),
-            text=f"[锚点#{anc.id}·{status_word}{date_part}] {clean_c}（出自{branch_label(anc.branch_id)}）",
+            text=f"[条目#{anc.id}·{status_word}{date_part}] {clean_c}（出自{branch_label(anc.branch_id)}）",
             raw_text=clean_c,
             occurred_at_ms=anc.updated_at_ms,
             weight=1.1,

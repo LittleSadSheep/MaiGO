@@ -1,4 +1,4 @@
-"""回归与端到端测试：绝对时间存储锚定、稳定背景客观场次事实与双通路（主题+时间表）检索。"""
+"""回归与端到端测试：绝对时间存储换算、稳定背景客观场次事实与双通路（主题+时间表）检索。"""
 
 from __future__ import annotations
 
@@ -45,7 +45,7 @@ class _MutableClock:
 
 
 class _RelativeLeakingLLM:
-    """模拟整理模型仍偶尔写出裸相对时间词的场景，验证存储层确定性锚定兜底。"""
+    """模拟整理模型仍偶尔写出裸相对时间词的场景，验证存储层确定性换算兜底。"""
 
     async def summarize_slot(
         self,
@@ -163,7 +163,7 @@ def test_anchor_relative_time_and_resolve_time_window() -> None:
 
 @pytest.mark.asyncio
 async def test_synthesis_persists_absolute_dates_and_prevents_rollover_drift(tmp_path) -> None:
-    """验证整理落库的纪要/约定/话题/主线与跨日摘要全部锚定绝对日期，不再发生跨日套娃漂移。"""
+    """验证整理落库的纪要/约定/话题/主线与跨日摘要全部换算为绝对日期，不再发生跨日套娃漂移。"""
     clock = _MutableClock(_ms(2026, 12, 6, 10, 30))
     db = MaiGODatabase(tmp_path / "abs_storage.sqlite3", clock_ms=clock)
     await db.initialize()

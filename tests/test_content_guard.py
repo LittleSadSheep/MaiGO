@@ -1,4 +1,4 @@
-"""内容安全三层守门、QQ 留言板准入、立场相似去重与预召回 0.9s 超时降级测试。"""
+"""内容安全三层守门、QQ 留言板准入、观点相似去重与预召回 0.9s 超时降级测试。"""
 
 from __future__ import annotations
 
@@ -264,7 +264,7 @@ async def test_http_and_mcp_enforce_guard_and_context_filters_legacy_board(tmp_p
 
 
 async def test_stance_similarity_dedup_and_opposite_polarity_kept(tmp_path: Path) -> None:
-    """验证同极性近义立场去重不连铸，同时正反冲突立场仍正常进入裁决流程。"""
+    """验证同极性近义观点去重不连铸，同时正反冲突观点仍正常进入裁决流程。"""
     clock = _Clock(1_796_780_000_000)
     db = MaiGODatabase(tmp_path / "stance_dedup.sqlite3", clock_ms=clock)
     await db.initialize()
@@ -370,7 +370,7 @@ async def test_stance_similarity_dedup_and_opposite_polarity_kept(tmp_path: Path
 
     stances = await db.run(lambda c: anchors_repo.list_anchors(c, anchor_type="stance", statuses=["active"]))
     contents = [s.content for s in stances]
-    # 近义重复的两条反对起外号只保留第一条；极性相反的新立场不被 find_similar 误吞
+    # 近义重复的两条反对起外号只保留第一条；极性相反的新观点不被 find_similar 误吞
     assert sum("外号" in c for c in contents) == 1
     assert any(c.startswith("喜欢红石") for c in contents)
     assert any(c.startswith("不喜欢") for c in contents)

@@ -38,10 +38,10 @@ def _build_test_client(tmp_path: Path, clock: _Clock) -> TestClient:
 
 
 def test_bidirectional_realtime_signal_and_live_status_flow(tmp_path: Path) -> None:
-    """完整闭环：开播 -> 群聊实时托付 -> 心跳带回游标与实时近况 -> 结单回执 -> 群聊待外发列表 -> 主动发群 -> 签入转正未完成项。"""
+    """完整闭环：开播 -> 群聊实时行动请求 -> 心跳带回游标与实时近况 -> 结单回执 -> 群聊待外发列表 -> 主动发群 -> 签入转正未完成项。"""
     clock = _Clock(_ms(2026, 11, 29, 20, 0))
     with _build_test_client(tmp_path, clock) as client:
-        # 1. 无活跃场次时投递行动托付：自动降级落为待兑现约定，不丢单
+        # 1. 无活跃场次时投递行动请求：自动降级落为待兑现约定，不丢单
         off = client.post(
             "/api/v1/sessions/active/signals",
             json={
@@ -79,7 +79,7 @@ def test_bidirectional_realtime_signal_and_live_status_flow(tmp_path: Path) -> N
         assert co.status_code == 200
         checkout_id = co.json()["checkout_id"]
 
-        # 3. 播中群聊实时托付（含脱敏数字号测试）
+        # 3. 播中群聊实时行动请求（含脱敏数字号测试）
         sig_resp = client.post(
             "/api/v1/sessions/active/signals",
             json={
@@ -198,7 +198,7 @@ def test_bidirectional_realtime_signal_and_live_status_flow(tmp_path: Path) -> N
         ctx3 = client.get("/api/v1/views/context", params={"branch_id": "maibot", "target_visibility": "group"}).json()
         assert ctx3["pending_outbound_signals"] == []
 
-        # 8. 再投递一条私聊托付与一条未完成公开托付：验证隐私隔离与下播自动转承诺
+        # 8. 再投递一条私聊行动请求与一条未完成公开行动请求：验证隐私隔离与下播自动转约定
         priv_resp = client.post(
             "/api/v1/sessions/active/signals",
             json={
@@ -212,7 +212,7 @@ def test_bidirectional_realtime_signal_and_live_status_flow(tmp_path: Path) -> N
             },
         )
         assert priv_resp.status_code == 200
-        # 发往公开直播的私聊托付不得携带发起人称呼，且绝不泄露到群聊 live_context
+        # 发往公开直播的私聊行动请求不得携带发起人称呼，且绝不泄露到群聊 live_context
         assert priv_resp.json()["signal"]["requester"] == ""
         group_ctx = client.get(
             "/api/v1/views/context", params={"branch_id": "maibot", "target_visibility": "group"}
@@ -234,7 +234,7 @@ def test_bidirectional_realtime_signal_and_live_status_flow(tmp_path: Path) -> N
         assert unfin.status_code == 200
         unfin_id = unfin.json()["signal"]["id"]
 
-        # 9. 下播签入：未完成的行动托付自动转正为待兑现约定
+        # 9. 下播签入：未完成的行动请求自动转正为待兑现约定
         clock.advance(60_000)
         ci = client.post(
             f"/api/v1/sessions/{checkout_id}/checkin",
@@ -403,7 +403,7 @@ def test_temp_media_transfer_idea_signal_and_photo_receipt(tmp_path: Path) -> No
         assert post_res.status_code == 200
         assert post_res.json()["signal"]["media_id"] == media_id
 
-        # 行动托付在结案时也可以补挂交付凭证图 media_id
+        # 行动请求在结案时也可以补挂交付凭证图 media_id
         act = client.post(
             "/api/v1/sessions/active/signals",
             json={

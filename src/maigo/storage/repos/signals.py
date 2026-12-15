@@ -36,7 +36,7 @@ def _row_to_signal(row: sqlite3.Row) -> SessionSignalRow:
 class SessionSignalRepo:
     """管理进行中场次的双向实时事项、进度回执与主动群发信令。
 
-    触发条件：常驻端调用实时托付接口、直播端心跳补拉或状态更新、下播签入转正未结案事项时使用；
+    触发条件：常驻端调用实时行动请求接口、直播端心跳补拉或状态更新、下播签入转正未结案事项时使用；
     执行顺序：按幂等键去重写入 -> 按游标/状态增量读取 -> 状态推进与回执确认原子落盘。
     """
 
@@ -162,7 +162,7 @@ class SessionSignalRepo:
 
         包含两类：
         1. 直播端主动向该分支（或未指定目标分支）发起且尚未通知的 ``from_live`` 发言；
-        2. 该分支发出的 ``to_live`` 托付（``reply_back=1``）已完成/暂缓且尚未通知原群的回执。
+        2. 该分支发出的 ``to_live`` 行动请求（``reply_back=1``）已完成/暂缓且尚未通知原群的回执。
         """
         branch = branch_id.strip().lower()
         rows = conn.execute(

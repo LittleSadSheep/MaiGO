@@ -388,7 +388,7 @@ async def trigger_synthesize(
     return {"ok": True, "report": asdict(report)}
 
 
-# ---- 立场与承诺锚点 ----
+# ---- 观点与约定条目 ----
 
 
 @router.get("/anchors")
@@ -397,7 +397,7 @@ async def list_anchors(
     anchor_type: Optional[str] = Query(default=None),
     status: Optional[str] = Query(default=None),
 ) -> Dict[str, Any]:
-    """列出立场与承诺锚点。"""
+    """列出观点与约定条目。"""
     statuses = [status] if status else None
     rows = await ctx.db.run(
         lambda c: ctx.anchors_repo.list_anchors(c, anchor_type=anchor_type, statuses=statuses, limit=200)
@@ -407,8 +407,8 @@ async def list_anchors(
 
 @router.post("/anchors")
 async def create_anchor(payload: AnchorCreateIn, ctx: CtxDep) -> Dict[str, Any]:
-    """运营手工创建锚点（同步记一条 self 证据事件以保证可追溯）。"""
-    # 往来要点：按锚点种类写“新建观点”或“新建约定”
+    """运营手工创建条目（同步记一条 self 证据事件以保证可追溯）。"""
+    # 往来要点：按条目种类写“新建观点”或“新建约定”
     note_interaction(kind=KIND_OPERATOR, summary="新建约定" if payload.anchor_type == "promise" else "新建观点")
 
     def _op(conn: sqlite3.Connection) -> Dict[str, Any]:
@@ -454,14 +454,14 @@ async def patch_anchor(
     payload: AnchorPatchIn,
     ctx: CtxDep,
 ) -> Dict[str, Any]:
-    """编辑锚点内容、标已兑现或判误记作废。"""
+    """编辑条目内容、标已兑现或判误记作废。"""
     updated = await ctx.db.run(
         lambda c: ctx.anchors_repo.update(
             c, anchor_id, content=payload.content, status=payload.status, note=payload.note
         )
     )
     if updated is None:
-        raise HTTPException(status_code=404, detail=f"锚点不存在: {anchor_id}")
+        raise HTTPException(status_code=404, detail=f"条目不存在: {anchor_id}")
     ctx.broker.publish("brief_updated", {"ts_ms": int(ctx.clock_ms())})
     # 往来要点：按改完后那条的类型写“修改观点/约定”，指定了状态再接状态中文名
     patch_summary = "修改约定" if updated.anchor_type == "promise" else "修改观点"
@@ -473,10 +473,10 @@ async def patch_anchor(
 
 @router.delete("/anchors/{anchor_id}")
 async def delete_anchor(anchor_id: int, ctx: CtxDep) -> Dict[str, Any]:
-    """删除指定锚点。"""
+    """删除指定条目。"""
     ok = await ctx.db.run(lambda c: ctx.anchors_repo.delete(c, anchor_id))
     if not ok:
-        raise HTTPException(status_code=404, detail=f"锚点不存在: {anchor_id}")
+        raise HTTPException(status_code=404, detail=f"条目不存在: {anchor_id}")
     ctx.broker.publish("brief_updated", {"ts_ms": int(ctx.clock_ms())})
     return {"ok": True}
 
@@ -790,7 +790,7 @@ async def preview_person_projection(
     ctx: CtxDep,
     target_visibility: str = Query(default="public"),
 ) -> Dict[str, Any]:
-    """按可见性等级预览某位熟人送给模型看的脱敏卡片。"""
+    """按可见性等级预览某位跨端人物送给模型看的脱敏卡片。"""
     card = await ctx.identity.preview_person(person_id=person_id, target_visibility=target_visibility)
     if card is None:
         raise HTTPException(status_code=404, detail=f"人物不存在: {person_id}")

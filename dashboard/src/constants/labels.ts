@@ -147,7 +147,7 @@ export function signalDirectionLabel(direction: string): string {
 }
 
 const SIGNAL_KIND_LABELS: Record<string, string> = {
-  action: "行动托付",
+  action: "行动请求",
   idea: "轻量点子",
   note: "备忘",
   post: "主动群发",

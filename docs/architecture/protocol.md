@@ -57,11 +57,11 @@
    接收单条事件或 `{"events": [...]}` 批量结构，幂等落库后返回接收与去重数量，并在后台唤醒整理引擎。
 2. 拉取上下文视图：`GET /api/v1/views/context`
    查询参数包含 `branch_id`、`target_visibility`、`save_id`、`active_actors`（逗号分隔的 `platform:external_id`）、`if_brief_etag`、`include_topics`、`topic_limit`。
-   返回字段包括：`brief_etag`、`stable_unchanged`、`stable_brief`（命中 `if_brief_etag` 时省略内容以保前缀缓存）、`live_context`（含活跃场次实时近况、托付事项状态，以及提及本端、还没读的留言）、`actor_cards`（在场人物摘要）、`fresh_topics`、`open_promises`、`active_sessions`、`save_brief`、`pending_outbound_signals`（待常驻端外发回执或直播主动群发的实时信令）、`board_messages`（这次响应里读到的未读留言，见 3.4）。
+   返回字段包括：`brief_etag`、`stable_unchanged`、`stable_brief`（命中 `if_brief_etag` 时省略内容以保前缀缓存）、`live_context`（含活跃场次实时近况、行动请求状态，以及提及本端、还没读的留言）、`actor_cards`（在场人物摘要）、`fresh_topics`、`open_promises`、`active_sessions`、`save_brief`、`pending_outbound_signals`（待常驻端外发回执或直播主动群发的实时信令）、`board_messages`（这次响应里读到的未读留言，见 3.4）。
 3. 标记话题已使用：`POST /api/v1/topics/{topic_id}/consume`
    请求体 `{"branch_id": "maibot"}`，将该分支追加进 `consumed_branches`。
 4. 混合回忆检索：`GET /api/v1/views/recall`
-   查询参数为 `query`、`days`（默认 `30`，`0` 表示不限天数）、`limit`、`target_visibility`、`branch_id`（可选，降低同端近期群聊回声权重）、`high_confidence_only`（可选，供自动预召回开启宁缺毋滥强命中门槛）、`include_structured`（可选，返回结构化命中列表与 `strong_hit` 标记），内部与 MCP 工具共用同一检索服务，返回附带日期与场次来源锚点的脱敏结果。
+   查询参数为 `query`、`days`（默认 `30`，`0` 表示不限天数）、`limit`、`target_visibility`、`branch_id`（可选，降低同端近期群聊回声权重）、`high_confidence_only`（可选，供自动预召回开启宁缺毋滥强命中门槛）、`include_structured`（可选，返回结构化命中列表与 `strong_hit` 标记），内部与 MCP 工具共用同一检索服务，返回附带日期与来源场次信息的脱敏结果。
 5. 原件书库写入：`POST /api/v1/archive/ingest`
    按场次（`episode`）与细粒度证据（`records`，如 `game_event`、`speech`、`timeline_chunk`、`work_doc`、`creature`、`archive_line`）幂等归档到 L0 原件书库并异步建向量索引；分片续传同一场次时可省略完整 `episode` 仅传 `external_episode_id`（顶层或单条记录级）自动绑定既有场次。原件书库不进入日内时间线或稳定背景，仅供按需回忆检索。
 6. 实体关系图谱写入：`POST /api/v1/knowledge/ingest`
@@ -91,9 +91,9 @@ sequenceDiagram
         end
     end
     AMA->>SW: POST /api/v1/sessions/{checkout_id}/checkin（会话签入）
-    SW->>SW: 单事务写入本场事件/承诺并触发日内整理封存
+    SW->>SW: 单事务写入本场事件/约定并触发日内整理封存
     MB->>SW: 刷新上下文视图
-    SW-->>MB: 返回最新稳定背景与已更新承诺状态
+    SW-->>MB: 返回最新稳定背景与已更新约定状态
 ```
 
 1. 会话签出：`POST /api/v1/sessions/checkout`
@@ -101,10 +101,10 @@ sequenceDiagram
 2. 会话心跳：`POST /api/v1/sessions/{checkout_id}/heartbeat`
    更新在播状态、当前环节、当前 `save_id`、实时动态快照（`live_activity`）并批量回写本轮选用的 `consumed_seed_ids`；同时按 `last_signal_id` 游标增量返回未送达的 `pending_signals` 作为 SSE 断连兜底；`rehearsal` 彩排场次不向其他分支广播正式开播状态。可选字段 `phase`、`countdown_ends_at_ms`、`stream_url` 用于推进阶段（切到 `live` 时服务端自动清空倒计时）；`external_session_id` 与 `started_at_ms` 供候场转正式开播时把临时签出标识回写为真实场次编号与正式开播时刻。
 3. 会话签入：`POST /api/v1/sessions/{checkout_id}/checkin`
-   提交本场概览、档案摘要（`archive_lines`）、细粒度原件（`archive_records`）、约定更新（`promises`）、人物互动（`interactions`，支持 `kind` / `fact`）、实体社交事实（`social_facts`）及已聊话题 ID。互动与社交事实进入 L2 实体关系图谱而非 L1 原始事件，避免污染日内时间线；本场尚未完成的 `to_live` 行动托付会在签入时自动转正为待兑现约定（`open promise`）；若 `discarded=true` 仅结束会话而不污染当日时间线（`ignored_rehearsal` 置真）；`rehearsal` 场次未丢弃时与 `live` 走同样的入库路径。入库后立即执行一轮封存整理。
+   提交本场概览、档案摘要（`archive_lines`）、细粒度原件（`archive_records`）、约定更新（`promises`）、人物互动（`interactions`，支持 `kind` / `fact`）、实体社交事实（`social_facts`）及已聊话题 ID。互动与社交事实进入 L2 实体关系图谱而非 L1 原始事件，避免污染日内时间线；本场尚未完成的 `to_live` 行动请求会在签入时自动转正为待兑现约定（`open promise`）；若 `discarded=true` 仅结束会话而不污染当日时间线（`ignored_rehearsal` 置真）；`rehearsal` 场次未丢弃时与 `live` 走同样的入库路径。入库后立即执行一轮封存整理。
 4. 场次双向实时信令（`session_signals`）与临时媒体中转（`/api/v1/media`）：
    - `POST /api/v1/media` / `GET /api/v1/media/{media_id}`：短期跨端图片中转（仅限 JPEG/PNG，单张默认上限 512KB，落盘至独立 `data/media/` 目录，不进 SQLite 主库与稳定背景，后台空闲维护按 TTL 自动过期清理）。留言附图不走这条过期清理，见 3.4。
-   - `POST /api/v1/sessions/active/signals` / `POST /api/v1/sessions/{checkout_id}/signals`：常驻端向当前活跃场次投递 `to_live` 行动托付（`kind="action"`，无活跃场次时可自动落为待兑现约定）或轻量点子（`kind="idea"`，不占行动上限、离线不落约定、下播不转正），或直播端投递 `from_live` 主动群发/晒图（支持附带可选 `media_id`）；写入后立即通过 SSE 广播 `session_signal`。
+   - `POST /api/v1/sessions/active/signals` / `POST /api/v1/sessions/{checkout_id}/signals`：常驻端向当前活跃场次投递 `to_live` 行动请求（`kind="action"`，无活跃场次时可自动落为待兑现约定）或轻量点子（`kind="idea"`，不占行动上限、离线不落约定、下播不转正），或直播端投递 `from_live` 主动群发/晒图（支持附带可选 `media_id`）；写入后立即通过 SSE 广播 `session_signal`。
    - `GET /api/v1/sessions/{checkout_id}/signals`：按 `direction`、`after_id`、`statuses` 增量拉取脱敏信令列表。
    - `PATCH /api/v1/sessions/{checkout_id}/signals/{signal_id}`：推进信令状态（`delivered` / `accepted` / `done` / `deferred` / `expired`）、写入 `reply_note`、附带可选凭证图 `media_id` 或标记 `mark_notified=true`；状态进入 `accepted` / `done` / `deferred` 时通过 SSE 广播 `signal_updated`，`done` 时顺带写入场次实时进展。
 
@@ -186,7 +186,7 @@ sequenceDiagram
 在保持 `Amaidesu` 原有四表模型和决策主循环不变的前提下接入：
 
 - 开播签出：将 `stable_brief` 写入规划器背景段，把 `topic_cards` 注入话题池 `TopicDeck`，并将 `person_directory` 缓存在内存中供弹幕和游戏玩家发言零延迟匹配，同时遵循“关联记忆但不在公开场合点破未公开马甲”的提示约束。
-- 场中与下播：心跳回写消费过的话题 ID；下播整理完成后调用 `checkin` 回传本场汇总与承诺状态。开关关闭或服务离线时直接退回单机流程。
+- 场中与下播：心跳回写消费过的话题 ID；下播整理完成后调用 `checkin` 回传本场汇总与约定状态。开关关闭或服务离线时直接退回单机流程。
 
 ### 4.2 `MaiBot` 适配插件（`MaiBot-MaiGO-Adapter`）
 
@@ -242,4 +242,4 @@ sequenceDiagram
 1. 存储与整理：SQLite WAL 与 FTS5 表及迁移脚本完整覆盖全部核心表；规则与可注入 LLM 整理路径均遵守非 `self` 不生成观点/约定的限制；无新封存段落时 `stable_brief` 字节一致。
 2. 接口与权限：全部同步接口、签出/签入接口、留言板接口、看板运维接口与 `/mcp` 具备幂等、越权拦截、`visibility` 隔离及账号脱敏测试保障；往来记录的任何字段都不含上报原文、检索词与账号。
 3. 看板构建：八个页面完成开发并可通过 `vue-tsc`、`vite build` 与静态资源托管测试。
-4. 跨端闭环：自动化跨进程联调验证“社媒浏览事件 → QQ 群聊识别与立约 → 直播签出加载上下文与在场人物摘要 → 下播签入销账 → QQ 群聊回读更新”完整通路，且服务离线时各端正常运行。
+4. 跨端闭环：自动化跨进程联调验证“社媒浏览事件 → QQ 群聊识别与立约 → 直播签出加载上下文与在场人物摘要 → 下播签入时同步关闭 → QQ 群聊回读更新”完整通路，且服务离线时各端正常运行。

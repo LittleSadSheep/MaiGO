@@ -3,7 +3,7 @@
     <div class="page-head">
       <div>
         <h1 v-scramble>言行</h1>
-        <p>只收她本人说过的话。别人的发言不会进到这里。约定在任何一个端兑现，所有端一起销账。</p>
+        <p>只收她本人说过的话。别人的发言不会进到这里。约定在任何一个端兑现，所有端同步关闭。</p>
       </div>
       <div class="page-head-right">
         <button class="btn" type="button" @click="createVisible = true">手动添加一条</button>

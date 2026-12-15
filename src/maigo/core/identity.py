@@ -2,7 +2,7 @@
 
 核心铁律：
 1. 严禁仅凭昵称相同自动合并跨平台身份，撞名只进待审候选表；
-2. 任何下发给各端模型的熟人视图必须经过可见性裁剪与账号脱敏；
+2. 任何下发给各端模型的跨端人物视图必须经过可见性裁剪与账号脱敏；
 3. 遗忘请求一旦生效，外部身份摘要即入不记录名单并清除关联互动。
 """
 
@@ -51,7 +51,7 @@ class ActorCardProjection:
 
 @dataclass(frozen=True)
 class PersonDirectoryEntry:
-    """签出阶段下发给宿主本地内存的熟人映射条目。
+    """签出阶段下发给宿主本地内存的人物映射条目。
 
     ``platform`` 与 ``external_id`` 仅供宿主代码查表，``prompt_hint`` 为唯一送入模型的文本且完全脱敏。
     """
@@ -469,7 +469,7 @@ class IdentityService:
         target_visibility: str,
         limit_per_person: int = 3,
     ) -> List[PersonDirectoryEntry]:
-        """生成签出用的全量跨端熟人映射（外层平台键只给宿主索引，hint 全程脱敏）。"""
+        """生成签出用的全量跨端人物映射（外层平台键只给宿主索引，hint 全程脱敏）。"""
         vis_allowed = allowed_visibilities(target_visibility)
         all_identities = self._persons.list_all_identities(conn)
         all_external_ids = [item.external_id for item in all_identities]
@@ -557,9 +557,9 @@ class IdentityService:
                 parts.append(f"印象：{clean_note}")
 
         if parts:
-            hint = f"{person.display_name}（跨端熟人）：" + "；".join(parts)
+            hint = f"{person.display_name}（跨端人物）：" + "；".join(parts)
         else:
-            hint = f"{person.display_name}（跨端熟人，暂无当前场合可提的近期互动）"
+            hint = f"{person.display_name}（跨端人物，暂无当前场合可提的近期互动）"
         return ActorCardProjection(
             person_id=person.id,
             display_name=person.display_name,

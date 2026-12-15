@@ -1,4 +1,4 @@
-"""言行立场与跨端承诺锚点仓储（persona_anchors + persona_anchors_fts）。"""
+"""言行观点与跨端约定条目仓储（persona_anchors + persona_anchors_fts）。"""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ _ANCHOR_LEAD_RE = re.compile(r"^(?:答应|约定|承诺|打算|准备|要给|要
 
 
 def _normalize_anchor_text(text: str) -> str:
-    """规范化锚点正文用于近义去重：移除标点空白与常见承诺前导词。"""
+    """规范化条目正文用于近义去重：移除标点空白与常见约定、承诺前导词。"""
     compact = _ANCHOR_PUNCT_RE.sub("", str(text or "").strip().lower())
     stripped = _ANCHOR_LEAD_RE.sub("", compact)
     return stripped or compact
@@ -66,7 +66,7 @@ def _row_to_anchor(row: sqlite3.Row) -> PersonaAnchorRow:
 
 
 class PersonaAnchorRepo:
-    """管理麦麦的跨端立场与承诺锚点。"""
+    """管理麦麦的跨端观点与约定条目。"""
 
     def __init__(self, *, clock_ms: ClockMs = now_ms) -> None:
         self._clock_ms = clock_ms
@@ -86,7 +86,7 @@ class PersonaAnchorRepo:
         status: Optional[str] = None,
         note: str = "",
     ) -> PersonaAnchorRow:
-        """创建一条新的立场或承诺锚点。"""
+        """创建一条新的观点或约定条目。"""
         now = int(self._clock_ms())
         resolved_status = status or ("open" if anchor_type == "promise" else "active")
         cursor = conn.execute(
@@ -118,7 +118,7 @@ class PersonaAnchorRepo:
         return created
 
     def get_by_id(self, conn: sqlite3.Connection, anchor_id: int) -> Optional[PersonaAnchorRow]:
-        """按主键获取锚点。"""
+        """按主键获取条目。"""
         row = conn.execute("SELECT * FROM persona_anchors WHERE id = ?", (int(anchor_id),)).fetchone()
         return _row_to_anchor(row) if row is not None else None
 
@@ -130,7 +130,7 @@ class PersonaAnchorRepo:
         content: str,
         statuses: Optional[Sequence[str]] = None,
     ) -> Optional[PersonaAnchorRow]:
-        """按类型与内容查找同类锚点，默认查活跃/待兑现项，也可显式指定状态集合用于防重。"""
+        """按类型与内容查找同类条目，默认查活跃/待兑现项，也可显式指定状态集合用于防重。"""
         target_statuses = tuple(statuses) if statuses else ("active", "open")
         placeholders = ",".join("?" for _ in target_statuses)
         row = conn.execute(
@@ -153,7 +153,7 @@ class PersonaAnchorRepo:
         statuses: Optional[Sequence[str]] = None,
         min_score: float = 0.65,
     ) -> Optional[PersonaAnchorRow]:
-        """在指定状态的同类锚点中查找高度相似项，防止同一约定因措辞微调重复堆积。"""
+        """在指定状态的同类条目中查找高度相似项，防止同一约定因措辞微调重复堆积。"""
         exact = self.find_by_content(conn, anchor_type=anchor_type, content=content, statuses=statuses)
         if exact is not None:
             return exact
@@ -206,7 +206,7 @@ class PersonaAnchorRepo:
         save_id: Optional[str] = None,
         limit: int = 50,
     ) -> List[PersonaAnchorRow]:
-        """按条件过滤列出锚点（默认按更新时刻倒序）。"""
+        """按条件过滤列出条目（默认按更新时刻倒序）。"""
         clauses: List[str] = []
         params: List[Any] = []
         if anchor_type:
@@ -247,7 +247,7 @@ class PersonaAnchorRepo:
         superseded_by_id: Optional[int] = None,
         target_person_id: Optional[int] = None,
     ) -> Optional[PersonaAnchorRow]:
-        """部分更新锚点内容、状态（如兑现 closed / 误记 void / 演化 superseded / 陈年 stale）、备注或关联对象。"""
+        """部分更新条目内容、状态（如兑现 closed / 误记 void / 演化 superseded / 陈年 stale）、备注或关联对象。"""
         existing = self.get_by_id(conn, anchor_id)
         if existing is None:
             return None
@@ -268,7 +268,7 @@ class PersonaAnchorRepo:
         return self.get_by_id(conn, anchor_id)
 
     def supersede(self, conn: sqlite3.Connection, old_id: int, new_id: int) -> Optional[PersonaAnchorRow]:
-        """将旧立场或旧约定标记为已被新记录替代，保留立场演化链。"""
+        """将旧观点或旧约定标记为已被新记录替代，保留观点演化链。"""
         if int(old_id) == int(new_id):
             return None
         return self.update(conn, old_id, status="superseded", superseded_by_id=int(new_id))
@@ -287,7 +287,7 @@ class PersonaAnchorRepo:
         return int(cursor.rowcount)
 
     def delete(self, conn: sqlite3.Connection, anchor_id: int) -> bool:
-        """物理删除指定锚点。"""
+        """物理删除指定条目。"""
         cursor = conn.execute("DELETE FROM persona_anchors WHERE id = ?", (int(anchor_id),))
         return int(cursor.rowcount) > 0
 
@@ -299,7 +299,7 @@ class PersonaAnchorRepo:
         visibilities: Sequence[str],
         limit: int = 10,
     ) -> List[PersonaAnchorRow]:
-        """检索锚点全文与子串，按可见性裁剪。"""
+        """检索条目全文与子串，按可见性裁剪。"""
         vis_list = list(visibilities)
         if not vis_list:
             return []

@@ -604,7 +604,7 @@ def build_browsed_event(
     executed_actions: Sequence[str],
     occurred_at_ms: int,
 ) -> Dict[str, Any]:
-    """构造写入 MaiGO 的 ``browsed`` 事件，强制标为 ``system`` 以防他人发言污染本人立场。"""
+    """构造写入 MaiGO 的 ``browsed`` 事件，强制标为 ``system`` 以防他人发言污染本人观点。"""
     author_label = detail.author_name or "B站创作者"
     gist = _clean_text(detail.ai_summary or detail.transcript_text, max_len=140)
     summary = f"在 B 站观看了「{author_label}」的视频《{detail.title}》" + (f"：{gist}" if gist else "")

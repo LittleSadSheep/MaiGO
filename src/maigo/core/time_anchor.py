@@ -1,4 +1,4 @@
-"""存储侧绝对时间锚定与客观时间格式化模块（零 IO 叶子模块）。
+"""存储侧绝对时间换算与客观时间格式化模块（零 IO 叶子模块）。
 
 职责边界：
 1. ``anchor_relative_time``：将整理产物里的裸相对时间词（今天/昨天/昨晚/明天等）按归属作息日
@@ -240,7 +240,7 @@ def anchor_relative_time(
     anchor_day: str,
     preserve_quotes: bool = True,
 ) -> str:
-    """将整理文本中的裸相对时间词锚定为基于 ``anchor_day`` 的绝对中文日期。
+    """将整理文本中的裸相对时间词换算为基于 ``anchor_day`` 的绝对中文日期。
 
     触发条件：日内整理写回 ``daily_chronicles``、``life_arcs``、``persona_anchors``、``topic_seeds``
     及跨日汇总前统一调用，防止相对词跨天后发生语义漂移。

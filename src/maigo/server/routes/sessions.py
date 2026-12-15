@@ -352,7 +352,7 @@ async def create_session_signal(
     payload: SessionSignalIn,
     ctx: CtxDep,
 ) -> RelaySignalResponse:
-    """向指定签出场次投递实时信令（支持 ``to_live`` 托付/轻想法与 ``from_live`` 主动发群/晒图）。"""
+    """向指定签出场次投递实时信令（支持 ``to_live`` 行动请求/轻想法与 ``from_live`` 主动发群/晒图）。"""
     try:
         result = await _use_cases(ctx).relay_signal(_signal_input_to_case(payload, checkout_id))
     except SessionNotFoundError:
@@ -530,7 +530,7 @@ async def resolve_promise(
     payload: PromiseResolveRequest,
     ctx: CtxDep,
 ) -> PromiseResolveResponse:
-    """独立结案或作废一条跨端约定，立即生效并广播简报刷新，不依赖下播批签入。"""
+    """独立结案或作废一条跨端约定，立即生效并广播稳定背景刷新，不依赖下播批签入。"""
     # 往来要点：“约#编号 · 标记兑现/标记作废”，写的是这次请求要做的事，不写成“已作废”那种像是办成了的说法——
     # 被拒时结果一栏会写明。查不到或不是约定抛 HTTPException 时，原因由异常处理器记录
     verb_label = "标记兑现" if payload.status == "closed" else "标记作废"
@@ -548,9 +548,9 @@ async def resolve_promise(
 
     row, state = await ctx.db.run(_op)
     if state == "missing":
-        raise HTTPException(status_code=404, detail=f"约定锚点不存在: {anchor_id}")
+        raise HTTPException(status_code=404, detail=f"约定条目不存在: {anchor_id}")
     if state == "not_promise" or row is None:
-        raise HTTPException(status_code=400, detail=f"锚点 #{anchor_id} 不是跨端约定（promise），不可经由此接口结案")
+        raise HTTPException(status_code=400, detail=f"条目 #{anchor_id} 不是跨端约定（promise），不可经由此接口结案")
     ctx.broker.publish(EVENT_BRIEF_UPDATED, {"ts_ms": int(ctx.clock_ms()), "anchor_id": row.id})
     return PromiseResolveResponse(
         anchor_id=row.id,

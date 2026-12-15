@@ -132,7 +132,7 @@ def to_topic_projection_out(item: "TopicProjection") -> TopicProjectionOut:
 
 
 class AnchorProjectionOut(BaseModel):
-    """投影立场或承诺条目。"""
+    """投影观点或约定条目。"""
 
     id: int
     anchor_type: str
@@ -196,7 +196,7 @@ class MediaUploadOut(BaseModel):
 
 
 class SessionSignalIn(BaseModel):
-    """投递一条场次级双向实时信令（常驻端托付/轻想法或直播端主动群发/晒图）。"""
+    """投递一条场次级双向实时信令（常驻端行动请求/轻想法或直播端主动群发/晒图）。"""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -531,7 +531,7 @@ class CheckoutRequest(BaseModel):
 
 
 class PersonDirectoryEntryOut(BaseModel):
-    """签出下发的本地熟人映射（外层键仅作宿主索引，hint 脱敏）。"""
+    """签出下发的本地人物映射（外层键仅作宿主索引，hint 脱敏）。"""
 
     person_id: int
     platform: str
@@ -599,7 +599,7 @@ class CheckinArchiveLineIn(BaseModel):
 
 
 class CheckinPromiseIn(BaseModel):
-    """签入上传的跨端承诺变更。"""
+    """签入上传的跨端约定变更。"""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -735,7 +735,7 @@ class KnowledgeIngestOut(BaseModel):
 
 
 class CheckinInteractionIn(BaseModel):
-    """签入上传的本场熟人互动摘要。"""
+    """签入上传的本场人物互动摘要。"""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -781,7 +781,7 @@ class CheckinResponse(BaseModel):
 
 
 class PromiseResolveRequest(BaseModel):
-    """独立跨端承诺结案/作废请求体。"""
+    """独立跨端约定结案/作废请求体。"""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -791,7 +791,7 @@ class PromiseResolveRequest(BaseModel):
 
 
 class PromiseResolveResponse(BaseModel):
-    """独立跨端承诺结案/作废响应体。"""
+    """独立跨端约定结案/作废响应体。"""
 
     ok: bool = True
     anchor_id: int
@@ -993,7 +993,7 @@ class SightingIngestIn(BaseModel):
 
 
 class SightingsViewOut(BaseModel):
-    """面向主动杂谈与跨端起话头的见闻供材响应。"""
+    """面向主动杂谈与跨端起话题的见闻供材响应。"""
 
     ok: bool = True
     mode: str = "fresh"

@@ -846,7 +846,7 @@ async def test_route_notes_match_what_happened(tmp_path) -> None:
         signal_id = resp.json()["signal"]["id"]
         relay_entry = await _new_of_kind(watcher, "signal")
         assert relay_entry.branch_id == BRANCH_DEMO
-        assert relay_entry.summary == f"行动托付 #{signal_id} · QQ群 → 直播间 · 待处理"
+        assert relay_entry.summary == f"行动请求 #{signal_id} · QQ群 → 直播间 · 待处理"
 
         # 下一次心跳把信令带回去：形态记 signal，要点写带回几条
         assert (await client.post(f"/api/v1/sessions/{live_checkout}/heartbeat", json={})).status_code == 200
@@ -871,7 +871,7 @@ async def test_route_notes_match_what_happened(tmp_path) -> None:
         assert patch_entry.branch_id == "amaidesu"
         assert patch_entry.summary == f"信令 #{signal_id} · 已答应去办"
 
-        # 签入：这一场没有别的东西入库，只把那条托付记成了约定，要点就写标题和约定的条数
+        # 签入：这一场没有别的东西入库，只把那条行动请求记成了约定，要点就写标题和约定的条数
         resp = await client.post(f"/api/v1/sessions/{live_checkout}/checkin", json={"ended_at_ms": now})
         assert resp.status_code == 200
         checkin_entry = await _new_of_kind(watcher, "checkin")

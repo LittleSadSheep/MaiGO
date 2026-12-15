@@ -48,7 +48,7 @@ logger = get_logger("container")
 
 
 class NotificationBroker:
-    """轻量 SSE 事件广播中心：向连接中的订阅端实时推送简报或在线状态变更。"""
+    """轻量 SSE 事件广播中心：向连接中的订阅端实时推送稳定背景或在线状态变更。"""
 
     def __init__(self) -> None:
         self._subscribers: Set[asyncio.Queue[str]] = set()

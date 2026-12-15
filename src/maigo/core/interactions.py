@@ -47,7 +47,7 @@ STATUS_FAILED = "failed"
 
 # 信令种类与状态的中文叫法（供要点拼接用，口径同看板）
 SIGNAL_KIND_LABELS: Dict[str, str] = {
-    "action": "行动托付",
+    "action": "行动请求",
     "idea": "轻量点子",
     "note": "备忘",
     "post": "主动群发",

@@ -28,7 +28,7 @@ class SynthesizerConfig(BaseModel):
     api_key: str = Field(default="", description="可选外部 LLM 接口密钥")
     model: str = Field(default="", description="可选外部 LLM 模型名称")
     timeout_ms: int = Field(default=15_000, ge=1_000, description="外部整理模型接口单次请求超时（毫秒）")
-    stale_promise_days: int = Field(default=30, ge=1, description="未兑现承诺超过该天数自动降权为 stale")
+    stale_promise_days: int = Field(default=30, ge=1, description="未兑现约定超过该天数自动降权为 stale")
     persona_name: str = Field(default="麦麦", min_length=1, description="第一人称日内整理使用的主播称呼")
     wake_hint_enabled: bool = Field(default=True, description="当日上午无记录时是否生成固定作息留白提示")
 
@@ -86,7 +86,7 @@ class MaiGOConfig(BaseModel):
 
 
 def _resolve_relative_path(raw_path: str, *, base_dir: Path) -> str:
-    """将非空相对路径统一锚定到配置文件所在目录，绝对路径保持原样。"""
+    """将非空相对路径统一解析为配置文件所在目录下的绝对路径，原本就是绝对路径的保持原样。"""
     cleaned = raw_path.strip()
     if not cleaned:
         return raw_path
@@ -99,7 +99,7 @@ def load_config(
     *,
     env: Optional[Mapping[str, str]] = None,
 ) -> MaiGOConfig:
-    """从 TOML 文件与环境变量加载配置，并将相对数据/产物路径锚定至配置文件目录。"""
+    """从 TOML 文件与环境变量加载配置，并将相对数据/产物路径解析为配置文件目录下的绝对路径。"""
     raw: dict[str, Any] = {}
     base_dir: Optional[Path] = None
     if config_path is not None:

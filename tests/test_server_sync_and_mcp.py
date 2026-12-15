@@ -479,7 +479,7 @@ async def test_checkin_is_async_and_promise_resolve_endpoint_works(tmp_path) -> 
                 branch_id="amaidesu",
                 visibility="public",
                 status="active",
-                note="原立场备注",
+                note="原观点备注",
             )
             p1 = ctx.anchors_repo.create(
                 conn,
@@ -526,7 +526,7 @@ async def test_checkin_is_async_and_promise_resolve_endpoint_works(tmp_path) -> 
                         "overview": "测试异步签入与约定防护",
                         "archive_lines": [{"title": "异步签入档案", "verbatim": "很快返回不卡下播"}],
                         "promises": [
-                            {"anchor_id": stance_id, "content": "误改立场", "status": "closed", "note": "不该生效"},
+                            {"anchor_id": stance_id, "content": "误改观点", "status": "closed", "note": "不该生效"},
                             {"anchor_id": p2_id, "content": "带大家看萤石灯", "status": "closed", "note": ""},
                         ],
                     },
@@ -558,7 +558,7 @@ async def test_checkin_is_async_and_promise_resolve_endpoint_works(tmp_path) -> 
             res_bad_type = await client.post(
                 f"/api/v1/promises/{stance_id}/resolve",
                 headers=headers,
-                json={"status": "closed", "note": "尝试改立场"},
+                json={"status": "closed", "note": "尝试改观点"},
             )
             assert res_bad_type.status_code == 400
 

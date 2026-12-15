@@ -2,7 +2,7 @@
 
 暴露给各接入端规划器与外部通用 Agent 使用的跨端记忆读写与协同工具：
 - ``maigo_recall_life``：按关键词或日期范围双通路检索跨端记忆、日程与外界见闻
-- ``maigo_lookup_person``：按平台与外部 ID 查询已绑定熟人（脱敏、绝不泄露原账号）
+- ``maigo_lookup_person``：按平台与外部 ID 查询已绑定跨端人物（脱敏、绝不泄露原账号）
 - ``maigo_resolve_promise``：标记某条跨端约定已兑现或作废
 - ``maigo_get_context``：拉取稳定背景、实时动态、兴趣与避坑方向及未读留言
 - ``maigo_report_sighting``：上报结构化见闻入库、自动向量化并温和演化兴趣热度
@@ -251,7 +251,7 @@ async def _dispatch_tool_inner(
             lambda c: ctx.identity.build_actor_cards_sync(c, actors=[(platform, external_id)], target_visibility=vis)
         )
         if not cards:
-            return "未查到该账号对应的已绑定跨端熟人（可能尚未绑定或已启用遗忘保护）。", False, "", vis
+            return "未查到该账号对应的已绑定跨端人物（可能尚未绑定或已启用遗忘保护）。", False, "", vis
         return cards[0].hint, False, "", vis
 
     if name == "maigo_resolve_promise":
@@ -445,7 +445,7 @@ async def _handle_report_speech(ctx: MaiGOContext, args: Dict[str, Any]) -> Tupl
         return "idempotency_key 不能为空且长度不得超过 256 字符。", True, "", ""
     if not summary or len(summary) > 1000:
         return "summary 不能为空且长度不得超过 1000 字。", True, "", ""
-    # 防投毒硬护栏：必须携带麦麦实际发出的原文，拒绝无原话的臆造立场入账
+    # 防投毒硬护栏：必须携带麦麦实际发出的原文，拒绝无原话的臆造观点入账
     if not verbatim or len(verbatim) > 4000:
         return "verbatim 不能为空且长度不得超过 4000 字，仅允许上报麦麦本人真实发出的言论。", True, "", ""
 
@@ -500,7 +500,7 @@ async def _handle_post_board(ctx: MaiGOContext, args: Dict[str, Any]) -> Tuple[s
         return err, True, "", ""
 
     vis = normalize_visibility(str(args.get("visibility") or "public"), default="public")
-    # 留言默认按 browsed/system 入原始事件，避免外部转帖内容被整理引擎误当成本人发言立场
+    # 留言默认按 browsed/system 入原始事件，避免外部转帖内容被整理引擎误当成本人发言观点
     actor_role = "system" if kind == "browsed" else "self"
     event = NewExperienceEvent(
         idempotency_key=idem,

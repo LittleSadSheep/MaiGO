@@ -29,10 +29,13 @@ class _Clock:
         self.now_ms += delta_ms
 
 
-def _build_test_client(tmp_path: Path, clock: _Clock) -> TestClient:
-    cfg = MaiGOConfig(db_path=str(tmp_path / "realtime.sqlite3"))
+def _build_test_client(
+    tmp_path: Path, clock: _Clock, *, recap_enabled: bool = True, db_name: str = "realtime.sqlite3"
+) -> TestClient:
+    cfg = MaiGOConfig(db_path=str(tmp_path / db_name))
     cfg.synthesizer.auto_background = False
     cfg.embedding.auto_index = False
+    cfg.sessions.recap_enabled = recap_enabled
     app = create_app(cfg, clock_ms=clock)
     return TestClient(app)
 
@@ -298,7 +301,7 @@ async def test_v3_to_v4_migration_preserves_sessions_and_adds_signals(tmp_path: 
         return ver, live_json, sig_cnt
 
     ver, live_json, sig_cnt = await db.run(_check)
-    assert ver == SCHEMA_VERSION == 10
+    assert ver == SCHEMA_VERSION == 11
     assert live_json == "{}"
     assert sig_cnt == 0
     await db.close()
@@ -521,7 +524,7 @@ async def test_v4_to_v5_migration_preserves_signals_and_enables_idea_media(tmp_p
         return ver, str(old_row[0]), str(old_row[1])
 
     ver, old_content, old_media = await db.run(_verify)
-    assert ver == SCHEMA_VERSION == 10
+    assert ver == SCHEMA_VERSION == 11
     assert old_content == "旧托付事项"
     assert old_media == ""
     await db.close()
@@ -707,3 +710,139 @@ def test_maicraft_rehearsal_checkin_renders_as_game_not_live(tmp_path: Path) -> 
         rec_day_text = rec_day.json()["text"]
         assert "游戏游玩（Minecraft）" in rec_day_text
         assert "直播《[玩家标识已脱敏]》" not in rec_day_text
+
+
+def test_recap_signal_on_live_checkin_only(tmp_path: Path) -> None:
+    """下播小结：正式直播签入后生成 from_live/recap 信令并进入待外发队列；彩排场与开关关闭时不生成。"""
+    clock = _Clock(_ms(2026, 12, 10, 20, 0))
+    with _build_test_client(tmp_path, clock) as client:
+        # 1. 正式直播开播签出，播中收到一条没办完的群聊行动请求
+        co = client.post(
+            "/api/v1/sessions/checkout",
+            json={
+                "branch_id": "amaidesu",
+                "external_session_id": "ep-recap-1",
+                "kind": "live",
+                "visibility": "public",
+                "title": "工坊实况",
+                "platform": "bilibili",
+                "room_id": "9001",
+                "segment_title": "推进主段",
+            },
+        )
+        assert co.status_code == 200
+        checkout_id = co.json()["checkout_id"]
+
+        unfin = client.post(
+            "/api/v1/sessions/active/signals",
+            json={
+                "direction": "to_live",
+                "kind": "action",
+                "source_branch": "maibot",
+                "source_scope": "group:demo-group-1",
+                "visibility": "group",
+                "requester": "群友乙",
+                "content": "给群友乙(qq:987654321)修一下刷石机",
+            },
+        )
+        assert unfin.status_code == 200
+
+        # 2. 播 90 分钟后下播签入：小结应带标题时长、纪要与转正留单，且数字账号已脱敏
+        clock.advance(90 * 60_000)
+        ci = client.post(
+            f"/api/v1/sessions/{checkout_id}/checkin",
+            json={"ended_at_ms": clock(), "overview": "本场做好了刷石机地基，还带新观众逛了一圈农场。"},
+        )
+        assert ci.status_code == 200
+
+        conn = sqlite3.connect(tmp_path / "realtime.sqlite3")
+        try:
+            rows = conn.execute(
+                "SELECT direction, kind, content, notified_at_ms FROM session_signals WHERE kind='recap'"
+            ).fetchall()
+        finally:
+            conn.close()
+        assert len(rows) == 1
+        direction, kind, content, notified = rows[0]
+        assert direction == "from_live"
+        assert kind == "recap"
+        assert notified is None
+        assert "工坊实况」已下播" in content
+        assert "共播约 90 分钟" in content
+        assert "本场纪要：本场做好了刷石机地基" in content
+        assert "没办完、留到下次" in content
+        assert "修一下刷石机" in content
+        assert "987654321" not in content
+
+        # 3. 小结对常驻端出现在待外发队列，确认外发后不再重复出现
+        out_ctx = client.get(
+            "/api/v1/views/context", params={"branch_id": "maibot", "target_visibility": "group"}
+        ).json()
+        recap_out = [s for s in out_ctx["pending_outbound_signals"] if s["kind"] == "recap"]
+        assert len(recap_out) == 1
+        ack = client.patch(
+            f"/api/v1/sessions/{checkout_id}/signals/{recap_out[0]['id']}", json={"mark_notified": True}
+        )
+        assert ack.status_code == 200
+        ctx_after = client.get(
+            "/api/v1/views/context", params={"branch_id": "maibot", "target_visibility": "group"}
+        ).json()
+        assert all(s["kind"] != "recap" for s in ctx_after["pending_outbound_signals"])
+
+    # 4. 另一场彩排签入：不生成小结（独立库文件，避免统计到上一场的行）
+    clock2 = _Clock(_ms(2026, 12, 11, 20, 0))
+    with _build_test_client(tmp_path, clock2, db_name="recap-rehearsal.sqlite3") as client:
+        co2 = client.post(
+            "/api/v1/sessions/checkout",
+            json={
+                "branch_id": "amaidesu",
+                "external_session_id": "ep-recap-2",
+                "kind": "rehearsal",
+                "visibility": "public",
+                "title": "彩排试播",
+                "platform": "bilibili",
+                "room_id": "9001",
+                "segment_title": "调试",
+            },
+        )
+        assert co2.status_code == 200
+        ci2 = client.post(
+            f"/api/v1/sessions/{co2.json()['checkout_id']}/checkin",
+            json={"ended_at_ms": clock2(), "overview": "彩排一段不该出小结。"},
+        )
+        assert ci2.status_code == 200
+        conn = sqlite3.connect(tmp_path / "recap-rehearsal.sqlite3")
+        try:
+            recap_count = conn.execute("SELECT COUNT(*) FROM session_signals WHERE kind='recap'").fetchone()[0]
+        finally:
+            conn.close()
+        assert recap_count == 0
+
+    # 5. 开关关闭时正式直播签入同样不生成
+    clock3 = _Clock(_ms(2026, 12, 12, 20, 0))
+    with _build_test_client(tmp_path, clock3, recap_enabled=False, db_name="recap-off.sqlite3") as client:
+        co3 = client.post(
+            "/api/v1/sessions/checkout",
+            json={
+                "branch_id": "amaidesu",
+                "external_session_id": "ep-recap-3",
+                "kind": "live",
+                "visibility": "public",
+                "title": "工坊实况",
+                "platform": "bilibili",
+                "room_id": "9001",
+                "segment_title": "推进主段",
+            },
+        )
+        assert co3.status_code == 200
+        ci3 = client.post(
+            f"/api/v1/sessions/{co3.json()['checkout_id']}/checkin",
+            json={"ended_at_ms": clock3(), "overview": "关开关的这场不该出小结。"},
+        )
+        assert ci3.status_code == 200
+        conn = sqlite3.connect(tmp_path / "recap-off.sqlite3")
+        try:
+            recap_count = conn.execute("SELECT COUNT(*) FROM session_signals WHERE kind='recap'").fetchone()[0]
+        finally:
+            conn.close()
+        assert recap_count == 0

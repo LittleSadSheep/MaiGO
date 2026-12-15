@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-SCHEMA_VERSION: int = 10
+SCHEMA_VERSION: int = 11
 
 EXPECTED_TABLES: tuple[str, ...] = (
     "schema_migrations",
@@ -411,7 +411,7 @@ CREATE TABLE IF NOT EXISTS session_signals (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     checkout_id TEXT NOT NULL REFERENCES checkout_sessions(checkout_id) ON DELETE CASCADE,
     direction TEXT NOT NULL CHECK (direction IN ('to_live', 'from_live')),
-    kind TEXT NOT NULL CHECK (kind IN ('action', 'idea', 'note', 'post')),
+    kind TEXT NOT NULL CHECK (kind IN ('action', 'idea', 'note', 'post', 'recap')),
     source_branch TEXT NOT NULL,
     source_scope TEXT NOT NULL DEFAULT '',
     target_branch TEXT NOT NULL DEFAULT '',

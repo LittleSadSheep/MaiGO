@@ -65,6 +65,14 @@ class MediaConfig(BaseModel):
     ttl_hours: int = Field(default=24, ge=1, le=168, description="临时图片保留小时数，超期自动清理")
 
 
+class SessionsConfig(BaseModel):
+    """会话签出/签入流程配置。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    recap_enabled: bool = Field(default=True, description="正式直播签入后是否生成下播小结信令供常驻端发群")
+
+
 class MaiGOConfig(BaseModel):
     """MaiGO 服务根配置。"""
 
@@ -83,6 +91,7 @@ class MaiGOConfig(BaseModel):
     embedding: EmbeddingConfig = Field(default_factory=EmbeddingConfig, description="语义向量检索配置")
     backup: BackupConfig = Field(default_factory=BackupConfig, description="在线热备份配置")
     media: MediaConfig = Field(default_factory=MediaConfig, description="跨端临时图片中转配置")
+    sessions: SessionsConfig = Field(default_factory=SessionsConfig, description="会话签出/签入流程配置")
 
 
 def _resolve_relative_path(raw_path: str, *, base_dir: Path) -> str:

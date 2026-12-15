@@ -525,6 +525,74 @@ def _migrate_v10(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
+def _migrate_v11(conn: sqlite3.Connection) -> None:
+    """升级版本 11：无损重建 session_signals 以支持 kind='recap'（下播小结信令）。
+
+    正式直播签入时 MaiGO 会拼装一条 ``from_live``/``recap`` 小结信令进待外发队列，
+    供常驻端发群转述本场；SQLite 无法原地修改 CHECK 约束，只能按既有行重建整表，
+    除 kind 枚举扩一项外其余列与数据保持原样。
+    """
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'session_signals'"
+    ).fetchone()
+    ddl = str(row[0] or "") if row is not None else ""
+    if "'recap'" in ddl:
+        return
+    conn.execute("PRAGMA foreign_keys = OFF")
+    try:
+        conn.executescript(
+            """
+            DROP INDEX IF EXISTS idx_signals_checkout_dir;
+            DROP INDEX IF EXISTS idx_signals_status;
+            ALTER TABLE session_signals RENAME TO _session_signals_v10;
+
+            CREATE TABLE session_signals (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                checkout_id TEXT NOT NULL REFERENCES checkout_sessions(checkout_id) ON DELETE CASCADE,
+                direction TEXT NOT NULL CHECK (direction IN ('to_live', 'from_live')),
+                kind TEXT NOT NULL CHECK (kind IN ('action', 'idea', 'note', 'post', 'recap')),
+                source_branch TEXT NOT NULL,
+                source_scope TEXT NOT NULL DEFAULT '',
+                target_branch TEXT NOT NULL DEFAULT '',
+                target_scope TEXT NOT NULL DEFAULT '',
+                visibility TEXT NOT NULL DEFAULT 'group' CHECK (visibility IN ('public', 'group', 'private')),
+                requester TEXT NOT NULL DEFAULT '',
+                content TEXT NOT NULL,
+                media_id TEXT NOT NULL DEFAULT '',
+                reply_back INTEGER NOT NULL DEFAULT 1,
+                status TEXT NOT NULL DEFAULT 'pending' CHECK (
+                    status IN ('pending', 'delivered', 'accepted', 'done', 'deferred', 'expired')
+                ),
+                reply_note TEXT NOT NULL DEFAULT '',
+                idempotency_key TEXT NOT NULL DEFAULT '',
+                notified_at_ms INTEGER,
+                created_at_ms INTEGER NOT NULL,
+                updated_at_ms INTEGER NOT NULL
+            );
+
+            INSERT INTO session_signals (
+                id, checkout_id, direction, kind, source_branch, source_scope,
+                target_branch, target_scope, visibility, requester, content, media_id,
+                reply_back, status, reply_note, idempotency_key, notified_at_ms,
+                created_at_ms, updated_at_ms
+            )
+            SELECT
+                id, checkout_id, direction, kind, source_branch, source_scope,
+                target_branch, target_scope, visibility, requester, content, media_id,
+                reply_back, status, reply_note, idempotency_key, notified_at_ms,
+                created_at_ms, updated_at_ms
+            FROM _session_signals_v10;
+
+            DROP TABLE _session_signals_v10;
+            CREATE INDEX IF NOT EXISTS idx_signals_checkout_dir ON session_signals (checkout_id, direction, id ASC);
+            CREATE INDEX IF NOT EXISTS idx_signals_status ON session_signals (status, updated_at_ms DESC);
+            """
+        )
+    finally:
+        conn.execute("PRAGMA foreign_keys = ON")
+    conn.commit()
+
+
 MIGRATIONS: List[Tuple[int, MigrationFn]] = [
     (1, _migrate_v1),
     (2, _migrate_v2),
@@ -536,6 +604,7 @@ MIGRATIONS: List[Tuple[int, MigrationFn]] = [
     (8, _migrate_v8),
     (9, _migrate_v9),
     (10, _migrate_v10),
+    (11, _migrate_v11),
 ]
 
 

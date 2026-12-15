@@ -168,6 +168,7 @@ class MaiGOContext:
             ingest=self.event_ingest,
             projector=self.projector,
             notifier=self.broker.publish,
+            recap_enabled=self.config.sessions.recap_enabled,
         )
         # 留言板用例：贴留言要走事件上报那套入库流程，所以拿到事件上报用例和两处图片存储
         self.board = BoardService(

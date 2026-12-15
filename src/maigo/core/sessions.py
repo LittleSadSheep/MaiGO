@@ -78,6 +78,38 @@ class CheckoutResult:
     projection: ContextProjection
 
 
+# 下播小结各段上限：纪要截断防群消息过长，留单限条数防刷屏
+_RECAP_OVERVIEW_MAX_CHARS = 500
+_RECAP_CARRY_OVER_MAX_ITEMS = 3
+
+
+def _compose_recap_content(
+    *,
+    title: str,
+    started_at_ms: Optional[int],
+    ended_at_ms: int,
+    overview: str,
+    carry_over: Sequence[str],
+) -> str:
+    """拼下播小结正文：开场句带时长，纪要与留单没有的段整段省略，供常驻端转述成自己的话。"""
+    clean_title = title.strip() or "这场直播"
+    parts: List[str] = []
+    if started_at_ms is not None and ended_at_ms > started_at_ms:
+        # 时长按整分钟四舍五入，至少 1 分钟，避免极短场次播出“0 分钟”
+        minutes = max(1, round((ended_at_ms - started_at_ms) / 60_000))
+        parts.append(f"「{clean_title}」已下播，本场共播约 {minutes} 分钟。")
+    else:
+        parts.append(f"「{clean_title}」已下播。")
+    clean_overview = overview.strip()
+    if clean_overview:
+        parts.append(f"本场纪要：{clean_overview[:_RECAP_OVERVIEW_MAX_CHARS]}")
+    listed = [item.strip() for item in carry_over[:_RECAP_CARRY_OVER_MAX_ITEMS] if item.strip()]
+    if listed:
+        joined = "；".join(f"{idx}）{item}" for idx, item in enumerate(listed, 1))
+        parts.append(f"有 {len(listed)} 件事没办完、留到下次：{joined}。")
+    return "\n".join(parts)
+
+
 class SessionUseCases:
     """按场次启停接入端的签出、心跳、实时信令与签入用例编排。
 
@@ -101,7 +133,9 @@ class SessionUseCases:
         ingest: EventIngestService,
         projector: ViewProjector,
         notifier: Notifier,
+        recap_enabled: bool = True,
     ) -> None:
+        self._recap_enabled = recap_enabled
         self._db = db
         self._clock_ms = clock_ms
         self._sessions_repo = sessions_repo
@@ -600,7 +634,9 @@ class SessionUseCases:
 
         执行顺序：读取签出场次 -> 显式丢弃（``discarded=true``）仅结束会话不污染时间线
         -> 否则（含未丢弃的彩排场）映射 L1 纪要事件、L0 原件记录与 L2 实体社交事实后单事务写入
-        （含约定增改、待聊话题消费、存档摘要与未结案行动请求自动转正），最后结束场次。
+        （含约定增改、待聊话题消费、存档摘要与未结案行动请求自动转正）-> 正式直播场追加一条
+        下播小结信令（``from_live``/``recap``，纯拼装不调模型，供常驻端在群里转述本场），
+        最后结束场次；小结信令在事务提交后广播。
         """
         session = await self._db.run(lambda conn: self._sessions_repo.get_checkout(conn, payload.checkout_id))
         if session is None:
@@ -861,6 +897,7 @@ class SessionUseCases:
 
             # 5. 下播兜底：本场未完成的实时行动请求自动转正为跨端待兑现约定，避免下播丢单
             unfulfilled = self._signals_repo.list_unfulfilled_actions(conn, checkout_id=payload.checkout_id)
+            recap_carry_over: List[str] = []
             for sig in unfulfilled:
                 if sig.status != "deferred":
                     self._signals_repo.update_signal(conn, sig.id, status="expired")
@@ -904,6 +941,32 @@ class SessionUseCases:
                         note=note_text[:400],
                     )
                     updated_promises += 1
+                    # 本次新转正的留单进下播小结；已有同文约定的不重复列，免得群里翻旧账
+                    recap_carry_over.append(sig.content[:120])
+
+            # 6. 下播小结：正式直播签入后生成一条 from_live/recap 信令，供常驻端在群里说一场播了啥。
+            # 只认正式直播（彩排与游戏游玩场次是 rehearsal），作废场不经过这里；
+            # 内容纯拼装（标题时长 + 签入纪要 + 转正留单），不调模型；幂等键防重复签入重发
+            recap_row: Optional[SessionSignalRow] = None
+            if self._recap_enabled and session.kind == "live":
+                recap_row = self._signals_repo.create_signal(
+                    conn,
+                    checkout_id=payload.checkout_id,
+                    direction="from_live",
+                    kind="recap",
+                    source_branch=session.branch_id,
+                    source_scope=f"{session.platform}:{session.room_id}",
+                    visibility=session.visibility,
+                    content=_compose_recap_content(
+                        title=session.title or session.segment_title,
+                        started_at_ms=session.started_at_ms,
+                        ended_at_ms=payload.ended_at_ms,
+                        overview=payload.overview,
+                        carry_over=recap_carry_over,
+                    ),
+                    reply_back=False,
+                    idempotency_key=f"checkin-{payload.checkout_id}-recap",
+                )[0]
 
             self._sessions_repo.finish_checkout(conn, checkout_id=payload.checkout_id)
             self._sessions_repo.touch_branch(conn, branch_id=session.branch_id, mode="session", status="offline")
@@ -913,6 +976,7 @@ class SessionUseCases:
                 stats.relations_accepted,
                 updated_promises,
                 to_embed,
+                recap_row,
             )
 
         (
@@ -921,7 +985,21 @@ class SessionUseCases:
             relations_count,
             updated_promises,
             to_embed,
+            recap_row,
         ) = await self._db.run(_apply)
+        if recap_row is not None:
+            # 小结信令随签入事务落库后立即广播，让订阅 SSE 的常驻端秒级拉走并触发发声
+            self._notifier(
+                EVENT_SESSION_SIGNAL,
+                {
+                    "checkout_id": payload.checkout_id,
+                    "signal_id": recap_row.id,
+                    "direction": recap_row.direction,
+                    "kind": recap_row.kind,
+                    "target_branch": recap_row.target_branch,
+                    "source_branch": recap_row.source_branch,
+                },
+            )
         return CheckinResult(
             checkout_id=payload.checkout_id,
             branch_id=session.branch_id,

@@ -654,8 +654,8 @@ def test_recall_includes_public_source_url_and_hides_private_url(tmp_path: Path)
         assert private_url not in rec_priv.json()["text"]
 
 
-def test_heartbeat_embodied_load_and_incremental_public_topics(tmp_path: Path) -> None:
-    """验证心跳上报身体负荷会透传进常驻端视图，且按游标只向直播端增量下发非本端公开话题。"""
+def test_heartbeat_embodied_load_and_incremental_cross_branch_topics(tmp_path: Path) -> None:
+    """验证心跳上报身体负荷会透传进常驻端视图，且按游标只向直播端增量下发非本端的公开与群聊话题。"""
     clock = _Clock(_ts_ms(2026, 12, 8, 21, 0))
     cfg = MaiGOConfig(
         db_path=str(tmp_path / "embodied_hb.sqlite3"),
@@ -727,7 +727,7 @@ def test_heartbeat_embodied_load_and_incremental_public_topics(tmp_path: Path) -
         assert "双手正在游戏操作中" in ctx_data["live_context"]
         assert "正在对着直播间开口说话" in ctx_data["live_context"]
 
-        # 播中各分支写入候选题：只有 public + world + 非本端 的这一条允许上推给直播间
+        # 播中各分支写入候选题：只有 public/group + world + 非本端 的这两条允许上推给直播间
         assert (
             client.post(
                 "/api/v1/sightings",
@@ -806,7 +806,7 @@ def test_heartbeat_embodied_load_and_incremental_public_topics(tmp_path: Path) -
             == 200
         )
 
-        # 4. 直播端带增量游标发心跳：仅拿到唯一安全公开话题
+        # 4. 直播端带增量游标发心跳：拿到公开与群聊两条安全话题，群友私事/传闻/本端记录仍被拦
         hb2 = client.post(
             f"/api/v1/sessions/{checkout_id}/heartbeat",
             json={
@@ -816,7 +816,8 @@ def test_heartbeat_embodied_load_and_incremental_public_topics(tmp_path: Path) -
         )
         assert hb2.status_code == 200
         topics = hb2.json()["fresh_topics"]
-        assert [t["title"] for t in topics] == ["群里刚聊到的开源向量引擎"]
+        # group + world 话题与 public 话题一并按 id 升序下发；peer 群友私事、传闻与本端记录不在其中
+        assert [t["title"] for t in topics] == ["群里刚聊到的开源向量引擎", "群内专属梗图"]
         assert topics[0]["source_branch"] == "maibot"
 
         # 5. 推进游标后再次心跳不再重复下发同一条

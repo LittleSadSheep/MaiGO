@@ -31,7 +31,7 @@ from maigo.core.models import (
     SignalRelayInput,
     SignalRelayResult,
 )
-from maigo.core.privacy import normalize_visibility, sanitize_for_model
+from maigo.core.privacy import allowed_visibilities, normalize_visibility, sanitize_for_model
 from maigo.runtime import ClockMs
 from maigo.storage import ActorRef, MaiGODatabase, is_valid_media_id
 from maigo.storage.repos import (
@@ -291,7 +291,11 @@ class SessionUseCases:
             )
             out_signals = [self._sanitized_signal_row(s, known_ext_ids) for s in raw_signals]
 
-            # 若直播端请求增量公共待聊话题：仅返回 id 大于游标的非本端公开话题，严格经 public 口径过滤隐私与传闻
+            # 若直播端请求增量待聊话题：仅返回 id 大于游标的非本端话题。
+            # 可见性按公开直播口径放开 public 与 group 两级（与签出快照、上下文拉取同口径）：
+            # 公开场合本就允许看到脱敏后的群聊话题，否则播中群聊反馈到不了直播端；
+            # 涉及具体群友的话题（peer 强制不跨端）、传闻（不上公开场合）与未授权话题
+            # （cross_branch_allowed=0）仍由话题池自身的跨端守卫拦截，private 照旧不可见。
             fresh_topics: List[TopicProjection] = []
             if payload.include_fresh_topics and sess.active:
                 sess_branch = sess.branch_id.strip().lower()
@@ -299,7 +303,7 @@ class SessionUseCases:
                 pool = self._topics_repo.list_available_for_branch(
                     conn,
                     branch_id=sess.branch_id,
-                    visibilities=("public",),
+                    visibilities=allowed_visibilities("public"),
                     now_override_ms=now_val,
                     target_visibility="public",
                     limit=12,
